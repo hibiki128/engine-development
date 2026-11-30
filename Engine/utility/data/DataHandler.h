@@ -31,6 +31,7 @@ class DataHandler
     std::string fileName_ = "data.json"; // インスタンスごとのファイル名
     json cachedJson_;                    // メモリ上にキャッシュしたJSONデータ
     bool isDirty_ = false;               // Saveによる変更がある場合にファイル書き出しが必要かを示すフラグ
+    bool memoryOnly_ = false;            // ファイルを持たない入れ物か
 
     /// <summary>
     /// ファイルからJSONを読み込んでキャッシュに格納する
@@ -55,9 +56,20 @@ class DataHandler
     DataHandler(const std::string &folder, const std::string &file);
 
     /// <summary>
+    /// ファイルを持たない入れ物を作る（シーンファイルなど別の JSON へ埋め込む用）
+    /// </summary>
+    /// <param name="source">最初の中身</param>
+    explicit DataHandler(const json &source);
+
+    /// <summary>
     /// デストラクタ（未書き出しの変更をファイルに反映）
     /// </summary>
     ~DataHandler();
+
+    /// <summary>
+    /// 今の中身
+    /// </summary>
+    const json &GetJson() const { return cachedJson_; }
 
     /// <summary>
     /// キャッシュに書き込み、ダーティフラグを立てる

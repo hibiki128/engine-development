@@ -45,7 +45,7 @@ void Sprite::Initialize(const std::string &textureFilePath, Vector2 position, Ve
 
         Matrix4x4 world = MakeAffineMatrix(transform.scale, transform.rotate, transform.translate);
         Matrix4x4 view = MakeIdentity4x4();
-        Matrix4x4 proj = MakeOrthographicMatrix(0.0f, 0.0f, float(WinApp::GetVirtualWidth()), float(WinApp::GetVirtualHeight()), 0.0f, 100.0f);
+        Matrix4x4 proj = MakeOrthographicMatrix(0.0f, 0.0f, ScreenWidth(), ScreenHeight(), 0.0f, 100.0f);
         Matrix4x4 wvp = world * (view * proj);
 
         pTransformationMatrixData_[0].World = world;
@@ -135,7 +135,7 @@ void Sprite::Update(bool isBackMost)
 
         Matrix4x4 world = MakeAffineMatrix(transform.scale, transform.rotate, transform.translate);
         Matrix4x4 view = MakeIdentity4x4();
-        Matrix4x4 proj = MakeOrthographicMatrix(0.0f, 0.0f, float(WinApp::GetVirtualWidth()), float(WinApp::GetVirtualHeight()), 0.0f, 100.0f);
+        Matrix4x4 proj = MakeOrthographicMatrix(0.0f, 0.0f, ScreenWidth(), ScreenHeight(), 0.0f, 100.0f);
         Matrix4x4 wvp = world * (view * proj);
 
         pTransformationMatrixData_[0].WVP = wvp;
@@ -152,7 +152,14 @@ void Sprite::Update(bool isBackMost)
 void Sprite::Draw(bool isBackMost)
 {
     // 描画共通設定を適用し、頂点・インデックス・マテリアル・テクスチャ情報をコマンドリストにセットする
-    pSpriteCommon_->DrawCommonSetting();
+    if (hasBlendMode_)
+    {
+        pSpriteCommon_->SetBlendMode(blendMode_);
+    }
+    else
+    {
+        pSpriteCommon_->DrawCommonSetting();
+    }
 
     Update(isBackMost);
 

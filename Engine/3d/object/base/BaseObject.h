@@ -413,6 +413,26 @@ class BaseObject {
     void SetBlendMode(BlendMode blendMode) { obj3d_->SetBlendMode(blendMode); }
     void SetReflect(bool reflect) { reflect_ = reflect; }
     void SetColor(const Vector4 &color, int index = 0) { obj3d_->SetColor(color, index); }
+
+    /// <summary>
+    /// マテリアルグラフで描く（空で外す）
+    /// </summary>
+    /// <param name="graphName">グラフの名前</param>
+    void SetMaterialGraph(const std::string &graphName) { obj3d_->SetMaterialGraph(graphName); }
+
+    /// <summary>
+    /// マテリアルグラフのパラメータを変える（このオブジェクトだけ）
+    /// </summary>
+    /// <param name="name">パラメータ名</param>
+    /// <param name="value">値</param>
+    void SetMaterialGraphParam(const std::string &name, float value);
+
+    /// <summary>
+    /// マテリアルグラフのパラメータを変える（このオブジェクトだけ）
+    /// </summary>
+    /// <param name="name">パラメータ名</param>
+    /// <param name="value">値（色パラメータは xyzw = RGBA）</param>
+    void SetMaterialGraphParam(const std::string &name, const Vector4 &value);
     void SetAlpha(const float &alpha, int index = 0) {
         Vector4 color;
         color.x = obj3d_->GetColor().x;

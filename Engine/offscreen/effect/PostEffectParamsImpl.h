@@ -875,8 +875,8 @@ class CinematicParams : public IPostEffectParams
     {
         // 解像度はグラデーションのアスペクト補正に使う。
         // 固定値のままだと解像度を変えたときにグラデーションが歪むので毎回入れ直す。
-        pData_->resolution = {static_cast<float>(WinApp::GetVirtualWidth()),
-                              static_cast<float>(WinApp::GetVirtualHeight())};
+        pData_->resolution = {static_cast<float>(PostEffectTarget::width ? PostEffectTarget::width : WinApp::GetVirtualWidth()),
+                              static_cast<float>(PostEffectTarget::height ? PostEffectTarget::height : WinApp::GetVirtualHeight())};
         PostEffectParamsHelper::RootParam::BindCBV(pCommandList, GetMode(), resource_);
     }
     void DrawUI() override

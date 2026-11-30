@@ -10,6 +10,12 @@
     <Filter Include="Engine\2d\bubble">
       <UniqueIdentifier>{725FE6EE-8449-4653-AB6F-46CFA0900EB7}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Engine\render\target">
+      <UniqueIdentifier>{4C1E8A52-7D3B-4F96-9A21-6B0E5D2F8C13}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Engine\render\material">
+      <UniqueIdentifier>{9B7D2E41-3C58-4A0F-8E62-1D4F7A9C0B25}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Engine\2d\text">
       <UniqueIdentifier>{39AD2835-AAAD-9C3F-BBCC-762BF46A9F1C}</UniqueIdentifier>
     </Filter>
@@ -768,6 +774,24 @@
     <ClCompile Include="Engine\render\SceneViewRenderer.cpp">
       <Filter>Engine\render</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\render\target\RenderTexture.cpp">
+      <Filter>Engine\render\target</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\render\target\RenderTextureManager.cpp">
+      <Filter>Engine\render\target</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\render\target\RenderTextureManagerImGui.cpp">
+      <Filter>Engine\render\target</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\render\material\MaterialGraph.cpp">
+      <Filter>Engine\render\material</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\render\material\MaterialGraphEditor.cpp">
+      <Filter>Engine\render\material</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\render\material\MaterialGraphManager.cpp">
+      <Filter>Engine\render\material</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\render\ssao\SsaoRenderer.cpp">
       <Filter>Engine\render\ssao</Filter>
     </ClCompile>
@@ -1484,6 +1508,21 @@
     <ClInclude Include="Engine\render\SceneViewRenderer.h">
       <Filter>Engine\render</Filter>
     </ClInclude>
+    <ClInclude Include="Engine\render\target\RenderTexture.h">
+      <Filter>Engine\render\target</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\render\target\RenderTextureManager.h">
+      <Filter>Engine\render\target</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\render\material\MaterialGraph.h">
+      <Filter>Engine\render\material</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\render\material\MaterialGraphEditor.h">
+      <Filter>Engine\render\material</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\render\material\MaterialGraphManager.h">
+      <Filter>Engine\render\material</Filter>
+    </ClInclude>
     <ClInclude Include="Engine\render\ssao\SsaoRenderer.h">
       <Filter>Engine\render\ssao</Filter>
     </ClInclude>
@@ -1861,6 +1900,9 @@
       <Filter>Engine\EngineAssets\shaders\object</Filter>
     </None>
     <None Include="Engine\EngineAssets\shaders\Object\Object3dInstanced.VS.hlsl">
+      <Filter>Engine\EngineAssets\shaders\Object</Filter>
+    </None>
+    <None Include="Engine\EngineAssets\shaders\Object\MaterialGraphMain.hlsli">
       <Filter>Engine\EngineAssets\shaders\Object</Filter>
     </None>
     <None Include="Engine\EngineAssets\shaders\Object\Toon.hlsli">

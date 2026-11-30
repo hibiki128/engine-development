@@ -12,6 +12,7 @@
 #include "utility/debug/imgui/DebugUIHelper.h"
 #include "utility/debug/imgui/ImGuiNotification.h"
 #include <algorithm>
+#include <render/material/MaterialGraphManager.h>
 #ifdef USE_IMGUI
 #include "utility/debug/imgui/AssetDragDrop.h"
 #include <asset/AssetPath.h>
@@ -141,6 +142,20 @@ nlohmann::json BaseObject::Serialize() const {
             materials.push_back(std::move(material));
         }
         state["materials"] = std::move(materials);
+
+        // マテリアルグラフ（使っているときだけ）
+        if (const std::string &graphName = obj3d_->GetMaterialGraphName(); !graphName.empty()) {
+            json graph = json::object();
+            graph["name"] = graphName;
+            json params = json::object();
+            if (const MaterialGraphInstance *pGraph = obj3d_->GetMaterialGraph()) {
+                for (const auto &[paramName, value] : pGraph->GetOverrides()) {
+                    params[paramName] = value;
+                }
+            }
+            graph["params"] = std::move(params);
+            state["materialGraph"] = std::move(graph);
+        }
     }
 
     // 速度・角速度はランタイム状態のため対象外
@@ -245,6 +260,24 @@ void BaseObject::Deserialize(const json &state) {
             md.uvSize = material.value("uvSize", md.uvSize);
             md.uvPosition = material.value("uvPosition", md.uvPosition);
             md.uvRotate = material.value("uvRotate", md.uvRotate);
+        }
+    }
+
+    // マテリアルグラフ
+    if (obj3d_) {
+        const auto graph = state.find("materialGraph");
+        if (graph != state.end() && graph->is_object()) {
+            obj3d_->SetMaterialGraph(graph->value("name", std::string()));
+            if (MaterialGraphInstance *pGraph = obj3d_->GetMaterialGraph()) {
+                pGraph->ClearParams();
+                if (const auto params = graph->find("params"); params != graph->end() && params->is_object()) {
+                    for (const auto &[paramName, value] : params->items()) {
+                        pGraph->SetParam(paramName, value.get<Vector4>());
+                    }
+                }
+            }
+        } else if (state.contains("materials")) {
+            obj3d_->SetMaterialGraph(std::string());
         }
     }
 

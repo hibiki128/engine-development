@@ -20,6 +20,7 @@ namespace Hagine {
 class LightGroup; // 使うのはポインタだけ（LightGroup.h は 100 本以上の .cpp に広がっていた）
 class ModelCommon;
 class AnimationBlendSpace;
+class MaterialGraphInstance;
 class Object3d
 {
   private: // メンバ変数
@@ -101,6 +102,7 @@ class Object3d
     std::unique_ptr<Object3dCommon> objectCommon_;
     BlendMode blendMode_ = BlendMode::None;
     bool useDeferred_ = true; // ディファードのG-Bufferに載せてよいか
+    std::unique_ptr<MaterialGraphInstance> materialGraph_; // マテリアルグラフ（使わないなら null）
 
     float animationSpeed_ = 1.0f;
     float blendDuration_ = 0.5f;
@@ -117,6 +119,11 @@ class Object3d
     static std::vector<Object3d *> pendingSkinning_;
 
   public: // メンバ関数
+    /// <summary>
+    /// コンストラクタ
+    /// </summary>
+    Object3d();
+
     /// <summary>
     /// デストラクタ。自分専用に作られたモデル（gltf）を ModelManager へ返す
     /// </summary>
@@ -442,6 +449,27 @@ class Object3d
     /// </summary>
     void SetUseDeferred(bool use) { useDeferred_ = use; }
     bool GetUseDeferred() const { return useDeferred_; }
+
+    /// <summary>
+    /// マテリアルグラフで描く（空で外す。スキニングするモデルには効かない）
+    /// </summary>
+    /// <param name="graphName">グラフの名前</param>
+    void SetMaterialGraph(const std::string &graphName);
+
+    /// <summary>
+    /// 使っているマテリアルグラフの名前（使っていなければ空）
+    /// </summary>
+    const std::string &GetMaterialGraphName() const;
+
+    /// <summary>
+    /// マテリアルグラフの個別の値（使っていなければ nullptr）
+    /// </summary>
+    MaterialGraphInstance *GetMaterialGraph() { return materialGraph_.get(); }
+
+    /// <summary>
+    /// 今マテリアルグラフで描くか
+    /// </summary>
+    bool UsesMaterialGraph() const;
     void SetColor(Vector4 color, int index = 0) { color_[index].SetColor(color); }
 
     // マルチマテリアル用のsetter

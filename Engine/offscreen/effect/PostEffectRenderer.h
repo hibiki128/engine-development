@@ -6,10 +6,38 @@
 /// PostEffectChainのスロット順にエフェクトをピンポンバッファで適用し
 /// 最終結果をfinalResultTextureに書き込む
 namespace Hagine {
+
+/// <summary>
+/// ポストエフェクトの入力（チェーンの先頭が読む画と深度）
+/// </summary>
+struct PostEffectSource
+{
+    ID3D12Resource *color = nullptr;        // 入力画像（GENERIC_READ 状態で渡す）
+    D3D12_GPU_DESCRIPTOR_HANDLE colorSrv{}; // 入力画像のSRV
+    ID3D12Resource *depth = nullptr;        // 深度（無ければメイン画面の深度で代用）
+    uint32_t width = 0;                     // 幅
+    uint32_t height = 0;                    // 高さ
+};
+
 class PostEffectRenderer
 {
   public:
     void Initialize(DirectXCommon *pDxCommon, SrvManager *pSrvManager, PipelineManager *psoManager);
+
+    /// <summary>
+    /// メイン画面以外の描画先用に初期化
+    /// </summary>
+    /// <param name="pDxCommon">DirectX共通処理</param>
+    /// <param name="pSrvManager">SRVマネージャー</param>
+    /// <param name="psoManager">パイプライン管理</param>
+    /// <param name="source">チェーンの入力</param>
+    void InitializeForTarget(DirectXCommon *pDxCommon, SrvManager *pSrvManager, PipelineManager *psoManager,
+                             const PostEffectSource &source);
+
+    /// <summary>
+    /// 確保したバッファを数フレーム後に返す（InitializeForTarget で作ったもの用）
+    /// </summary>
+    void Release();
 
     /// @brief エフェクトチェーンを適用して描画する
     void Draw(PostEffectChain &effectChain, float deltaTime);
@@ -42,6 +70,15 @@ class PostEffectRenderer
     void SetApplyToneMap(bool apply) { applyToneMap_ = apply; }
 
   private:
+    /// @brief 今の入力（メイン画面なら毎回 DirectXCommon から引く）
+    PostEffectSource Source() const;
+
+    /// @brief 描画先の大きさのビューポートを張る（メイン画面以外のときだけ）
+    void BeginTarget();
+
+    /// @brief レンダリング用のビューポートへ戻す（メイン画面以外のときだけ）
+    void EndTarget();
+
     /// @brief エフェクトなしで最終結果テクスチャに直接コピー
     void DrawToFinalResult();
 
@@ -97,16 +134,20 @@ class PostEffectRenderer
     // 実行はあとなので、同じフレーム内で次のエフェクトがテーブルを書き換えると、
     // 先に積んだディスパッチまで書き換え後のデスクリプタを読んでしまう。
     // そのためテーブルをリング状に複数持ち、ディスパッチごとに次のテーブルへ進める。
-    static constexpr uint32_t kComputeSrvTableSize = 4;   // 1テーブルあたりのSRV数（t0..t3）
-    static constexpr uint32_t kComputeSrvTableCount = 192; // リングの長さ（スロット16個×2パス×数フレーム分の余裕）
-    uint32_t computeSrvTableBaseIndex_ = 0;
-    uint32_t computeSrvTableCursor_ = 0;
-    bool computeSrvTableReady_ = false;
+    // 全ての描画先で共有するリング（最初の初期化で1度だけ確保）
+    static constexpr uint32_t kComputeSrvTableSize = 4;    // 1テーブルあたりのSRV数（t0..t3）
+    static constexpr uint32_t kComputeSrvTableCount = 384; // リングの長さ（描画先が複数あるぶんの余裕）
+    static inline uint32_t computeSrvTableBaseIndex_ = 0;
+    static inline uint32_t computeSrvTableCursor_ = 0;
+    static inline bool computeSrvTableReady_ = false;
 
     // いまディスパッチしているエフェクト（ComputeInput::History の差し先を引くため）
     IPostEffectParams *pCurrentParams_ = nullptr;
 
     // 画面に出る最後のステージだけ true。DrawSystem が毎フレーム設定する
     bool applyToneMap_ = true;
+
+    bool customTarget_ = false; // メイン画面以外の描画先か
+    PostEffectSource source_{}; // メイン画面以外のときの入力
 };
 } // namespace Hagine

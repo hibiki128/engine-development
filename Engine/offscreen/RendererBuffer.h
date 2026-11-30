@@ -1,6 +1,7 @@
 #pragma once
 #include "DirectXCommon.h"
 #include <graphics/srv/SrvManager.h>
+#include <vector>
 
 namespace Hagine {
 
@@ -21,6 +22,30 @@ class RenderBuffer
     /// <param name="pDxCommon">DirectX共通処理</param>
     /// <param name="pSrvManager">SRVマネージャー</param>
     void Initialize(DirectXCommon *pDxCommon, SrvManager *pSrvManager);
+
+    /// <summary>
+    /// 大きさを指定して初期化（描画テクスチャ用。RTV は専用のヒープに作る）
+    /// </summary>
+    /// <param name="pDxCommon">DirectX共通処理</param>
+    /// <param name="pSrvManager">SRVマネージャー</param>
+    /// <param name="width">幅</param>
+    /// <param name="height">高さ</param>
+    void InitializeForTarget(DirectXCommon *pDxCommon, SrvManager *pSrvManager, uint32_t width, uint32_t height);
+
+    /// <summary>
+    /// 確保したSRVを数フレーム後に返す（InitializeForTarget で作ったもの用）
+    /// </summary>
+    void Release();
+
+    /// <summary>
+    /// バッファの幅
+    /// </summary>
+    uint32_t GetWidth() const { return width_; }
+
+    /// <summary>
+    /// バッファの高さ
+    /// </summary>
+    uint32_t GetHeight() const { return height_; }
 
     /// ===================================================
     /// ピンポンバッファ関連
@@ -138,6 +163,17 @@ class RenderBuffer
     /// </summary>
     void CreateComputeScratchTexture();
 
+    /// <summary>
+    /// RTV の置き場所（0,1 = ピンポン / 2 = 最終結果）
+    /// </summary>
+    /// <param name="slot">置き場所の番号</param>
+    D3D12_CPU_DESCRIPTOR_HANDLE RtvHandle(int slot) const;
+
+    /// <summary>
+    /// SRV を確保して番号を控える（Release で返す）
+    /// </summary>
+    uint32_t AllocateSrv();
+
     /// ===================================================
     /// private variables
     /// ===================================================
@@ -146,6 +182,11 @@ class RenderBuffer
 
     DirectXCommon *pDxCommon_ = nullptr; // DirectX共通処理
     SrvManager *pSrvManager_ = nullptr;  // SRVマネージャー
+
+    uint32_t width_ = 0;                                    // バッファの幅
+    uint32_t height_ = 0;                                   // バッファの高さ
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap_;  // 専用のRTVヒープ（メイン画面用では null）
+    std::vector<uint32_t> allocatedSrvs_;                   // 確保したSRVの予約番号
 
     // ピンポンバッファのフォーマット。
     // リニア空間のFP16。sRGBだとUAVが作れず、8bitだとエフェクトを重ねたときに階調が落ちる。

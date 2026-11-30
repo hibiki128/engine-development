@@ -14,6 +14,11 @@ DataHandler::DataHandler(const std::string &folder, const std::string &file)
     LoadFromFile();                      // コンストラクタで一度だけファイルを読み込む
 }
 
+DataHandler::DataHandler(const json &source)
+    : cachedJson_(source.is_object() ? source : json::object()), memoryOnly_(true)
+{
+}
+
 DataHandler::~DataHandler()
 {
     Flush();
@@ -58,7 +63,7 @@ void DataHandler::LoadFromFile()
 
 bool DataHandler::Flush()
 {
-    if (!isDirty_)
+    if (!isDirty_ || memoryOnly_)
         return true;
     std::string filePath = folderPath_ + "/" + fileName_;
     std::ofstream outFile(filePath);

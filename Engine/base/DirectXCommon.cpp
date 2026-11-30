@@ -608,6 +608,12 @@ bool DirectXCommon::TryCompileShader(const std::wstring &filePath, const wchar_t
     return shaderCompiler_->TryCompile(filePath, profile, outError);
 }
 
+IDxcBlob *DirectXCommon::CompileShaderSource(const std::string &source, const std::wstring &virtualPath, const wchar_t *profile,
+                                             ID3D12ShaderReflection **ppReflection, std::string &outError)
+{
+    return shaderCompiler_->CompileSource(source, virtualPath, profile, ppReflection, outError);
+}
+
 Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCommon::CreateStaticBuffer(const void *data, size_t sizeInBytes, D3D12_RESOURCE_STATES stateAfterCopy)
 {
     // 写し元（アップロードヒープ）

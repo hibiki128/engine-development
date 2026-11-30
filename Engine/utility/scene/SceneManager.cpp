@@ -14,6 +14,7 @@
 #include <object/group/ObjectGroupManager.h>
 #include <cassert>
 #include <particle/gpu/ParticleCSSpawner.h>
+#include <render/target/RenderTextureManager.h>
 #include <utility/debug/imgui/ImGuiNotification.h>
 #ifdef USE_IMGUI
 #include <chrono>
@@ -184,6 +185,7 @@ void SceneManager::SceneChange() {
             BaseObjectManager::GetInstance()->RemoveAllObjects();
             SpriteManager::GetInstance()->Clear();
             BubbleManager::GetInstance()->Clear();
+            RenderTextureManager::GetInstance()->Clear();
             // 旧シーンが登録したカメラを破棄する（新シーンへ持ち越さない）
             CameraManager::GetInstance()->Clear();
             ObjectGroupManager::GetInstance()->Clear();
@@ -278,6 +280,7 @@ void SceneManager::RebuildCurrentScene() {
     BaseObjectManager::GetInstance()->RemoveAllObjects();
     SpriteManager::GetInstance()->Clear();
     BubbleManager::GetInstance()->Clear();
+    RenderTextureManager::GetInstance()->Clear();
     CameraManager::GetInstance()->Clear();
     ObjectGroupManager::GetInstance()->Clear();
     // 旧シーンの描画エントリをすべて削除（ダングリングラムダ呼び出し防止）

@@ -90,6 +90,13 @@ void TextureManager::LoadTexture(const std::string &filePath)
         return;
     }
 
+    // 描画テクスチャはファイルを読まず、名前の置き場所だけ用意する
+    if (IsRenderTexturePath(filePath))
+    {
+        EnsureRenderTextureSlot(newFilePath);
+        return;
+    }
+
     // 前に読めなかった画像は読み直さない（描画のたびに呼ばれてもファイルを開きに行かないように）。
     // 置き直したら ReloadTexture で読み直せる
     if (missingTextures_.contains(newFilePath))
@@ -129,6 +136,10 @@ void TextureManager::LoadTexture(const std::string &filePath)
 
 void TextureManager::ReloadTexture(const std::string &filePath)
 {
+    if (IsRenderTexturePath(filePath))
+    {
+        return;
+    }
     const std::string fullPath = AssetPath::Image(filePath);
     // 前に読めなかった画像も、置き直されたかもしれないので読み直させる
     missingTextures_.erase(fullPath);
@@ -419,6 +430,65 @@ const TextureManager::TextureData &TextureManager::FindOrFallback(const std::str
     auto fallback = textureDatas_.find(fallbackPath);
     assert(fallback != textureDatas_.end() && "代わりのテクスチャ (debug/white1x1.png) がありません");
     return fallback->second;
+}
+
+bool TextureManager::IsRenderTexturePath(const std::string &filePath)
+{
+    return filePath.starts_with(kRenderTexturePrefix);
+}
+
+void TextureManager::WriteFallbackSrv(TextureData &data)
+{
+    const std::string fallbackPath = AssetPath::Image(kFallbackTexture);
+    if (!textureDatas_.contains(fallbackPath))
+    {
+        LoadTexture(kFallbackTexture);
+    }
+    const TextureData &fallback = textureDatas_.at(fallbackPath);
+    data.metadata = fallback.metadata;
+    data.resource = fallback.resource;
+    pSrvManager_->CreateSRVforTexture2D(data.srvIndex, fallback.resource.Get(), fallback.metadata,
+                                        static_cast<UINT>(fallback.metadata.mipLevels));
+}
+
+TextureManager::TextureData &TextureManager::EnsureRenderTextureSlot(const std::string &fullPath)
+{
+    auto it = textureDatas_.find(fullPath);
+    if (it != textureDatas_.end())
+    {
+        return it->second;
+    }
+    TextureData data{};
+    data.srvIndex = pSrvManager_->Allocate() + kSRVIndexTop;
+    data.srvHandleCPU = pSrvManager_->GetCPUDescriptorHandle(data.srvIndex);
+    data.srvHandleGPU = pSrvManager_->GetGPUDescriptorHandle(data.srvIndex);
+    WriteFallbackSrv(data);
+    return textureDatas_.emplace(fullPath, std::move(data)).first->second;
+}
+
+void TextureManager::BindRenderTexture(const std::string &filePath, ID3D12Resource *pResource, uint32_t width, uint32_t height)
+{
+    TextureData &data = EnsureRenderTextureSlot(AssetPath::Image(filePath));
+    data.resource = pResource;
+    data.metadata = DirectX::TexMetadata{};
+    data.metadata.width = width;
+    data.metadata.height = height;
+    data.metadata.depth = 1;
+    data.metadata.arraySize = 1;
+    data.metadata.mipLevels = 1;
+    data.metadata.format = kSceneColorFormat;
+    data.metadata.dimension = DirectX::TEX_DIMENSION_TEXTURE2D;
+    pSrvManager_->CreateSRVforRenderTexture(data.srvIndex, pResource);
+}
+
+void TextureManager::UnbindRenderTexture(const std::string &filePath)
+{
+    auto it = textureDatas_.find(AssetPath::Image(filePath));
+    if (it == textureDatas_.end())
+    {
+        return;
+    }
+    WriteFallbackSrv(it->second);
 }
 
 ID3D12Resource *TextureManager::GetTextureResource(const std::string &filePath)

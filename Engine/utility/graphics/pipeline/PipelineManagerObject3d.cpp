@@ -2,6 +2,7 @@
 #include "ComputePipelineManager.h"
 #include <debug/log/Logger.h>
 #include <d3dx12.h>
+#include <algorithm>
 
 // 3Dオブジェクト（通常・スキニング）のルートシグネチャとPSO。
 namespace Hagine {
@@ -72,6 +73,21 @@ Microsoft::WRL::ComPtr<ID3D12RootSignature> PipelineManager::CreateRootSignature
 
 Microsoft::WRL::ComPtr<ID3D12PipelineState> PipelineManager::CreateGraphicsPipeline(
     Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature, BlendMode blendMode, bool instanced)
+{
+    // Shaderをコンパイルする（インスタンシング版は頂点シェーダーだけ差し替える）
+    const std::wstring vsPath = instanced ? (shaderPath + L"shaders/Object/Object3dInstanced.VS.hlsl")
+                                          : (shaderPath + L"shaders/Object/Object3d.VS.hlsl");
+    IDxcBlob *pVertexShaderBlob = pDxCommon_->CompileShader(vsPath, L"vs_6_0");
+    assert(pVertexShaderBlob != nullptr);
+
+    IDxcBlob *pixelShaderBlob = pDxCommon_->CompileShader(shaderPath + L"shaders/Object/Object3d.PS.hlsl", L"ps_6_0");
+    assert(pixelShaderBlob != nullptr);
+
+    return CreateObjectPipelineState(rootSignature.Get(), blendMode, pVertexShaderBlob, pixelShaderBlob);
+}
+
+Microsoft::WRL::ComPtr<ID3D12PipelineState> PipelineManager::CreateObjectPipelineState(
+    ID3D12RootSignature *pRootSignature, BlendMode blendMode, IDxcBlob *pVertexShaderBlob, IDxcBlob *pixelShaderBlob)
 {
     Microsoft::WRL::ComPtr<ID3D12PipelineState> graphicsPipelineState;
     HRESULT hr;
@@ -151,14 +167,6 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> PipelineManager::CreateGraphicsPipel
     rasterizerDesc.CullMode = D3D12_CULL_MODE_BACK;
     // 三角形の中を塗りつぶす
     rasterizerDesc.FillMode = D3D12_FILL_MODE_SOLID;
-    // Shaderをコンパイルする（インスタンシング版は頂点シェーダーだけ差し替える）
-    const std::wstring vsPath = instanced ? (shaderPath + L"shaders/Object/Object3dInstanced.VS.hlsl")
-                                          : (shaderPath + L"shaders/Object/Object3d.VS.hlsl");
-    IDxcBlob *pVertexShaderBlob = pDxCommon_->CompileShader(vsPath, L"vs_6_0");
-    assert(pVertexShaderBlob != nullptr);
-
-    IDxcBlob *pixelShaderBlob = pDxCommon_->CompileShader(shaderPath + L"shaders/Object/Object3d.PS.hlsl", L"ps_6_0");
-    assert(pixelShaderBlob != nullptr);
 
     ///=========DepthStencilStateの設定==========
     D3D12_DEPTH_STENCIL_DESC depthStencilDesc{};
@@ -171,7 +179,7 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> PipelineManager::CreateGraphicsPipel
     ///==========================================
 
     D3D12_GRAPHICS_PIPELINE_STATE_DESC graphicsPipelineStateDesc{};
-    graphicsPipelineStateDesc.pRootSignature = rootSignature.Get(); // RootSignature
+    graphicsPipelineStateDesc.pRootSignature = pRootSignature; // RootSignature
     graphicsPipelineStateDesc.InputLayout = inputLayoutDesc;        // InputLayout
     graphicsPipelineStateDesc.VS = {pVertexShaderBlob->GetBufferPointer(),
                                     pVertexShaderBlob->GetBufferSize()}; // vertexShader
@@ -196,6 +204,92 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> PipelineManager::CreateGraphicsPipel
                                                              IID_PPV_ARGS(&graphicsPipelineState));
     assert(SUCCEEDED(hr));
     return graphicsPipelineState;
+}
+
+std::unique_ptr<CustomObjectPipeline> PipelineManager::CreateCustomObjectPipeline(const std::string &pixelShaderSource,
+                                                                                   const std::wstring &virtualPath,
+                                                                                   std::string &outError)
+{
+    // 生成したピクセルシェーダー
+    ID3D12ShaderReflection *pPixelReflection = nullptr;
+    IDxcBlob *pPixelShader = pDxCommon_->CompileShaderSource(pixelShaderSource, virtualPath, L"ps_6_0", &pPixelReflection, outError);
+    if (!pPixelShader)
+    {
+        return nullptr;
+    }
+
+    // ルートシグネチャは通常描画の全レジスタ＋生成分（マテリアル・ライト・影の差し方を共通にする）
+    ID3D12ShaderReflection *pVertexReflection = nullptr;
+    IDxcBlob *pVertexShader = pDxCommon_->CompileShaderWithReflection(shaderPath + L"shaders/Object/Object3d.VS.hlsl", L"vs_6_0", &pVertexReflection);
+    ID3D12ShaderReflection *pStandardReflection = nullptr;
+    IDxcBlob *pStandardPixelShader = pDxCommon_->CompileShaderWithReflection(shaderPath + L"shaders/Object/Object3d.PS.hlsl", L"ps_6_0", &pStandardReflection);
+
+    std::vector<ShaderRootSignature::StageReflection> stages;
+    if (pVertexReflection)
+    {
+        stages.push_back({pVertexReflection, D3D12_SHADER_VISIBILITY_VERTEX});
+    }
+    if (pStandardReflection)
+    {
+        stages.push_back({pStandardReflection, D3D12_SHADER_VISIBILITY_PIXEL});
+    }
+    if (pPixelReflection)
+    {
+        stages.push_back({pPixelReflection, D3D12_SHADER_VISIBILITY_PIXEL});
+    }
+
+    ShaderRootSignature::BuildOptions options;
+    options.allowInputAssembler = true;
+    options.srvTableMode = ShaderRootSignature::TableMode::PerRegister;
+    options.separateResourcesByStage = true;
+    options.samplerPresets = {ShaderRootSignature::SamplerPreset::LinearWrap,
+                              ShaderRootSignature::SamplerPreset::ShadowComparison};
+
+    auto pipeline = std::make_unique<CustomObjectPipeline>();
+    const bool built = pipeline->reflected.Build(pDxCommon_, stages, options, "MaterialGraph");
+
+    for (ID3D12ShaderReflection *pReflection : {pVertexReflection, pStandardReflection, pPixelReflection})
+    {
+        if (pReflection)
+        {
+            pReflection->Release();
+        }
+    }
+    if (pStandardPixelShader)
+    {
+        pStandardPixelShader->Release();
+    }
+
+    if (!built || !pVertexShader)
+    {
+        outError = "ルートシグネチャを作れませんでした";
+        if (pVertexShader)
+        {
+            pVertexShader->Release();
+        }
+        pPixelShader->Release();
+        return nullptr;
+    }
+    pipeline->rootSignature = pipeline->reflected.Get();
+
+    for (int i = 0; i < kBlendModeCount; ++i)
+    {
+        pipeline->pipelines[i] = CreateObjectPipelineState(pipeline->rootSignature.Get(), static_cast<BlendMode>(i),
+                                                           pVertexShader, pPixelShader);
+    }
+    pVertexShader->Release();
+    pPixelShader->Release();
+    return pipeline;
+}
+
+void PipelineManager::SetCustomObjectPipeline(const CustomObjectPipeline &pipeline, BlendMode blendMode)
+{
+    const int index = std::clamp(static_cast<int>(blendMode), 0, kBlendModeCount - 1);
+    ID3D12GraphicsCommandList *pCommandList = pDxCommon_->GetCommandList().Get();
+    pCommandList->SetPipelineState(pipeline.pipelines[index].Get());
+    pCommandList->SetGraphicsRootSignature(pipeline.rootSignature.Get());
+    pCommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    pCurrentRootSignature_ = &pipeline.reflected;
 }
 
 Microsoft::WRL::ComPtr<ID3D12RootSignature> PipelineManager::CreateSkinningRootSignature()

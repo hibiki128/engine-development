@@ -55,6 +55,11 @@ class SceneViewRenderer
     /// </summary>
     void Finalize();
 
+    /// <summary>
+    /// 「全面が一番奥」の深度を用意する（描画テクスチャのカメラでパーティクルを描くときにも使う）
+    /// </summary>
+    void EnsureFarDepth() { CreateFarDepth(); }
+
   private:
     /// <summary>
     /// 1つの窓

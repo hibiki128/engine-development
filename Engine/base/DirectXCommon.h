@@ -156,6 +156,18 @@ class DirectXCommon
                           std::string *outError = nullptr);
 
     /// <summary>
+    /// メモリ上の HLSL をコンパイルする（失敗しても止まらない。マテリアルグラフの生成コード用）
+    /// </summary>
+    /// <param name="source">HLSL のソース</param>
+    /// <param name="virtualPath">ソースの置き場所とみなすパス（#include はここから探す）</param>
+    /// <param name="profile">Compilerに使用するProfile</param>
+    /// <param name="ppReflection">リフレクションの受け取り先（不要なら nullptr。呼び出し側が Release すること）</param>
+    /// <param name="outError">失敗したときのDXCのメッセージ</param>
+    /// <returns>IDxcBlob*: 失敗したら nullptr（呼び出し側が Release すること）</returns>
+    IDxcBlob *CompileShaderSource(const std::string &source, const std::wstring &virtualPath, const wchar_t *profile,
+                                  ID3D12ShaderReflection **ppReflection, std::string &outError);
+
+    /// <summary>
     /// 中身が変わらないバッファを VRAM（デフォルトヒープ）に作り、data を写す。
     /// CreateBufferResource（アップロードヒープ＝メインメモリ）に置いたままだと、GPU は使うたびに
     /// PCIe 越しに読みに行くので、毎フレーム読む頂点・インデックス・ウェイトはこちらに置く。

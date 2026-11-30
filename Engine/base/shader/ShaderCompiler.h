@@ -67,6 +67,18 @@ class ShaderCompiler
     bool TryCompile(const std::wstring &filePath, const wchar_t *profile,
                     std::string *outError = nullptr);
 
+    /// <summary>
+    /// メモリ上の HLSL をコンパイルする（失敗しても止まらない。使い回しはしない）
+    /// </summary>
+    /// <param name="source">HLSL のソース</param>
+    /// <param name="virtualPath">ソースの置き場所とみなすパス（#include はこのフォルダから探す）</param>
+    /// <param name="profile">コンパイルに使用するProfile</param>
+    /// <param name="ppReflection">リフレクションの受け取り先（不要なら nullptr）</param>
+    /// <param name="outError">失敗したときのDXCのメッセージ</param>
+    /// <returns>IDxcBlob*: 失敗したら nullptr</returns>
+    IDxcBlob *CompileSource(const std::string &source, const std::wstring &virtualPath, const wchar_t *profile,
+                            ID3D12ShaderReflection **ppReflection, std::string &outError);
+
     IDxcUtils *GetDxcUtils() const { return pDxcUtils_; }
     IDxcCompiler3 *GetDxcCompiler() const { return pDxcCompiler_; }
 
