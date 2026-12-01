@@ -17,6 +17,8 @@
 #include "utility/debug/imgui/ImGuiNotification.h"
 #include "graphics/srv/SrvManager.h"
 #include "SceneViewRenderer.h"
+#include "render/target/RenderTextureManager.h"
+#include "render/material/MaterialGraphManager.h"
 #include "particle/ParticleEditor.h"
 #include "render/RenderCulling.h"
 #include "particle/gpu/ParticleCSEmitter.h"
@@ -134,6 +136,9 @@ void DrawSystem::Draw(const ViewProjection &vp)
     // 錐台カリング: このフレームの判定数・省いた数を数え直す
     RenderCulling::BeginFrame();
 
+    // マテリアルグラフの時間を進める
+    MaterialGraphManager::GetInstance()->BeginFrame();
+
     // ─── GPU パーティクル Compute フェーズ（全エミッターを一括実行して Direct Queue に Wait 挿入）───
     {
         HAGINE_CPU_PROFILE("DS/ParticleCompute+Wait");
@@ -211,6 +216,15 @@ void DrawSystem::Draw(const ViewProjection &vp)
             shadowMap->SetShadowPassActive(false);
             shadowMap->EndShadowPass();
         }
+    }
+
+    // ─── 描画テクスチャ（スプライト・カメラの映像にポストエフェクトを掛け、テクスチャとして使う）───
+    // 影の後・メインのシーン描画の前に描く
+    {
+        HAGINE_CPU_PROFILE("DS/RenderTextures");
+        const int gpuRenderTexture = GpuProfiler::GetInstance()->OpenGraphics(pDxCommon_->GetCommandList().Get(), "RenderTexture");
+        RenderTextureManager::GetInstance()->RenderAll(vp);
+        GpuProfiler::GetInstance()->Close(pDxCommon_->GetCommandList().Get(), gpuRenderTexture);
     }
 
 #ifdef USE_IMGUI

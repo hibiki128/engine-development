@@ -4,6 +4,7 @@
 #include "BubbleText.h"
 #include <cstdint>
 #include <d3d12.h>
+#include <resource/FrameUploadBuffer.h>
 #include <string>
 #include <vector>
 #include <wrl.h>
@@ -248,7 +249,7 @@ class BubbleManager
     size_t vertexCapacity_[kFrameSlots] = {};   // 頂点バッファの容量
     uint32_t frameSlot_ = 0;                    // 今のフレームで使うバッファ
     size_t vertexUsed_ = 0;                     // 今のフレームで使った頂点の数
-    Microsoft::WRL::ComPtr<ID3D12Resource> constantBuffer_; // 画面の大きさ
+    FrameUploadBuffer constantBuffer_;          // 画面の大きさ
     Vector2 *mappedConstants_ = nullptr;        // 画面の大きさの書き込み先
 
     // ---- エディタ ----

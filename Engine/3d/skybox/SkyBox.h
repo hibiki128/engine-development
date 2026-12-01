@@ -5,6 +5,7 @@
 #include <render/RenderView.h>
 #include <wrl.h>
 #include <d3d12.h>
+#include <resource/FrameUploadBuffer.h>
 #include <type/Matrix4x4.h>
 #include <type/Vector3.h>
 #include <type/Vector4.h>
@@ -96,11 +97,11 @@ class SkyBox
     D3D12_INDEX_BUFFER_VIEW indexBufferView_{};
     std::vector<uint32_t> indices_;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> skyBoxResource_ = nullptr;
+    FrameUploadBuffer skyBoxResource_;
     SkyBoxDataForGPU *pSkyBoxData_ = nullptr;
 
     // カメラ用のリソース
-    Microsoft::WRL::ComPtr<ID3D12Resource> cameraResource_ = nullptr;
+    FrameUploadBuffer cameraResource_;
     CameraDataForGPU *pCameraData_ = nullptr;
 
   public:
@@ -109,7 +110,7 @@ class SkyBox
 
   private:
     // カメラビュー窓（RenderView 1〜）用のカメラ行列。使われたら作る
-    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, RenderView::kMaxViews> viewCameraResources_{};
+    std::array<FrameUploadBuffer, RenderView::kMaxViews> viewCameraResources_{};
     std::array<CameraDataForGPU *, RenderView::kMaxViews> pViewCameraData_{};
 
     uint32_t textureIndex_ = 0;

@@ -26,22 +26,6 @@ void ParticleCSEditor::Finalize()
     // このクラスはシングルトンなので、ここで解放しないと終了時のリークチェックまで
     // 描画先・深度・線のVB・CB が残り続ける（プレビューを一度も開いていなければ
     // Initialize の時点で作られているぶんがそのまま残る）
-    if (previewGridVB_ && pPreviewGridMapped_)
-    {
-        previewGridVB_->Unmap(0, nullptr);
-    }
-    if (previewWireVB_ && pPreviewWireMapped_)
-    {
-        previewWireVB_->Unmap(0, nullptr);
-    }
-    if (previewLineCB_ && pPreviewLineCBData_)
-    {
-        previewLineCB_->Unmap(0, nullptr);
-    }
-    if (previewPerViewCB_ && pPreviewPerViewData_)
-    {
-        previewPerViewCB_->Unmap(0, nullptr);
-    }
     pPreviewGridMapped_ = nullptr;
     pPreviewWireMapped_ = nullptr;
     pPreviewLineCBData_ = nullptr;
@@ -113,13 +97,13 @@ void ParticleCSEditor::InitializePreview()
     // 白グリッドの頂点バッファと、カメラ viewProject 用の定数バッファを構築。
     BuildPreviewGrid();
     BuildPreviewWireBuffer();
-    previewLineCB_ = pDxCommon->CreateBufferResource(sizeof(Matrix4x4));
-    previewLineCB_->Map(0, nullptr, reinterpret_cast<void **>(&pPreviewLineCBData_));
+    previewLineCB_.Create(sizeof(Matrix4x4));
+    pPreviewLineCBData_ = previewLineCB_.GetData<Matrix4x4>();
     *pPreviewLineCBData_ = MakeIdentity4x4();
 
     // 選択エミッタ隔離描画用の per-view CB。共有グループの per-view を汚さないため専用に持つ。
-    previewPerViewCB_ = pDxCommon->CreateBufferResource(sizeof(PerView));
-    previewPerViewCB_->Map(0, nullptr, reinterpret_cast<void **>(&pPreviewPerViewData_));
+    previewPerViewCB_.Create(sizeof(PerView));
+    pPreviewPerViewData_ = previewPerViewCB_.GetData<PerView>();
     pPreviewPerViewData_->viewProjection = MakeIdentity4x4();
     pPreviewPerViewData_->billboardMatrix = MakeIdentity4x4();
     pPreviewPerViewData_->enableBillboard = 1;
@@ -138,10 +122,9 @@ void ParticleCSEditor::BuildPreviewGrid()
     // 分割数の上限ぶん（XZ各 (div+1) 本 × 2頂点）を確保。
     const UINT maxVerts = static_cast<UINT>((kPreviewGridMaxDivision_ + 1) * 4);
     const UINT vbSize = static_cast<UINT>(sizeof(LineVertex) * maxVerts);
-    previewGridVB_ = pDxCommon->CreateBufferResource(vbSize);
-    previewGridVB_->Map(0, nullptr, reinterpret_cast<void **>(&pPreviewGridMapped_));
+    previewGridVB_.Create(vbSize);
+    pPreviewGridMapped_ = previewGridVB_.GetData<LineVertex>();
 
-    previewGridVBView_.BufferLocation = previewGridVB_->GetGPUVirtualAddress();
     previewGridVBView_.StrideInBytes = sizeof(LineVertex);
     previewGridVBView_.SizeInBytes = vbSize;
 
@@ -153,10 +136,9 @@ void ParticleCSEditor::BuildPreviewWireBuffer()
 {
     DirectXCommon *pDxCommon = ParticleCommon::GetInstance()->GetDxCommon();
     const UINT vbSize = static_cast<UINT>(sizeof(LineVertex) * kPreviewWireMaxVerts_);
-    previewWireVB_ = pDxCommon->CreateBufferResource(vbSize);
-    previewWireVB_->Map(0, nullptr, reinterpret_cast<void **>(&pPreviewWireMapped_));
+    previewWireVB_.Create(vbSize);
+    pPreviewWireMapped_ = previewWireVB_.GetData<LineVertex>();
 
-    previewWireVBView_.BufferLocation = previewWireVB_->GetGPUVirtualAddress();
     previewWireVBView_.StrideInBytes = sizeof(LineVertex);
     previewWireVBView_.SizeInBytes = vbSize;
     previewWireVertexCount_ = 0;
@@ -288,11 +270,12 @@ void ParticleCSEditor::RenderPreview()
     {
         *pPreviewLineCBData_ = viewProj;
         PipelineManager::GetInstance()->DrawCommonSetting(PipelineType::Line3d);
+        previewGridVBView_.BufferLocation = previewGridVB_.Commit(sizeof(LineVertex) * previewGridVertexCount_);
         pCommandList->IASetVertexBuffers(0, 1, &previewGridVBView_);
         const ShaderRootSignature *lineRS =
             PipelineManager::GetInstance()->GetReflectedRootSignature(PipelineType::Line3d);
         assert(lineRS && "3Dラインのルートシグネチャが未生成です");
-        pCommandList->SetGraphicsRootConstantBufferView(lineRS->GetCbvIndex(0), previewLineCB_->GetGPUVirtualAddress());
+        pCommandList->SetGraphicsRootConstantBufferView(lineRS->GetCbvIndex(0), previewLineCB_.Commit());
         LineRenderer::SetDrawConstants(pCommandList, MakeIdentity4x4(), {1.0f, 1.0f, 1.0f, 1.0f});
         pCommandList->DrawInstanced(previewGridVertexCount_, 1, 0, 0);
     }
@@ -320,11 +303,12 @@ void ParticleCSEditor::RenderPreview()
             {
                 *pPreviewLineCBData_ = viewProj;
                 PipelineManager::GetInstance()->DrawCommonSetting(PipelineType::Line3d);
+                previewWireVBView_.BufferLocation = previewWireVB_.Commit(sizeof(LineVertex) * v);
                 pCommandList->IASetVertexBuffers(0, 1, &previewWireVBView_);
                 const ShaderRootSignature *lineRS =
                     PipelineManager::GetInstance()->GetReflectedRootSignature(PipelineType::Line3d);
                 assert(lineRS && "3Dラインのルートシグネチャが未生成です");
-                pCommandList->SetGraphicsRootConstantBufferView(lineRS->GetCbvIndex(0), previewLineCB_->GetGPUVirtualAddress());
+                pCommandList->SetGraphicsRootConstantBufferView(lineRS->GetCbvIndex(0), previewLineCB_.Commit());
                 LineRenderer::SetDrawConstants(pCommandList, MakeIdentity4x4(), {1.0f, 1.0f, 1.0f, 1.0f});
                 pCommandList->DrawInstanced(v, 1, 0, 0);
             }
@@ -337,7 +321,7 @@ void ParticleCSEditor::RenderPreview()
     // リセットしないので後段のシーン描画（シーンVP）にも同じ線がそのまま出る。
     {
         *pPreviewLineCBData_ = viewProj;
-        LineRenderer::GetInstance()->RenderWithExternalCamera(pCommandList, previewLineCB_->GetGPUVirtualAddress());
+        LineRenderer::GetInstance()->RenderWithExternalCamera(pCommandList, previewLineCB_.Commit());
     }
 
     // 選択中エミッタのパーティクルを隔離描画（Compute 済みバッファをプレビューVPで再描画）
@@ -367,8 +351,10 @@ void ParticleCSEditor::RenderPreview()
             pCommandList->RSSetScissorRects(1, &scissor);
             // 描画カリング(距離/サイズ)をプレビューでも効かせるため、プレビューカメラ位置・射影と
             // 各グループのカリング設定を per-view へ流し込む（DrawGraphicsForPreview 内でグループ毎に反映）。
-            it->second->DrawGraphicsForPreview(previewPerViewCB_->GetGPUVirtualAddress(),
+            it->second->DrawGraphicsForPreview(previewPerViewCB_.Commit(),
                                                pPreviewPerViewData_, previewEye, previewProjScaleY);
+            // グループごとに書き足した設定を転送
+            previewPerViewCB_.Commit();
         }
     }
 

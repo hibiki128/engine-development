@@ -376,10 +376,10 @@ class LightGroup
     SpotLightGroup spotLights_;
 
     // カメラ情報（陰影計算で視線ベクトルを求めるのに使う）
-    Microsoft::WRL::ComPtr<ID3D12Resource> cameraForGPUResource_;
+    FrameUploadBuffer cameraForGPUResource_;
     CameraForGPU *pCameraForGPUData_ = nullptr;
     // カメラビュー窓（RenderView 1〜）用のカメラ位置。使われたら作る
-    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, RenderView::kMaxViews> viewCameraResources_{};
+    std::array<FrameUploadBuffer, RenderView::kMaxViews> viewCameraResources_{};
     std::array<CameraForGPU *, RenderView::kMaxViews> pViewCameraData_{};
     Vector3 cameraPosition_{}; // 優先度計算に使うカメラ位置（Updateで更新）
 

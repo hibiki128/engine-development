@@ -82,7 +82,7 @@ void Material::Draw(const Vector4 color, bool lighting) {
     assert(rootSignature && "マテリアルを使うパイプラインのルートシグネチャが未生成です");
 
     pCommandList->SetGraphicsRootConstantBufferView(
-        rootSignature->GetCbvIndex(0, D3D12_SHADER_VISIBILITY_PIXEL), materialResource_->GetGPUVirtualAddress());
+        rootSignature->GetCbvIndex(0, D3D12_SHADER_VISIBILITY_PIXEL), materialResource_.Commit());
     SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(
         rootSignature->GetSrvIndex(0, D3D12_SHADER_VISIBILITY_PIXEL), materialData_.textureIndex);
 }
@@ -145,8 +145,8 @@ MaterialData Material::LoadMaterialTemplateFile(const std::string &directoryPath
 
 void Material::CreateMaterial() {
     // GPUバッファの作成
-    materialResource_ = pDxCommon_->CreateBufferResource(sizeof(MaterialDataGPU));
-    materialResource_->Map(0, nullptr, reinterpret_cast<void **>(&pMaterialDataGPU_));
+    materialResource_.Create(sizeof(MaterialDataGPU));
+    pMaterialDataGPU_ = materialResource_.GetData<MaterialDataGPU>();
 
     // 初期値設定
     UpdateGPUData();

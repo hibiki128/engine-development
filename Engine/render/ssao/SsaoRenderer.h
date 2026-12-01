@@ -1,6 +1,7 @@
 #pragma once
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <cstdint>
 #include <string>
 #include <type/Matrix4x4.h>
@@ -162,9 +163,9 @@ class SsaoRenderer
     uint32_t blurTableIndex_ = 0;
     bool tablesReady_ = false;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> constantBuffer_;
+    FrameUploadBuffer constantBuffer_;
     SsaoConstants *pConstants_ = nullptr;
-    Microsoft::WRL::ComPtr<ID3D12Resource> blurConstantBuffer_;
+    FrameUploadBuffer blurConstantBuffer_;
     SsaoBlurConstants *pBlurConstants_ = nullptr;
 
     // UI で触るぶんの控え（定数バッファは毎フレーム作り直すのでここが正）

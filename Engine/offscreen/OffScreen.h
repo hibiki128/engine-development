@@ -32,6 +32,33 @@ class OffScreen
     void Initialize();
 
     /// <summary>
+    /// メイン画面以外の描画先用に初期化（描画テクスチャ用）
+    /// </summary>
+    /// <param name="source">チェーンの入力と大きさ</param>
+    void InitializeForTarget(const PostEffectSource &source);
+
+    /// <summary>
+    /// 確保したバッファを数フレーム後に返す（InitializeForTarget で作ったもの用）
+    /// </summary>
+    void Release();
+
+    /// <summary>
+    /// エフェクトの並びと設定を JSON にする
+    /// </summary>
+    json EffectsToJson() const { return dataManager_.ToJson(); }
+
+    /// <summary>
+    /// エフェクトの並びと設定を JSON から戻す
+    /// </summary>
+    /// <param name="source">EffectsToJson で作った JSON</param>
+    void EffectsFromJson(const json &source);
+
+    /// <summary>
+    /// エフェクトの一覧と追加・並べ替えのUI（トーンマップと保存欄を除いたもの）
+    /// </summary>
+    void DrawEffectList();
+
+    /// <summary>
     /// 描画（バックバッファへのコピーまで含む）
     /// </summary>
     void Draw();

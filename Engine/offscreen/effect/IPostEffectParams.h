@@ -48,6 +48,15 @@ enum class ComputeInput
 };
 
 /// <summary>
+/// 今エフェクトを掛けている描画先の大きさ（PostEffectRenderer がチェーンの頭で設定）
+/// </summary>
+struct PostEffectTarget
+{
+    static inline uint32_t width = 0;  // 幅
+    static inline uint32_t height = 0; // 高さ
+};
+
+/// <summary>
 /// ポストエフェクトへ毎フレーム渡すカメラの情報。
 /// 深度からワールド座標を戻す・前のフレームと比べる・太陽を画面へ写す、などに使う
 /// </summary>

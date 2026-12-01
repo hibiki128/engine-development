@@ -18,8 +18,8 @@ constexpr const char *kDataFileName = "ToonData";
 void ToonSettings::Initialize()
 {
     pDxCommon_ = DirectXCommon::GetInstance();
-    resource_ = pDxCommon_->CreateBufferResource(sizeof(ToonSettingsGPU));
-    resource_->Map(0, nullptr, reinterpret_cast<void **>(&pMapped_));
+    resource_.Create(sizeof(ToonSettingsGPU));
+    pMapped_ = resource_.GetData<ToonSettingsGPU>();
     Update();
 }
 

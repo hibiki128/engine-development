@@ -71,7 +71,7 @@ class Skin
     /// <summary>
     /// Getter
     /// </summary>
-    uint32_t GetPaletteSrvIndex() { return skinClusterPaletteSrvIndex_; }
+    uint32_t GetPaletteSrvIndex();
     uint32_t GetInfluenceSrvIndex() { return skinClusterInfluenceSrvIndex_; }
     uint32_t GetInputVertexSrvIndex() { return skinClusterInputVertexSrvIndex_; }
     uint32_t GetOutputVertexSrvIndex() { return skinClusterOutputVertexSrvIndex_; }
@@ -149,7 +149,7 @@ class Skin
     /// ===================================================
 
     SkinCluster skinCluster_;                      // スキンクラスター
-    uint32_t skinClusterPaletteSrvIndex_ = 0;      // パレットSRVインデックス
+    uint32_t skinClusterPaletteSrvIndex_[FrameUploadBuffer::kFrameCount] = {}; // パレットSRVインデックス（フレームごと）
     uint32_t skinClusterInfluenceSrvIndex_ = 0;    // 影響度SRVインデックス
     uint32_t skinClusterOutputVertexSrvIndex_ = 0; // 出力頂点SRVインデックス
     uint32_t skinClusterInputVertexSrvIndex_ = 0;  // 入力頂点SRVインデックス

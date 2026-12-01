@@ -144,22 +144,9 @@ void ParticleCSFieldManager::Finalize()
     gizmoNames_.clear();
     gizmoRegisteredData_ = nullptr;
 #endif
-    // マップ中のリソースはアンマップしてから解放する
-    if (fieldsResource_)
-    {
-        fieldsResource_->Unmap(0, nullptr);
-        pFieldsMappedData_ = nullptr;
-    }
-    if (fieldCountResource_)
-    {
-        fieldCountResource_->Unmap(0, nullptr);
-        pFieldCountMappedData_ = nullptr;
-    }
-    if (overrideResource_)
-    {
-        overrideResource_->Unmap(0, nullptr);
-        pOverrideMappedData_ = nullptr;
-    }
+    pFieldsMappedData_ = nullptr;
+    pFieldCountMappedData_ = nullptr;
+    pOverrideMappedData_ = nullptr;
 
     fieldsResource_.Reset();
     fieldCountResource_.Reset();
@@ -184,14 +171,12 @@ void ParticleCSFieldManager::CreateGPUResources()
 {
     // フィールド配列バッファ（StructuredBuffer として使う）
     size_t bufSize = sizeof(ParticleFieldGPU) * kMaxFields;
-    fieldsResource_ = pDxCommon_->CreateBufferResource(bufSize);
-    fieldsResource_->Map(0, nullptr, reinterpret_cast<void **>(&pFieldsMappedData_));
-    ZeroMemory(pFieldsMappedData_, bufSize);
+    fieldsResource_.Create(bufSize);
+    pFieldsMappedData_ = fieldsResource_.GetData<ParticleFieldGPU>();
 
     // フィールド数バッファ（ConstantBuffer）。シェーダーは「受けるか（>0）」の判定にだけ使う
-    fieldCountResource_ = pDxCommon_->CreateBufferResource(sizeof(uint32_t) * 4); // アライメント
-    fieldCountResource_->Map(0, nullptr, reinterpret_cast<void **>(&pFieldCountMappedData_));
-    *pFieldCountMappedData_ = 0;
+    fieldCountResource_.Create(sizeof(uint32_t) * 4); // アライメント
+    pFieldCountMappedData_ = fieldCountResource_.GetData<uint32_t>();
 
     zeroFieldCountResource_ = pDxCommon_->CreateBufferResource(sizeof(uint32_t) * 4);
     uint32_t *zeroPtr = nullptr;
@@ -199,22 +184,53 @@ void ParticleCSFieldManager::CreateGPUResources()
     *zeroPtr = 0;
     zeroFieldCountResource_->Unmap(0, nullptr);
 
-    // SRV 登録 (fields)
-    fieldsSrvIndex_ = pSrvManager_->Allocate() + 1;
-    fieldsSrvHandle_.first = pSrvManager_->GetCPUDescriptorHandle(fieldsSrvIndex_);
-    fieldsSrvHandle_.second = pSrvManager_->GetGPUDescriptorHandle(fieldsSrvIndex_);
-    pSrvManager_->CreateSRVforStructuredBuffer(fieldsSrvIndex_, fieldsResource_.Get(), kMaxFields, sizeof(ParticleFieldGPU));
-
     // 設定上書きバッファ（StructuredBuffer: gFieldsOverride t1）
     size_t overrideBufSize = kGPUOverrideStride * kMaxFields;
-    overrideResource_ = pDxCommon_->CreateBufferResource(overrideBufSize);
-    overrideResource_->Map(0, nullptr, &pOverrideMappedData_);
-    ZeroMemory(pOverrideMappedData_, overrideBufSize);
+    overrideResource_.Create(overrideBufSize);
+    pOverrideMappedData_ = overrideResource_.GetData<std::byte>();
 
-    overrideSrvIndex_ = pSrvManager_->Allocate() + 1;
-    overrideSrvHandle_.first = pSrvManager_->GetCPUDescriptorHandle(overrideSrvIndex_);
-    overrideSrvHandle_.second = pSrvManager_->GetGPUDescriptorHandle(overrideSrvIndex_);
-    pSrvManager_->CreateSRVforStructuredBuffer(overrideSrvIndex_, overrideResource_.Get(), kMaxFields, kGPUOverrideStride);
+    // SRV 登録（フレームごと）
+    for (uint32_t frame = 0; frame < FrameUploadBuffer::kFrameCount; ++frame)
+    {
+        fieldsSrvIndex_[frame] = pSrvManager_->Allocate() + 1;
+        fieldsSrvHandle_[frame].first = pSrvManager_->GetCPUDescriptorHandle(fieldsSrvIndex_[frame]);
+        fieldsSrvHandle_[frame].second = pSrvManager_->GetGPUDescriptorHandle(fieldsSrvIndex_[frame]);
+        pSrvManager_->CreateSRVforStructuredBuffer(fieldsSrvIndex_[frame], fieldsResource_.GetResource(frame), kMaxFields, sizeof(ParticleFieldGPU));
+
+        overrideSrvIndex_[frame] = pSrvManager_->Allocate() + 1;
+        overrideSrvHandle_[frame].first = pSrvManager_->GetCPUDescriptorHandle(overrideSrvIndex_[frame]);
+        overrideSrvHandle_[frame].second = pSrvManager_->GetGPUDescriptorHandle(overrideSrvIndex_[frame]);
+        pSrvManager_->CreateSRVforStructuredBuffer(overrideSrvIndex_[frame], overrideResource_.GetResource(frame), kMaxFields, kGPUOverrideStride);
+    }
+}
+
+std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> ParticleCSFieldManager::GetFieldsSrvHandle() const
+{
+    fieldsResource_.CommitIfDirty();
+    return fieldsSrvHandle_[FrameUploadBuffer::GetFrameIndex()];
+}
+
+D3D12_GPU_VIRTUAL_ADDRESS ParticleCSFieldManager::GetFieldCountAddress() const
+{
+    return fieldCountResource_.CommitIfDirty();
+}
+
+uint32_t ParticleCSFieldManager::GetFieldsSrvIndex() const
+{
+    fieldsResource_.CommitIfDirty();
+    return fieldsSrvIndex_[FrameUploadBuffer::GetFrameIndex()];
+}
+
+std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> ParticleCSFieldManager::GetOverrideSrvHandle() const
+{
+    overrideResource_.CommitIfDirty();
+    return overrideSrvHandle_[FrameUploadBuffer::GetFrameIndex()];
+}
+
+uint32_t ParticleCSFieldManager::GetOverrideSrvIndex() const
+{
+    overrideResource_.CommitIfDirty();
+    return overrideSrvIndex_[FrameUploadBuffer::GetFrameIndex()];
 }
 
 // =============================================
@@ -362,6 +378,9 @@ void ParticleCSFieldManager::UploadToGPU()
         ++count;
     }
     *pFieldCountMappedData_ = count;
+    fieldsResource_.MarkDirty();
+    fieldCountResource_.MarkDirty();
+    overrideResource_.MarkDirty();
 }
 
 uint32_t ParticleCSFieldManager::GetUpdateMask(uint32_t receiveLayers) const

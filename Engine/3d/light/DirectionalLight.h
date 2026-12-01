@@ -2,6 +2,7 @@
 #include "LightTypes.h"
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -36,7 +37,7 @@ class DirectionalLight
     void Update();
 
     /// <summary>
-    /// 定数バッファのGPUアドレス
+    /// 書き込み内容を今フレームの定数バッファへ転送してGPUアドレスを取得
     /// </summary>
     /// <returns>D3D12_GPU_VIRTUAL_ADDRESS: 未生成なら 0</returns>
     D3D12_GPU_VIRTUAL_ADDRESS GetGpuAddress() const;
@@ -111,7 +112,7 @@ class DirectionalLight
 
   private:
     DirectXCommon *pDxCommon_ = nullptr;                  // DirectX基盤
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;     // 定数バッファ
+    FrameUploadBuffer resource_;                          // 定数バッファ
     DirectionalLightData *pData_ = nullptr;               // 書き込み先
     bool enabled_ = true;                                 // 全体有効フラグ
 };

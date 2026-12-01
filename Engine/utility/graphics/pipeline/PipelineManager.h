@@ -5,6 +5,8 @@
 #include "wrl.h"
 #include <Asset/AssetPath.h>
 #include <DirectXCommon.h>
+#include <array>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <unordered_map>
@@ -128,6 +130,19 @@ enum class ShaderMode {
     Count,
 };
 
+// ブレンドモードの数（BlendMode::Screen までの数）
+inline constexpr int kBlendModeCount = static_cast<int>(BlendMode::Screen) + 1;
+
+/// <summary>
+/// 実行時に作ったピクセルシェーダーで3Dオブジェクトを描くパイプライン一式（マテリアルグラフ用）
+/// </summary>
+struct CustomObjectPipeline
+{
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature;                         // ルートシグネチャ
+    ShaderRootSignature reflected;                                                     // レジスタからルートパラメータ番号を引く情報
+    std::array<Microsoft::WRL::ComPtr<ID3D12PipelineState>, kBlendModeCount> pipelines; // ブレンドモードごとのPSO
+};
+
 enum class PipelineType {
     Standard,
     Particle,
@@ -232,7 +247,36 @@ class PipelineManager {
     /// <returns>const ShaderRootSignature*: リフレクションから生成していないパイプラインでは nullptr</returns>
     const ShaderRootSignature *GetCurrentRootSignature() const { return pCurrentRootSignature_; }
 
+    /// <summary>
+    /// 実行時に作ったピクセルシェーダーで3Dオブジェクト用のパイプラインを作る（頂点シェーダーは通常描画と同じ）
+    /// </summary>
+    /// <param name="pixelShaderSource">ピクセルシェーダーの HLSL</param>
+    /// <param name="virtualPath">ソースの置き場所とみなすパス（#include の基準）</param>
+    /// <param name="outError">失敗したときの理由</param>
+    /// <returns>作ったもの（失敗したら nullptr）</returns>
+    std::unique_ptr<CustomObjectPipeline> CreateCustomObjectPipeline(const std::string &pixelShaderSource,
+                                                                     const std::wstring &virtualPath,
+                                                                     std::string &outError);
+
+    /// <summary>
+    /// CreateCustomObjectPipeline で作ったパイプラインを積む（DrawCommonSetting の代わり）
+    /// </summary>
+    /// <param name="pipeline">積むパイプライン</param>
+    /// <param name="blendMode">ブレンドモード</param>
+    void SetCustomObjectPipeline(const CustomObjectPipeline &pipeline, BlendMode blendMode);
+
+    /// <summary>
+    /// シェーダーのフォルダ（shaders/ の1つ上まで）
+    /// </summary>
+    const std::wstring &GetShaderRoot() const { return shaderPath; }
+
   private:
+    /// <summary>
+    /// 3Dオブジェクト用のPSOを作る（通常描画とマテリアルグラフで共通）
+    /// </summary>
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> CreateObjectPipelineState(ID3D12RootSignature *pRootSignature, BlendMode blendMode,
+                                                                          IDxcBlob *pVertexShader, IDxcBlob *pPixelShader);
+
     /// <summary>
     /// リフレクション用にコンパイルするシェーダー1本ぶんの指定
     /// </summary>

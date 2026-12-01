@@ -1,6 +1,7 @@
 #pragma once
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <cstdint>
 #include <string>
 #include <type/Matrix4x4.h>
@@ -213,8 +214,8 @@ class ShadowMap
         float mapSize;       // シャドウマップの解像度（シェーダー側の決め打ちをやめる）
         float padding;       // パディング
     };
-    Microsoft::WRL::ComPtr<ID3D12Resource> shadowDataResource_; // ShadowData定数バッファ
-    ShadowDataGPU *pShadowDataPtr_ = nullptr;                    // 定数バッファのマップ先
+    FrameUploadBuffer shadowDataResource_;    // ShadowData定数バッファ
+    ShadowDataGPU *pShadowDataPtr_ = nullptr; // 定数バッファの書き込み先
 
     // パラメータ
     Matrix4x4 lightViewProj_{}; // ライトのView×Projection行列

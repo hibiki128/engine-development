@@ -9,10 +9,6 @@ namespace Hagine {
 
 void Object3dInstancing::Finalize()
 {
-    if (instanceResource_ && pInstanceData_)
-    {
-        instanceResource_->Unmap(0, nullptr);
-    }
     pInstanceData_ = nullptr;
     instanceResource_.Reset();
     retiredInstanceResources_.clear();
@@ -109,7 +105,7 @@ bool Object3dInstancing::TrySubmit(Object3d *pObject3d, const WorldTransform &wo
 
 void Object3dInstancing::EnsureInstanceBuffer(size_t requiredCount)
 {
-    if (requiredCount <= instanceCapacity_ && instanceResource_)
+    if (requiredCount <= instanceCapacity_ && instanceResource_.IsCreated())
     {
         return;
     }
@@ -125,13 +121,13 @@ void Object3dInstancing::EnsureInstanceBuffer(size_t requiredCount)
         pDxCommon_ = DirectXCommon::GetInstance();
     }
     // 旧バッファは実行中のコマンドリストが参照している可能性があるため即解放しない
-    if (instanceResource_)
+    if (instanceResource_.IsCreated())
     {
-        instanceResource_->Unmap(0, nullptr);
         retiredInstanceResources_.push_back(instanceResource_);
     }
-    instanceResource_ = pDxCommon_->CreateBufferResource(sizeof(ObjectInstanceData) * newCapacity);
-    instanceResource_->Map(0, nullptr, reinterpret_cast<void **>(&pInstanceData_));
+    instanceResource_ = FrameUploadBuffer{};
+    instanceResource_.Create(sizeof(ObjectInstanceData) * newCapacity);
+    pInstanceData_ = instanceResource_.GetData<ObjectInstanceData>();
     instanceCapacity_ = newCapacity;
 }
 
@@ -168,8 +164,10 @@ void Object3dInstancing::Flush(const ViewProjection &viewProjection)
         std::memcpy(pInstanceData_ + writeIndex, batch.instances.data(),
                     sizeof(ObjectInstanceData) * batch.instances.size());
 
+        // 今フレームのバッファへ転送
+        const size_t offset = sizeof(ObjectInstanceData) * writeIndex;
         const D3D12_GPU_VIRTUAL_ADDRESS address =
-            instanceResource_->GetGPUVirtualAddress() + sizeof(ObjectInstanceData) * writeIndex;
+            instanceResource_.CommitRange(offset, sizeof(ObjectInstanceData) * batch.instances.size()) + offset;
         const uint32_t instanceCount = static_cast<uint32_t>(batch.instances.size());
 
         if (shadowPass)

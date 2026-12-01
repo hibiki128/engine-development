@@ -156,6 +156,18 @@ class DirectXCommon
                           std::string *outError = nullptr);
 
     /// <summary>
+    /// メモリ上の HLSL をコンパイルする（失敗しても止まらない。マテリアルグラフの生成コード用）
+    /// </summary>
+    /// <param name="source">HLSL のソース</param>
+    /// <param name="virtualPath">ソースの置き場所とみなすパス（#include はここから探す）</param>
+    /// <param name="profile">Compilerに使用するProfile</param>
+    /// <param name="ppReflection">リフレクションの受け取り先（不要なら nullptr。呼び出し側が Release すること）</param>
+    /// <param name="outError">失敗したときのDXCのメッセージ</param>
+    /// <returns>IDxcBlob*: 失敗したら nullptr（呼び出し側が Release すること）</returns>
+    IDxcBlob *CompileShaderSource(const std::string &source, const std::wstring &virtualPath, const wchar_t *profile,
+                                  ID3D12ShaderReflection **ppReflection, std::string &outError);
+
+    /// <summary>
     /// 中身が変わらないバッファを VRAM（デフォルトヒープ）に作り、data を写す。
     /// CreateBufferResource（アップロードヒープ＝メインメモリ）に置いたままだと、GPU は使うたびに
     /// PCIe 越しに読みに行くので、毎フレーム読む頂点・インデックス・ウェイトはこちらに置く。
@@ -166,6 +178,12 @@ class DirectXCommon
     /// <param name="stateAfterCopy">写したあとの状態（頂点バッファなら VERTEX_AND_CONSTANT_BUFFER など）</param>
     /// <returns>VRAM 上のバッファ</returns>
     Microsoft::WRL::ComPtr<ID3D12Resource> CreateStaticBuffer(const void *data, size_t sizeInBytes, D3D12_RESOURCE_STATES stateAfterCopy);
+
+    /// <summary>
+    /// GPU が使い終わるまで保持してからリソースを解放
+    /// </summary>
+    /// <param name="resource">解放するリソース（nullptr は無視）</param>
+    void ReleaseLater(Microsoft::WRL::ComPtr<ID3D12Resource> resource);
 
     /// <summary>
     /// コンパイル結果の使い回しを全部捨てる（.hlsli を書き換えたとき用。
@@ -310,6 +328,9 @@ class DirectXCommon
     // バックバッファの数を取得
     size_t GetBackBufferCount() const;
 
+    // 現在の描画フレームスロットを取得
+    UINT GetFrameIndex() const { return frameIndex_; }
+
     D3D12_GPU_DESCRIPTOR_HANDLE GetOffScreenGPUHandle() { return offScreenSrvHandleGPU_; }
     D3D12_CPU_DESCRIPTOR_HANDLE GetOffScreenCPUHandle() { return offScreenSrvHandleCPU_; }
     uint32_t GetOffScreenSrvIndex() { return offScreenSrvIndex_; }
@@ -426,13 +447,15 @@ class DirectXCommon
     static constexpr UINT kFrameCount = 2;
     UINT64 fenceValues_[kFrameCount] = {}; // フレームごとの最終 Signal 値
 
-    // CreateStaticBuffer の写し元。GPU が写し終わるまで（数フレーム）持っておいてから捨てる
-    struct PendingUpload
+    /// <summary>
+    /// GPU が使い終わるまで保持するリソース
+    /// </summary>
+    struct PendingRelease
     {
-        Microsoft::WRL::ComPtr<ID3D12Resource> resource;
-        UINT framesLeft = 0;
+        Microsoft::WRL::ComPtr<ID3D12Resource> resource; // 保持するリソース
+        UINT framesLeft = 0;                             // 解放までの残りフレーム数
     };
-    std::vector<PendingUpload> pendingUploads_;
+    std::vector<PendingRelease> pendingReleases_; // 解放待ちのリソース
     UINT frameIndex_ = 0; // 現在の描画フレームスロット（0 or 1）
 
     // ビューポート（オフスクリーン描画用・仮想解像度固定）

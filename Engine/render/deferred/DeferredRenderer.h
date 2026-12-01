@@ -2,6 +2,7 @@
 #include "camera/projection/ViewProjection.h"
 #include <cstdint>
 #include <d3d12.h>
+#include <resource/FrameUploadBuffer.h>
 #include <type/Matrix4x4.h>
 #include <type/Vector3.h>
 #include <wrl/client.h>
@@ -225,7 +226,7 @@ class DeferredRenderer
     uint32_t tileLightUavIndex_ = 0;
     D3D12_RESOURCE_STATES tileLightState_ = D3D12_RESOURCE_STATE_COMMON;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> constantBuffer_;
+    FrameUploadBuffer constantBuffer_;
     DeferredConstants *pConstants_ = nullptr;
 
     // 直近フレームの統計（ImGui表示用）

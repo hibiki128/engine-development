@@ -10,6 +10,7 @@
 #include "object/Object3dInstancing.h"
 #include "render/CameraFade.h"
 #include "render/RenderCulling.h"
+#include "render/material/MaterialGraphManager.h"
 #include "scene/SceneManager.h"
 #include "utility/debug/imgui/DebugUIHelper.h"
 #include "utility/debug/imgui/ImGuiNotification.h"
@@ -125,6 +126,18 @@ Matrix4x4 BaseObject::GetRenderWorldMatrix() {
     const Matrix4x4 renderMatrix = transform_->matWorld_;
     RestoreRenderTransform(originalPosition, originalRotation);
     return renderMatrix;
+}
+
+void BaseObject::SetMaterialGraphParam(const std::string &name, float value) {
+    if (MaterialGraphInstance *pGraph = obj3d_ ? obj3d_->GetMaterialGraph() : nullptr) {
+        pGraph->SetParam(name, value);
+    }
+}
+
+void BaseObject::SetMaterialGraphParam(const std::string &name, const Vector4 &value) {
+    if (MaterialGraphInstance *pGraph = obj3d_ ? obj3d_->GetMaterialGraph() : nullptr) {
+        pGraph->SetParam(name, value);
+    }
 }
 
 void BaseObject::Draw(const ViewProjection &viewProjection) {

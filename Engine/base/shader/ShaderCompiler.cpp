@@ -284,4 +284,91 @@ bool ShaderCompiler::TryCompile(const std::wstring &filePath, const wchar_t *pro
     shaderResult->Release();
     return succeeded;
 }
+
+IDxcBlob *ShaderCompiler::CompileSource(const std::string &source, const std::wstring &virtualPath, const wchar_t *profile,
+                                        ID3D12ShaderReflection **ppReflection, std::string &outError)
+{
+    outError.clear();
+    if (ppReflection)
+    {
+        *ppReflection = nullptr;
+    }
+
+    DxcBuffer sourceBuffer{};
+    sourceBuffer.Ptr = source.data();
+    sourceBuffer.Size = source.size();
+    sourceBuffer.Encoding = DXC_CP_UTF8;
+
+#ifdef _DEBUG
+    const wchar_t *optimizeOption = L"-Od";
+#else
+    const wchar_t *optimizeOption = L"-O3";
+#endif
+    // #include は置き場所とみなすフォルダから探す
+    const std::wstring includeDirectory = std::filesystem::path(virtualPath).parent_path().wstring();
+    LPCWSTR arguments[] = {
+        virtualPath.c_str(),
+        L"-E", L"main",
+        L"-T", profile,
+        L"-I", includeDirectory.c_str(),
+        L"-Zi", L"-Qembed_debug",
+        optimizeOption,
+        L"-Zpr",
+    };
+
+    IDxcResult *shaderResult = nullptr;
+    HRESULT hr = pDxcCompiler_->Compile(&sourceBuffer, arguments, _countof(arguments), pIncludeHandler_,
+                                        IID_PPV_ARGS(&shaderResult));
+    if (FAILED(hr) || !shaderResult)
+    {
+        outError = "DXCの呼び出しに失敗しました";
+        if (shaderResult)
+        {
+            shaderResult->Release();
+        }
+        return nullptr;
+    }
+
+    // 警告もエラー扱い（ファイルからのコンパイルと揃える）
+    IDxcBlobUtf8 *shaderError = nullptr;
+    shaderResult->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(&shaderError), nullptr);
+    if (shaderError != nullptr && shaderError->GetStringLength() != 0)
+    {
+        outError = shaderError->GetStringPointer();
+        shaderError->Release();
+        shaderResult->Release();
+        return nullptr;
+    }
+    if (shaderError)
+    {
+        shaderError->Release();
+    }
+
+    IDxcBlob *shaderBlob = nullptr;
+    hr = shaderResult->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&shaderBlob), nullptr);
+    if (FAILED(hr) || !shaderBlob)
+    {
+        outError = "コンパイル結果を取り出せませんでした";
+        shaderResult->Release();
+        return nullptr;
+    }
+
+    if (ppReflection)
+    {
+        IDxcBlob *reflectionBlob = nullptr;
+        hr = shaderResult->GetOutput(DXC_OUT_REFLECTION, IID_PPV_ARGS(&reflectionBlob), nullptr);
+        if (SUCCEEDED(hr) && reflectionBlob)
+        {
+            DxcBuffer reflectionBuffer{};
+            reflectionBuffer.Ptr = reflectionBlob->GetBufferPointer();
+            reflectionBuffer.Size = reflectionBlob->GetBufferSize();
+            reflectionBuffer.Encoding = DXC_CP_ACP;
+            pDxcUtils_->CreateReflection(&reflectionBuffer, IID_PPV_ARGS(ppReflection));
+            reflectionBlob->Release();
+        }
+    }
+
+    shaderResult->Release();
+    return shaderBlob;
+}
 } // namespace Hagine

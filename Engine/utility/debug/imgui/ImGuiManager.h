@@ -224,6 +224,8 @@ class ImGuiManager {
     /// 吹き出しの窓
     /// </summary>
     void ShowBubbleWindow();
+    void ShowRenderTextureWindow();
+    void ShowMaterialGraphWindow();
 
     // カメラ窓の頭に出すデバッグカメラの状態（使う/使わない・速さ・窓を開く）
     void DrawDebugCameraSummary();
@@ -520,6 +522,8 @@ class ImGuiManager {
     bool showInputActionView_ = false;   // 入力（キーコンフィグ）の窓
     bool showTransitionView_ = false;    // シーン遷移の窓
     bool showBubbleView_ = false;        // 吹き出しの窓
+    bool showRenderTextureView_ = false; // 描画テクスチャの窓
+    bool showMaterialGraphView_ = false; // マテリアルグラフの窓
 #ifdef USE_IMGUI
     std::vector<PaletteSwatch> paletteSwatches_;
     bool paletteLoaded_ = false;

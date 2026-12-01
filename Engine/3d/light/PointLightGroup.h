@@ -2,6 +2,7 @@
 #include "LightTypes.h"
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <vector>
@@ -149,7 +150,7 @@ class PointLightGroup
     /// <param name="pCommandList">記録先のコマンドリスト（Direct Queue）</param>
     void EndGpuAppend(ID3D12GraphicsCommandList *pCommandList);
 
-    /// <summary>前方描画用の定数バッファのGPUアドレス</summary>
+    /// <summary>書き込み内容を今フレームの前方描画用定数バッファへ転送してGPUアドレスを取得</summary>
     D3D12_GPU_VIRTUAL_ADDRESS GetConstantBufferAddress() const;
 
     /// <summary>ディファードが読む StructuredBuffer のGPUアドレス</summary>
@@ -256,7 +257,7 @@ class PointLightGroup
     std::vector<DynamicPointLightDesc> dynamicLights_;
 
     // ---- 前方描画用の定数バッファ ----
-    Microsoft::WRL::ComPtr<ID3D12Resource> constantResource_;
+    FrameUploadBuffer constantResource_;
     PointLightsCB *pConstantData_ = nullptr;
     // 定数バッファ枠（MAX_POINT_LIGHTS）へ詰めるときの並べ替え用スクラッチ。
     // 毎フレーム確保し直さないようメンバに持つ
@@ -267,14 +268,14 @@ class PointLightGroup
     Microsoft::WRL::ComPtr<ID3D12Resource> bufferResource_;
     D3D12_RESOURCE_STATES bufferState_ = D3D12_RESOURCE_STATE_COMMON;
     // CPU（手置き＋動的ライト）が書き込むステージング。毎フレーム上のバッファ先頭へコピーする
-    Microsoft::WRL::ComPtr<ID3D12Resource> uploadResource_;
+    FrameUploadBuffer uploadResource_;
     PointLightGPU *pBufferData_ = nullptr;
     uint32_t bufferCount_ = 0; // CPU由来のライト数（＝GPU追記の開始位置）
 
     // ライト総数カウンタ（先頭1要素）。CPU分で初期化し、粒子光源CSが InterlockedAdd で足す
     Microsoft::WRL::ComPtr<ID3D12Resource> counterResource_;
     D3D12_RESOURCE_STATES counterState_ = D3D12_RESOURCE_STATE_COMMON;
-    Microsoft::WRL::ComPtr<ID3D12Resource> counterUploadResource_;
+    FrameUploadBuffer counterUploadResource_;
     uint32_t *pCounterUploadData_ = nullptr;
     // 統計表示用の読み戻し（1〜2フレーム遅延で構わない）
     Microsoft::WRL::ComPtr<ID3D12Resource> counterReadbackResource_;

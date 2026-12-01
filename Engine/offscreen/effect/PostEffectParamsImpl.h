@@ -5,6 +5,7 @@
 #include <type/Vector3.h>
 #include <type/Vector4.h>
 #include <graphics/texture/TextureManager.h>
+#include <resource/FrameUploadBuffer.h>
 #include <asset/AssetPath.h>
 #include <algorithm>
 #include <cmath>
@@ -20,13 +21,13 @@
 namespace Hagine {
 namespace PostEffectParamsHelper {
 template <typename T>
-static void CreateConstantBuffer(DirectXCommon *pDxCommon,
-                                 Microsoft::WRL::ComPtr<ID3D12Resource> &resource,
+static void CreateConstantBuffer([[maybe_unused]] DirectXCommon *pDxCommon,
+                                 FrameUploadBuffer &resource,
                                  T **mappedData)
 {
     const UINT64 size = (sizeof(T) + 255) & ~255;
-    resource = pDxCommon->CreateBufferResource(size);
-    resource->Map(0, nullptr, reinterpret_cast<void **>(mappedData));
+    resource.Create(static_cast<size_t>(size));
+    *mappedData = resource.GetData<T>();
 }
 
 // ------------------------------------------------------------
@@ -77,10 +78,10 @@ inline const ShaderRootSignature *Get(ShaderMode mode)
 /// <param name="mode">シェーダーモード</param>
 /// <param name="resource">定数バッファ</param>
 inline void BindCBV(ID3D12GraphicsCommandList *pCommandList, ShaderMode mode,
-                    const Microsoft::WRL::ComPtr<ID3D12Resource> &resource)
+                    const FrameUploadBuffer &resource)
 {
     const ShaderRootSignature *rs = Get(mode);
-    if (!rs || !resource)
+    if (!rs || !resource.IsCreated())
     {
         return;
     }
@@ -89,7 +90,7 @@ inline void BindCBV(ID3D12GraphicsCommandList *pCommandList, ShaderMode mode,
     {
         return;
     }
-    pCommandList->SetGraphicsRootConstantBufferView(rootIndex, resource->GetGPUVirtualAddress());
+    pCommandList->SetGraphicsRootConstantBufferView(rootIndex, resource.Commit());
 }
 
 /// <summary>
@@ -245,7 +246,7 @@ class MonochromeParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -308,7 +309,7 @@ class VignetteParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -362,7 +363,7 @@ class SmoothParams : public IPostEffectParams
         data->textureSize[0] = static_cast<int>(textureWidth);
         data->textureSize[1] = static_cast<int>(textureHeight);
         pCommandList->SetComputeRootConstantBufferView(cbvRootIndex,
-                                                       computeResources_[passIndex]->GetGPUVirtualAddress());
+                                                       computeResources_[passIndex].Commit());
     }
 
     void DrawUI() override
@@ -413,14 +414,14 @@ class SmoothParams : public IPostEffectParams
         }
     }
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> computeResources_[kComputePassCount];
+    FrameUploadBuffer computeResources_[kComputePassCount];
     PostEffectParamsHelper::SeparableBlur::ComputeData *pComputeData_[kComputePassCount] = {};
     int cachedRadius_ = -1;
 
   public:
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -481,7 +482,7 @@ class GaussianParams : public IPostEffectParams
         data->textureSize[0] = static_cast<int>(textureWidth);
         data->textureSize[1] = static_cast<int>(textureHeight);
         pCommandList->SetComputeRootConstantBufferView(cbvRootIndex,
-                                                       computeResources_[passIndex]->GetGPUVirtualAddress());
+                                                       computeResources_[passIndex].Commit());
     }
 
     void DrawUI() override
@@ -557,11 +558,11 @@ class GaussianParams : public IPostEffectParams
         }
     }
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 
     // パスごとに別の定数バッファを持つ（使い回すと両パスが同じ値を読んでしまう）
-    Microsoft::WRL::ComPtr<ID3D12Resource> computeResources_[kComputePassCount];
+    FrameUploadBuffer computeResources_[kComputePassCount];
     ComputeData *pComputeData_[kComputePassCount] = {};
     int cachedRadius_ = -1;    // 係数を計算したときの半径
     float cachedSigma_ = -1.0f; // 係数を計算したときのシグマ
@@ -602,7 +603,7 @@ class OutlineEdgeParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -673,7 +674,7 @@ class OutlineDepthParams : public IPostEffectParams
         }
         pComputeData_->textureSize[0] = static_cast<int>(textureWidth);
         pComputeData_->textureSize[1] = static_cast<int>(textureHeight);
-        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_.Commit());
     }
 
     void DrawUI() override
@@ -706,10 +707,10 @@ class OutlineDepthParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> computeResource_;
+    FrameUploadBuffer computeResource_;
     ComputeData *pComputeData_ = nullptr;
 };
 
@@ -760,7 +761,7 @@ class DepthOfFieldParams : public IPostEffectParams
         }
         pComputeData_->textureSize[0] = static_cast<int>(textureWidth);
         pComputeData_->textureSize[1] = static_cast<int>(textureHeight);
-        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_.Commit());
     }
 
     void DrawUI() override
@@ -794,7 +795,7 @@ class DepthOfFieldParams : public IPostEffectParams
     const ComputeData *GetData() const { return pComputeData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> computeResource_;
+    FrameUploadBuffer computeResource_;
     ComputeData *pComputeData_ = nullptr;
 };
 
@@ -846,7 +847,7 @@ class RadialBlurParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -875,8 +876,8 @@ class CinematicParams : public IPostEffectParams
     {
         // 解像度はグラデーションのアスペクト補正に使う。
         // 固定値のままだと解像度を変えたときにグラデーションが歪むので毎回入れ直す。
-        pData_->resolution = {static_cast<float>(WinApp::GetVirtualWidth()),
-                              static_cast<float>(WinApp::GetVirtualHeight())};
+        pData_->resolution = {static_cast<float>(PostEffectTarget::width ? PostEffectTarget::width : WinApp::GetVirtualWidth()),
+                              static_cast<float>(PostEffectTarget::height ? PostEffectTarget::height : WinApp::GetVirtualHeight())};
         PostEffectParamsHelper::RootParam::BindCBV(pCommandList, GetMode(), resource_);
     }
     void DrawUI() override
@@ -904,7 +905,7 @@ class CinematicParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -995,7 +996,7 @@ class DissolveParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
     std::string maskTexturePath_ = "debug/noise0.png"; ///< ノイズ(マスク)画像（images ルート基準の相対パス）
 };
@@ -1031,7 +1032,7 @@ class RandomParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -1102,7 +1103,7 @@ class FocusLineParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -1156,7 +1157,7 @@ class PixelateParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -1226,7 +1227,7 @@ class RetroParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -1295,7 +1296,7 @@ class BloomParams : public IPostEffectParams
         data->textureSize[0] = static_cast<int>(textureWidth);
         data->textureSize[1] = static_cast<int>(textureHeight);
         pCommandList->SetComputeRootConstantBufferView(cbvRootIndex,
-                                                       computeResources_[passIndex]->GetGPUVirtualAddress());
+                                                       computeResources_[passIndex].Commit());
     }
 
     void DrawUI() override
@@ -1324,11 +1325,11 @@ class BloomParams : public IPostEffectParams
   private:
     static constexpr int kComputePassCount = 2;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 
     // パスごとに別の定数バッファを持つ（使い回すと両パスが同じ値を読んでしまう）
-    Microsoft::WRL::ComPtr<ID3D12Resource> computeResources_[kComputePassCount];
+    FrameUploadBuffer computeResources_[kComputePassCount];
     ComputeData *pComputeData_[kComputePassCount] = {};
 };
 
@@ -1432,7 +1433,7 @@ class ShockwaveParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
     static constexpr const char *kFlareTexPath_ = "Particle/tetrio/flare.png";
 };
@@ -1489,7 +1490,7 @@ class FxaaParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -1564,7 +1565,7 @@ class ColorGradingParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -1618,7 +1619,7 @@ class ChromaticAberrationParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -1673,7 +1674,7 @@ class FilmGrainParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -1730,7 +1731,7 @@ class LensDistortionParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -1804,7 +1805,7 @@ class ImpactParams : public IPostEffectParams
     const Data *GetData() const { return pData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     Data *pData_ = nullptr;
 };
 
@@ -1890,7 +1891,7 @@ class HeightFogParams : public IPostEffectParams
         }
         pComputeData_->textureSize[0] = static_cast<int>(textureWidth);
         pComputeData_->textureSize[1] = static_cast<int>(textureHeight);
-        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_.Commit());
     }
 
     void DrawUI() override
@@ -1965,7 +1966,7 @@ class HeightFogParams : public IPostEffectParams
     const ComputeData *GetData() const { return pComputeData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> computeResource_;
+    FrameUploadBuffer computeResource_;
     ComputeData *pComputeData_ = nullptr;
 
     // 太陽の向きをシーンの平行光源から取るか、手で指定するか
@@ -2056,7 +2057,7 @@ class LightShaftParams : public IPostEffectParams
         }
         pComputeData_->textureSize[0] = static_cast<int>(textureWidth);
         pComputeData_->textureSize[1] = static_cast<int>(textureHeight);
-        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_.Commit());
     }
 
     void DrawUI() override
@@ -2122,7 +2123,7 @@ class LightShaftParams : public IPostEffectParams
     const ComputeData *GetData() const { return pComputeData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> computeResource_;
+    FrameUploadBuffer computeResource_;
     ComputeData *pComputeData_ = nullptr;
 };
 
@@ -2199,7 +2200,7 @@ class SsrParams : public IPostEffectParams
         }
         pComputeData_->textureSize[0] = static_cast<int>(textureWidth);
         pComputeData_->textureSize[1] = static_cast<int>(textureHeight);
-        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_.Commit());
     }
 
     void DrawUI() override
@@ -2267,7 +2268,7 @@ class SsrParams : public IPostEffectParams
     const ComputeData *GetData() const { return pComputeData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> computeResource_;
+    FrameUploadBuffer computeResource_;
     ComputeData *pComputeData_ = nullptr;
 };
 
@@ -2357,7 +2358,7 @@ class RtReflectionParams : public IPostEffectParams
         }
         pComputeData_->textureSize[0] = static_cast<int>(textureWidth);
         pComputeData_->textureSize[1] = static_cast<int>(textureHeight);
-        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, computeResource_.Commit());
     }
 
     void DrawUI() override
@@ -2424,7 +2425,7 @@ class RtReflectionParams : public IPostEffectParams
     const ComputeData *GetData() const { return pComputeData_; }
 
   private:
-    Microsoft::WRL::ComPtr<ID3D12Resource> computeResource_;
+    FrameUploadBuffer computeResource_;
     ComputeData *pComputeData_ = nullptr;
 };
 } // namespace Hagine

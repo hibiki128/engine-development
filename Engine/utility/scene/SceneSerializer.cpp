@@ -17,6 +17,7 @@
 #include <object/base/BaseObjectManager.h>
 #include <object/group/ObjectGroupManager.h>
 #include <particle/gpu/ParticleCSSpawner.h>
+#include <render/target/RenderTextureManager.h>
 #include <utility/debug/imgui/ImGuiNotification.h>
 #ifdef USE_IMGUI
 #include <edit/undo/UndoRedoManager.h>
@@ -217,6 +218,7 @@ bool SceneSerializer::Save(const std::string &sceneName)
     document["particles"] = ParticleCSSpawner::GetInstance()->ToJson();
     document["cameras"] = CameraManager::GetInstance()->ToJson();
     document["groups"] = ObjectGroupManager::GetInstance()->ToJson();
+    document["renderTextures"] = RenderTextureManager::GetInstance()->ToJson();
     const size_t objectCount = document["objects"].size();
     const size_t particleCount = document["particles"].size();
 
@@ -362,6 +364,8 @@ bool SceneSerializer::LoadInternal(const std::string &sceneName, bool notify)
     {
         // 1体ごとの「追加しました」は人が押した操作ではないので止める（最後にまとめて1回知らせる）
         ImGuiNotification::ScopedMute mute;
+        // 描画テクスチャ（オブジェクトより先に作る）
+        RenderTextureManager::GetInstance()->FromJson(document->value("renderTextures", json::array()));
         createdCount = BaseObjectManager::GetInstance()->DeserializeSceneObjects((*document)["objects"]);
         // グループの復元
         ObjectGroupManager::GetInstance()->FromJson(document->value("groups", json::array()));

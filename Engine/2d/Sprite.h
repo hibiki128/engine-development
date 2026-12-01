@@ -3,10 +3,13 @@
 #include "d3d12.h"
 #include "string"
 #include "wrl.h"
+#include <WinApp.h>
 #include <graphics/srv/SrvManager.h>
+#include <resource/FrameUploadBuffer.h>
 
 namespace Hagine {
 class SpriteCommon;
+enum class BlendMode;
 
 /// <summary>
 /// スプライト描画を管理するクラス
@@ -106,7 +109,33 @@ class Sprite
     /// </summary>
     void ResetSizeToTexture() { AdjustTextureSize(); }
 
+    /// <summary>
+    /// 描く先の大きさ（描画テクスチャへ描くとき用。0 なら仮想解像度）
+    /// </summary>
+    /// <param name="size">描く先の幅と高さ</param>
+    void SetScreenSize(const Vector2 &size) { screenSize_ = size; }
+
+    /// <summary>
+    /// 合成の仕方（既定は通常）
+    /// </summary>
+    /// <param name="blendMode">ブレンドモード</param>
+    void SetBlendMode(BlendMode blendMode)
+    {
+        blendMode_ = blendMode;
+        hasBlendMode_ = true;
+    }
+
   private:
+    /// <summary>
+    /// 描く先の幅
+    /// </summary>
+    float ScreenWidth() const { return screenSize_.x > 0.0f ? screenSize_.x : static_cast<float>(WinApp::GetVirtualWidth()); }
+
+    /// <summary>
+    /// 描く先の高さ
+    /// </summary>
+    float ScreenHeight() const { return screenSize_.y > 0.0f ? screenSize_.y : static_cast<float>(WinApp::GetVirtualHeight()); }
+
     /// ===================================================
     /// private method
     /// ===================================================
@@ -145,18 +174,18 @@ class Sprite
     SpriteCommon *pSpriteCommon_ = nullptr; // スプライト共通処理
     SrvManager *pSrvManager_ = nullptr;     // SRV管理
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource_ = nullptr; // 頂点リソース
+    FrameUploadBuffer vertexResource_;                                // 頂点リソース
     Microsoft::WRL::ComPtr<ID3D12Resource> indexResource_ = nullptr;  // インデックスリソース
     SpriteVertexData *pVertexData_ = nullptr;                          // 頂点データ
     uint32_t *pIndexData_ = nullptr;                                   // インデックスデータ
     D3D12_VERTEX_BUFFER_VIEW vertexBufferView_{};                     // 頂点バッファビュー
     D3D12_INDEX_BUFFER_VIEW indexBufferView_{};                       // インデックスバッファビュー
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> materialResource_ = nullptr; // マテリアルリソース
-    SpriteMaterial *pMaterialData_ = nullptr;                            // マテリアルデータ
+    FrameUploadBuffer materialResource_;      // マテリアルリソース
+    SpriteMaterial *pMaterialData_ = nullptr; // マテリアルデータ
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> transformationMatrixResource_; // 変換行列リソース
-    TransformationMatrix *pTransformationMatrixData_ = nullptr;            // 変換行列データ
+    FrameUploadBuffer transformationMatrixResource_;            // 変換行列リソース
+    TransformationMatrix *pTransformationMatrixData_ = nullptr; // 変換行列データ
 
     Vector2 position_ = {0.0f, 0.0f}; // 座標
     float rotation_ = 0.0f;           // 回転角度
@@ -173,8 +202,12 @@ class Sprite
     Vector2 textureSize_ = {512.0f, 512.0f}; // テクスチャサイズ
 
     uint32_t instanceCount_ = 1;                // インスタンス数
-    uint32_t transformationMatrixSrvIndex_ = 0; // 変換行列SRVインデックス
+    uint32_t transformationMatrixSrvIndex_[FrameUploadBuffer::kFrameCount] = {}; // 変換行列SRVインデックス（フレームごと）
     bool useExternalTransforms_ = false;        // 行列を外部管理するか（SpriteManager 所有スプライト用）
+
+    Vector2 screenSize_ = {0.0f, 0.0f}; // 描く先の大きさ（0 なら仮想解像度）
+    BlendMode blendMode_{};             // 合成の仕方（SetBlendMode で指定したときだけ使う）
+    bool hasBlendMode_ = false;         // 合成の仕方を指定したか
 
     float uvRotate_ = 0.0f;             // UV回転角度
     Vector2 uvSize_ = {1.0f, 1.0f};     // UVサイズ

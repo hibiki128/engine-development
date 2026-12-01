@@ -1,5 +1,7 @@
 #include "ImGuiManager.h"
 #include <2d/bubble/BubbleManager.h>
+#include <render/target/RenderTextureManager.h>
+#include <render/material/MaterialGraphEditor.h>
 #include <utility/scene/SceneTransition.h>
 #include <particle/ParticleEditor.h>
 #include <particle/gpu/ParticleCSEditor.h>
@@ -1463,6 +1465,28 @@ void ImGuiManager::ShowBubbleWindow() {
     ImGui::End();
 }
 
+void ImGuiManager::ShowRenderTextureWindow() {
+    if (!showRenderTextureView_)
+        return;
+
+    ImGui::SetNextWindowSize(ImVec2(900.0f, 680.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("描画テクスチャ", &showRenderTextureView_, ImGuiWindowFlags_NoFocusOnAppearing)) {
+        RenderTextureManager::GetInstance()->DrawEditor();
+    }
+    ImGui::End();
+}
+
+void ImGuiManager::ShowMaterialGraphWindow() {
+    if (!showMaterialGraphView_)
+        return;
+
+    ImGui::SetNextWindowSize(ImVec2(1100.0f, 680.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("マテリアルグラフ", &showMaterialGraphView_, ImGuiWindowFlags_NoFocusOnAppearing)) {
+        MaterialGraphEditor::GetInstance()->Draw();
+    }
+    ImGui::End();
+}
+
 void ImGuiManager::ShowInputActionWindow() {
     if (!showInputActionView_)
         return;
@@ -1780,6 +1804,8 @@ void ImGuiManager::ShowMainUI(OffScreen *pOffScreen) {
     ShowInputActionWindow();
     ShowTransitionWindow();
     ShowBubbleWindow();
+    ShowRenderTextureWindow();
+    ShowMaterialGraphWindow();
     // アセットブラウザ窓を描画
     ShowAssetBrowserWindow();
     // ゲームパラメータHub窓を描画
@@ -2396,6 +2422,8 @@ void ImGuiManager::SaveFlag() {
     data->Save("showInputActionView", showInputActionView_);
     data->Save("showTransitionView", showTransitionView_);
     data->Save("showBubbleView", showBubbleView_);
+    data->Save("showRenderTextureView", showRenderTextureView_);
+    data->Save("showMaterialGraphView", showMaterialGraphView_);
     data->Save("debugLineCategoryMask", static_cast<int>(LineRenderer::GetInstance()->GetCategoryMask()));
     data->Save("debugLinesEnabled", LineRenderer::GetInstance()->IsAllLinesEnabled());
     data->Save("sceneLabelMode", sceneLabelMode_);
@@ -2473,6 +2501,8 @@ void ImGuiManager::LoadFlag() {
     showInputActionView_ = data->Load("showInputActionView", false);
     showTransitionView_ = data->Load("showTransitionView", false);
     showBubbleView_ = data->Load("showBubbleView", false);
+    showRenderTextureView_ = data->Load("showRenderTextureView", false);
+    showMaterialGraphView_ = data->Load("showMaterialGraphView", false);
     LineRenderer::GetInstance()->SetCategoryMask(static_cast<uint32_t>(
         data->Load("debugLineCategoryMask", static_cast<int>(LineRenderer::GetInstance()->GetCategoryMask()))));
     LineRenderer::GetInstance()->SetAllLinesEnabled(data->Load("debugLinesEnabled", true));

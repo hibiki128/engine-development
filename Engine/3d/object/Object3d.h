@@ -9,6 +9,7 @@
 #include "type/Vector4.h"
 #include "vector"
 #include <array>
+#include <resource/FrameUploadBuffer.h>
 #include <render/RenderView.h>
 #include <graphics/pipeline/PipelineManager.h>
 #include <model/material/Material.h>
@@ -20,6 +21,7 @@ namespace Hagine {
 class LightGroup; // 使うのはポインタだけ（LightGroup.h は 100 本以上の .cpp に広がっていた）
 class ModelCommon;
 class AnimationBlendSpace;
+class MaterialGraphInstance;
 class Object3d
 {
   private: // メンバ変数
@@ -42,12 +44,12 @@ class Object3d
     DirectXCommon *pDxCommon_ = nullptr;
 
     // バッファリソース
-    Microsoft::WRL::ComPtr<ID3D12Resource> transformationMatrixResource_;
+    FrameUploadBuffer transformationMatrixResource_;
     // バッファリソース内のデータを指すポインタ
     TransformationMatrix *pTransformationMatrixData_ = nullptr;
     // カメラビュー窓（RenderView 1〜）用の変換行列。同じフレームに別のカメラで描くので、
     // メインと同じバッファを使うと後から書いた行列で両方が描かれてしまう。使われたら作る
-    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, RenderView::kMaxViews> viewTransformResources_{};
+    std::array<FrameUploadBuffer, RenderView::kMaxViews> viewTransformResources_{};
     std::array<TransformationMatrix *, RenderView::kMaxViews> pViewTransformData_{};
 
     /// <summary>今描いているビュー用の変換行列（メインなら従来のもの）</summary>
@@ -101,6 +103,7 @@ class Object3d
     std::unique_ptr<Object3dCommon> objectCommon_;
     BlendMode blendMode_ = BlendMode::None;
     bool useDeferred_ = true; // ディファードのG-Bufferに載せてよいか
+    std::unique_ptr<MaterialGraphInstance> materialGraph_; // マテリアルグラフ（使わないなら null）
 
     float animationSpeed_ = 1.0f;
     float blendDuration_ = 0.5f;
@@ -117,6 +120,11 @@ class Object3d
     static std::vector<Object3d *> pendingSkinning_;
 
   public: // メンバ関数
+    /// <summary>
+    /// コンストラクタ
+    /// </summary>
+    Object3d();
+
     /// <summary>
     /// デストラクタ。自分専用に作られたモデル（gltf）を ModelManager へ返す
     /// </summary>
@@ -442,6 +450,27 @@ class Object3d
     /// </summary>
     void SetUseDeferred(bool use) { useDeferred_ = use; }
     bool GetUseDeferred() const { return useDeferred_; }
+
+    /// <summary>
+    /// マテリアルグラフで描く（空で外す。スキニングするモデルには効かない）
+    /// </summary>
+    /// <param name="graphName">グラフの名前</param>
+    void SetMaterialGraph(const std::string &graphName);
+
+    /// <summary>
+    /// 使っているマテリアルグラフの名前（使っていなければ空）
+    /// </summary>
+    const std::string &GetMaterialGraphName() const;
+
+    /// <summary>
+    /// マテリアルグラフの個別の値（使っていなければ nullptr）
+    /// </summary>
+    MaterialGraphInstance *GetMaterialGraph() { return materialGraph_.get(); }
+
+    /// <summary>
+    /// 今マテリアルグラフで描くか
+    /// </summary>
+    bool UsesMaterialGraph() const;
     void SetColor(Vector4 color, int index = 0) { color_[index].SetColor(color); }
 
     // マルチマテリアル用のsetter

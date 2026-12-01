@@ -23,6 +23,67 @@ void PostEffectRenderer::Initialize(DirectXCommon *pDxCommon,
     InitializeComputeSrvTable();
 }
 
+void PostEffectRenderer::InitializeForTarget(DirectXCommon *pDxCommon, SrvManager *pSrvManager, PipelineManager *psoManager,
+                                             const PostEffectSource &source)
+{
+    pDxCommon_ = pDxCommon;
+    pSrvManager_ = pSrvManager;
+    pPsoManager_ = psoManager;
+    customTarget_ = true;
+    source_ = source;
+
+    renderBuffer_.InitializeForTarget(pDxCommon_, pSrvManager_, source.width, source.height);
+    finalResultRtvHandle_ = renderBuffer_.GetFinalResultRtvHandle();
+    InitializeComputeSrvTable();
+}
+
+void PostEffectRenderer::Release()
+{
+    renderBuffer_.Release();
+}
+
+PostEffectSource PostEffectRenderer::Source() const
+{
+    if (customTarget_)
+    {
+        return source_;
+    }
+    PostEffectSource source;
+    source.color = pDxCommon_->GetOffScreenResource();
+    source.colorSrv = pDxCommon_->GetOffScreenGPUHandle();
+    source.depth = pDxCommon_->GetDepthStencilResource();
+    source.width = WinApp::GetVirtualWidth();
+    source.height = WinApp::GetVirtualHeight();
+    return source;
+}
+
+void PostEffectRenderer::BeginTarget()
+{
+    const PostEffectSource source = Source();
+    PostEffectTarget::width = source.width;
+    PostEffectTarget::height = source.height;
+    if (!customTarget_)
+    {
+        return;
+    }
+    auto *pCommandList = pDxCommon_->GetCommandList().Get();
+    const D3D12_VIEWPORT viewport{0.0f, 0.0f, static_cast<float>(source.width), static_cast<float>(source.height), 0.0f, 1.0f};
+    const D3D12_RECT scissor{0, 0, static_cast<LONG>(source.width), static_cast<LONG>(source.height)};
+    pCommandList->RSSetViewports(1, &viewport);
+    pCommandList->RSSetScissorRects(1, &scissor);
+}
+
+void PostEffectRenderer::EndTarget()
+{
+    if (!customTarget_)
+    {
+        return;
+    }
+    auto *pCommandList = pDxCommon_->GetCommandList().Get();
+    pCommandList->RSSetViewports(1, &pDxCommon_->GetRenderViewport());
+    pCommandList->RSSetScissorRects(1, &pDxCommon_->GetRenderScissorRect());
+}
+
 void PostEffectRenderer::InitializeComputeSrvTable()
 {
     // デスクリプタテーブルはヒープ上で連続している必要があるので、
@@ -31,6 +92,10 @@ void PostEffectRenderer::InitializeComputeSrvTable()
     // SrvManager は「Allocate() が返した番号 r に対して、実際に書き込むのは r+1」という
     // 規約で運用されている（素の r に書くと直前の確保分を上書きしてしまう）。
     // ここでもその規約に合わせ、確保した先頭 +1 をテーブルの先頭として使う。
+    if (computeSrvTableReady_)
+    {
+        return;
+    }
     const uint32_t totalDescriptors = kComputeSrvTableSize * kComputeSrvTableCount;
 
     uint32_t firstAllocated = 0;
@@ -72,6 +137,9 @@ D3D12_GPU_DESCRIPTOR_HANDLE PostEffectRenderer::BuildComputeSrvTable(const std::
         computeSrvTableBaseIndex_ + computeSrvTableCursor_ * kComputeSrvTableSize;
     computeSrvTableCursor_ = (computeSrvTableCursor_ + 1) % kComputeSrvTableCount;
 
+    const PostEffectSource source = Source();
+    ID3D12Resource *pSceneDepth = source.depth ? source.depth : pDxCommon_->GetDepthStencilResource();
+
     for (size_t i = 0; i < inputs.size() && i < kComputeSrvTableSize; ++i)
     {
         const uint32_t slotIndex = tableStart + static_cast<uint32_t>(i);
@@ -89,7 +157,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE PostEffectRenderer::BuildComputeSrvTable(const std::
             }
             else if (isFirstInput)
             {
-                sourceResource = pDxCommon_->GetOffScreenResource();
+                sourceResource = source.color;
             }
             else
             {
@@ -103,13 +171,13 @@ D3D12_GPU_DESCRIPTOR_HANDLE PostEffectRenderer::BuildComputeSrvTable(const std::
         {
             // パスが進んでも中間結果に差し替えず、常にエフェクトへの入力を指す
             ID3D12Resource *originalResource =
-                isFirstInput ? pDxCommon_->GetOffScreenResource()
+                isFirstInput ? source.color
                              : renderBuffer_.GetPingPongResource(inputPingPong).Get();
             pSrvManager_->CreateSRVforRenderTexture(slotIndex, originalResource, DXGI_FORMAT_UNKNOWN);
             break;
         }
         case ComputeInput::SceneDepth:
-            pSrvManager_->CreateSRVforDepth(slotIndex, pDxCommon_->GetDepthStencilResource());
+            pSrvManager_->CreateSRVforDepth(slotIndex, pSceneDepth);
             break;
         case ComputeInput::ShadowMap:
             // シャドウパスの終わりに GENERIC_READ へ移してあるので、CSからそのまま読める
@@ -128,7 +196,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE PostEffectRenderer::BuildComputeSrvTable(const std::
             }
             else
             {
-                pSrvManager_->CreateSRVforDepth(slotIndex, pDxCommon_->GetDepthStencilResource());
+                pSrvManager_->CreateSRVforDepth(slotIndex, pSceneDepth);
             }
             break;
         }
@@ -143,7 +211,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE PostEffectRenderer::BuildComputeSrvTable(const std::
             ID3D12Resource *pHistory = pCurrentParams_ ? pCurrentParams_->GetHistoryResource() : nullptr;
             if (!pHistory)
             {
-                pHistory = isFirstInput ? pDxCommon_->GetOffScreenResource()
+                pHistory = isFirstInput ? source.color
                                         : renderBuffer_.GetPingPongResource(inputPingPong).Get();
             }
             pSrvManager_->CreateSRVforRenderTexture(slotIndex, pHistory, DXGI_FORMAT_UNKNOWN);
@@ -164,7 +232,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE PostEffectRenderer::BuildComputeSrvTable(const std::
             else
             {
                 // スカイボックス未設定。穴を空けないよう深度で埋める（使う側がフラグで判断）
-                pSrvManager_->CreateSRVforDepth(slotIndex, pDxCommon_->GetDepthStencilResource());
+                pSrvManager_->CreateSRVforDepth(slotIndex, pSceneDepth);
             }
             break;
         }
@@ -177,6 +245,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE PostEffectRenderer::BuildComputeSrvTable(const std::
 void PostEffectRenderer::Draw(PostEffectChain &effectChain, float deltaTime)
 {
     effectChain.ReleaseRetired();
+    BeginTarget();
     const std::vector<int> enabledIndices = effectChain.GetEnabledSlotIndices();
 
     if (enabledIndices.empty())
@@ -286,8 +355,9 @@ bool PostEffectRenderer::DispatchComputeEffect(const EffectSlot &slot,
     }
 
     auto *pCommandList = pDxCommon_->GetCommandList().Get();
-    const uint32_t width = WinApp::GetVirtualWidth();
-    const uint32_t height = WinApp::GetVirtualHeight();
+    const PostEffectSource source = Source();
+    const uint32_t width = source.width;
+    const uint32_t height = source.height;
     const std::vector<ComputeInput> inputs = slot.params->GetComputeInputs();
     const int passCount = (std::max)(1, slot.params->GetComputePassCount());
 
@@ -404,10 +474,12 @@ void PostEffectRenderer::DrawToneMapped(D3D12_GPU_DESCRIPTOR_HANDLE srcSrv)
 void PostEffectRenderer::DrawWithoutCopy(PostEffectChain &effectChain, float deltaTime)
 {
     effectChain.ReleaseRetired();
+    BeginTarget();
     const std::vector<int> enabledIndices = effectChain.GetEnabledSlotIndices();
     if (enabledIndices.empty())
     {
         DrawToFinalResult();
+        EndTarget();
         return;
     }
     for (int idx : enabledIndices)
@@ -418,6 +490,7 @@ void PostEffectRenderer::DrawWithoutCopy(PostEffectChain &effectChain, float del
         }
     }
     ApplyEffectChain(effectChain, enabledIndices);
+    EndTarget();
     // CopyFinalResultToBackBuffer は呼ばない
 }
 
@@ -459,14 +532,14 @@ void PostEffectRenderer::DrawToFinalResult()
                                  D3D12_RESOURCE_STATE_GENERIC_READ,
                                  D3D12_RESOURCE_STATE_RENDER_TARGET);
 
-    pCommandList->OMSetRenderTargets(1, &finalResultRtvHandle_, false, &dsvHandle_);
+    pCommandList->OMSetRenderTargets(1, &finalResultRtvHandle_, false, customTarget_ ? nullptr : &dsvHandle_);
 
     D3D12_CLEAR_VALUE cv = pDxCommon_->GetClearColorValue();
     const float clearColor[4] = {cv.Color[0], cv.Color[1], cv.Color[2], cv.Color[3]};
     pCommandList->ClearRenderTargetView(finalResultRtvHandle_, clearColor, 0, nullptr);
 
     // エフェクトが1つも無いときも、HDR のままでは画面に出せないのでトーンマップは通す
-    DrawToneMapped(pDxCommon_->GetOffScreenGPUHandle());
+    DrawToneMapped(Source().colorSrv);
 
     pDxCommon_->BarrierTransition(renderBuffer_.GetFinalResultResource().Get(),
                                  D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -518,7 +591,7 @@ void PostEffectRenderer::DrawSingleEffect(const EffectSlot &slot,
     pDxCommon_->BarrierTransition(renderBuffer_.GetPingPongResource(outputRtvIndex).Get(),
                                   D3D12_RESOURCE_STATE_GENERIC_READ,
                                   D3D12_RESOURCE_STATE_RENDER_TARGET);
-    pCommandList->OMSetRenderTargets(1, &rtvHandle, false, &dsvHandle_);
+    pCommandList->OMSetRenderTargets(1, &rtvHandle, false, customTarget_ ? nullptr : &dsvHandle_);
     pCommandList->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
 
     // --- パイプライン & シェーダーパラメータ設定 ---
@@ -527,9 +600,10 @@ void PostEffectRenderer::DrawSingleEffect(const EffectSlot &slot,
     slot.params->Apply(pCommandList, pSrvManager_, pDxCommon_);
 
     // --- 入力テクスチャの設定 ---
+    const D3D12_GPU_DESCRIPTOR_HANDLE sourceSrv = Source().colorSrv;
     if (isFirstInput)
     {
-        pCommandList->SetGraphicsRootDescriptorTable(pPsoManager_->GetCurrentRootSignature()->GetSrvIndex(0), pDxCommon_->GetOffScreenGPUHandle());
+        pCommandList->SetGraphicsRootDescriptorTable(pPsoManager_->GetCurrentRootSignature()->GetSrvIndex(0), sourceSrv);
     }
     else
     {
@@ -540,7 +614,7 @@ void PostEffectRenderer::DrawSingleEffect(const EffectSlot &slot,
         else
         {
             // フォールバック
-            pCommandList->SetGraphicsRootDescriptorTable(pPsoManager_->GetCurrentRootSignature()->GetSrvIndex(0), pDxCommon_->GetOffScreenGPUHandle());
+            pCommandList->SetGraphicsRootDescriptorTable(pPsoManager_->GetCurrentRootSignature()->GetSrvIndex(0), sourceSrv);
         }
     }
 

@@ -18,9 +18,12 @@
 #include <MyMath.h>
 #include <algorithm>
 #include <type/Matrix4x4.h>
+#include <render/material/MaterialGraphManager.h>
 
 namespace Hagine {
 std::vector<Object3d *> Object3d::pendingSkinning_;
+
+Object3d::Object3d() = default;
 
 Object3d::~Object3d()
 {
@@ -336,8 +339,9 @@ void Object3d::Draw(const WorldTransform &worldTransform, const ViewProjection &
     // G-Buffer に載せられるのは「不透明かつライティングあり」のものだけ。
     // 半透明（加算合成など）やライティング無効のものは従来どおり前方描画に残す。
     DeferredRenderer *deferred = DeferredRenderer::GetInstance();
-    // カメラビュー窓は前方描画だけで描く（G-Buffer はメインの1組しか無い）
-    const bool deferredEligible = deferred->IsEnabled() && !RenderView::IsExtra() && lighting && useDeferred_ &&
+    // カメラビュー窓とマテリアルグラフは前方描画だけで描く（G-Buffer はメインの1組しか無い）
+    const bool useGraph = UsesMaterialGraph();
+    const bool deferredEligible = deferred->IsEnabled() && !RenderView::IsExtra() && lighting && useDeferred_ && !useGraph &&
                                   (blendMode_ == BlendMode::None || blendMode_ == BlendMode::Normal);
     if (deferred->IsGBufferPassActive())
     {
@@ -353,7 +357,14 @@ void Object3d::Draw(const WorldTransform &worldTransform, const ViewProjection &
         return;
     }
 
-    objectCommon_->SetBlendMode(blendMode_);
+    if (useGraph)
+    {
+        materialGraph_->BindPipeline(blendMode_);
+    }
+    else
+    {
+        objectCommon_->SetBlendMode(blendMode_);
+    }
     Update(worldTransform, viewProjection);
 
     // アニメーション設定
@@ -389,6 +400,12 @@ void Object3d::Draw(const WorldTransform &worldTransform, const ViewProjection &
         pLightGroup_->Draw();
     }
 
+    // マテリアルグラフの値とテクスチャ
+    if (useGraph)
+    {
+        materialGraph_->BindResources();
+    }
+
     // モデル描画
     if (modelDraw)
     {
@@ -397,6 +414,32 @@ void Object3d::Draw(const WorldTransform &worldTransform, const ViewProjection &
             pModel_->Draw(materials_, color_, lighting, reflect);
         }
     }
+}
+
+void Object3d::SetMaterialGraph(const std::string &graphName)
+{
+    if (graphName.empty())
+    {
+        materialGraph_.reset();
+        return;
+    }
+    if (materialGraph_ && materialGraph_->GetGraphName() == graphName)
+    {
+        return;
+    }
+    materialGraph_ = std::make_unique<MaterialGraphInstance>(graphName);
+}
+
+const std::string &Object3d::GetMaterialGraphName() const
+{
+    static const std::string kEmpty;
+    return materialGraph_ ? materialGraph_->GetGraphName() : kEmpty;
+}
+
+bool Object3d::UsesMaterialGraph() const
+{
+    // スキニングするモデルは通常の描画のまま
+    return materialGraph_ && materialGraph_->IsReady() && pModel_ && !pModel_->GetModelData().hasAnimations;
 }
 
 void Object3d::AnimationUpdate()
@@ -1113,6 +1156,11 @@ bool Object3d::CanBatchInstanced() const
     {
         return false;
     }
+    // マテリアルグラフは1体ずつ描く
+    if (UsesMaterialGraph())
+    {
+        return false;
+    }
     return true;
 }
 
@@ -1124,7 +1172,7 @@ bool Object3d::ShouldDrawInCurrentPass(bool lighting) const
     }
     // Draw() の振り分けと同じ: G-Buffer に載せられるのは不透明かつライティングありのものだけ。
     DeferredRenderer *deferred = DeferredRenderer::GetInstance();
-    const bool deferredEligible = deferred->IsEnabled() && !RenderView::IsExtra() && lighting && useDeferred_ &&
+    const bool deferredEligible = deferred->IsEnabled() && !RenderView::IsExtra() && lighting && useDeferred_ && !UsesMaterialGraph() &&
                                   (blendMode_ == BlendMode::None || blendMode_ == BlendMode::Normal);
     if (deferred->IsGBufferPassActive())
     {
@@ -1303,7 +1351,7 @@ void Object3d::DrawShadow(const WorldTransform &worldTransform)
         const ShaderRootSignature *rootSignature = PipelineManager::GetInstance()->GetCurrentRootSignature();
         assert(rootSignature && "シャドウマップのルートシグネチャが未生成です");
         pDxCommon_->GetCommandList()->SetGraphicsRootConstantBufferView(
-            rootSignature->GetCbvIndex(0), transformationMatrixResource_->GetGPUVirtualAddress());
+            rootSignature->GetCbvIndex(0), transformationMatrixResource_.Commit());
     }
 
     if (pModel_)
@@ -1319,10 +1367,10 @@ Object3d::TransformationMatrix *Object3d::CurrentTransformData()
     {
         return pTransformationMatrixData_;
     }
-    if (!viewTransformResources_[view])
+    if (!viewTransformResources_[view].IsCreated())
     {
-        viewTransformResources_[view] = pDxCommon_->CreateBufferResource(sizeof(TransformationMatrix));
-        viewTransformResources_[view]->Map(0, nullptr, reinterpret_cast<void **>(&pViewTransformData_[view]));
+        viewTransformResources_[view].Create(sizeof(TransformationMatrix));
+        pViewTransformData_[view] = viewTransformResources_[view].GetData<TransformationMatrix>();
         *pViewTransformData_[view] = *pTransformationMatrixData_;
     }
     return pViewTransformData_[view];
@@ -1331,19 +1379,19 @@ Object3d::TransformationMatrix *Object3d::CurrentTransformData()
 D3D12_GPU_VIRTUAL_ADDRESS Object3d::CurrentTransformAddress()
 {
     const int view = RenderView::Current();
-    if (view == 0 || !viewTransformResources_[view])
+    if (view == 0 || !viewTransformResources_[view].IsCreated())
     {
-        return transformationMatrixResource_->GetGPUVirtualAddress();
+        return transformationMatrixResource_.Commit();
     }
-    return viewTransformResources_[view]->GetGPUVirtualAddress();
+    return viewTransformResources_[view].Commit();
 }
 
 void Object3d::CreateTransformationMatrix()
 {
 
-    transformationMatrixResource_ = pDxCommon_->CreateBufferResource(sizeof(TransformationMatrix));
+    transformationMatrixResource_.Create(sizeof(TransformationMatrix));
     // 書き込むかめのアドレスを取得
-    transformationMatrixResource_->Map(0, nullptr, reinterpret_cast<void **>(&pTransformationMatrixData_));
+    pTransformationMatrixData_ = transformationMatrixResource_.GetData<TransformationMatrix>();
     // 単位行列を書き込んでおく
     pTransformationMatrixData_->WVP = MakeIdentity4x4();
     pTransformationMatrixData_->World = MakeIdentity4x4();

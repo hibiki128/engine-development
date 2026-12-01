@@ -2,6 +2,7 @@
 #include "LightTypes.h"
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <vector>
@@ -108,7 +109,7 @@ class SpotLightGroup
     void UpdateConstantBuffer();
 
     /// <summary>
-    /// 定数バッファのGPUアドレス
+    /// 書き込み内容を今フレームの定数バッファへ転送してGPUアドレスを取得
     /// </summary>
     D3D12_GPU_VIRTUAL_ADDRESS GetConstantBufferAddress() const;
 
@@ -174,7 +175,7 @@ class SpotLightGroup
   private:
     DirectXCommon *pDxCommon_ = nullptr;              // DirectX基盤
     std::vector<Entry> entries_;                      // 手で置いたライト
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_; // 定数バッファ
+    FrameUploadBuffer resource_;                      // 定数バッファ
     SpotLightsCB *pData_ = nullptr;                   // 書き込み先
 };
 } // namespace Hagine

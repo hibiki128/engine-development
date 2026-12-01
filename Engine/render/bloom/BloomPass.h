@@ -1,6 +1,7 @@
 #pragma once
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <cstdint>
 #include <string>
 
@@ -182,15 +183,15 @@ class BloomPass
         float pad0;
     };
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> prefilterCb_;
+    FrameUploadBuffer prefilterCb_;
     PrefilterConstants *pPrefilterCb_ = nullptr;
-    Microsoft::WRL::ComPtr<ID3D12Resource> downsampleCb_[kMipCount];
+    FrameUploadBuffer downsampleCb_[kMipCount];
     DownsampleConstants *pDownsampleCb_[kMipCount] = {};
-    Microsoft::WRL::ComPtr<ID3D12Resource> upsampleCb_[kMipCount];
+    FrameUploadBuffer upsampleCb_[kMipCount];
     UpsampleConstants *pUpsampleCb_[kMipCount] = {};
-    Microsoft::WRL::ComPtr<ID3D12Resource> compositeCb_;
+    FrameUploadBuffer compositeCb_;
     CompositeConstants *pCompositeCb_ = nullptr;
-    Microsoft::WRL::ComPtr<ID3D12Resource> distortionCb_;
+    FrameUploadBuffer distortionCb_;
     DistortionConstants *pDistortionCb_ = nullptr;
 
     uint32_t width_ = 0;

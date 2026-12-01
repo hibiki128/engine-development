@@ -80,10 +80,6 @@ void SceneViewRenderer::Finalize()
 {
     for (View &view : views_)
     {
-        if (view.lineCamera && view.pLineCamera)
-        {
-            view.lineCamera->Unmap(0, nullptr);
-        }
         view.pLineCamera = nullptr;
         view.lineCamera.Reset();
         view.display.Reset();
@@ -144,8 +140,8 @@ void SceneViewRenderer::CreateTargets(int index)
     pSrvManager->CreateUAVforTexture2D(view.displayUavIndex, view.display.Get(), kSceneColorFormat);
 
     // 線を描くときのビュー射影行列
-    view.lineCamera = pDxCommon->CreateBufferResource(sizeof(Matrix4x4));
-    view.lineCamera->Map(0, nullptr, reinterpret_cast<void **>(&view.pLineCamera));
+    view.lineCamera.Create(sizeof(Matrix4x4));
+    view.pLineCamera = view.lineCamera.GetData<Matrix4x4>();
     *view.pLineCamera = MakeIdentity4x4();
 
     view.created = true;
@@ -278,7 +274,7 @@ void SceneViewRenderer::RenderOne(int index)
     if (view.drawLines)
     {
         *view.pLineCamera = vp.matView_ * vp.matProjection_;
-        LineRenderer::GetInstance()->RenderWithExternalCamera(pCommandList, view.lineCamera->GetGPUVirtualAddress());
+        LineRenderer::GetInstance()->RenderWithExternalCamera(pCommandList, view.lineCamera.Commit());
     }
     RenderView::SetCurrent(0);
 

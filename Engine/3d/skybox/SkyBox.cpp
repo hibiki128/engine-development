@@ -65,10 +65,10 @@ void SkyBox::Update(const ViewProjection &viewProjection)
     const int view = RenderView::Current();
     if (view != 0)
     {
-        if (!viewCameraResources_[view])
+        if (!viewCameraResources_[view].IsCreated())
         {
-            viewCameraResources_[view] = pDxCommon_->CreateBufferResource(sizeof(CameraDataForGPU));
-            viewCameraResources_[view]->Map(0, nullptr, reinterpret_cast<void **>(&pViewCameraData_[view]));
+            viewCameraResources_[view].Create(sizeof(CameraDataForGPU));
+            pViewCameraData_[view] = viewCameraResources_[view].GetData<CameraDataForGPU>();
         }
         pData = pViewCameraData_[view];
     }
@@ -93,12 +93,12 @@ void SkyBox::Draw(const ViewProjection &viewProjection)
     assert(rootSignature && "スカイボックスのルートシグネチャが未生成です");
 
     // SkyBoxData（ワールド行列）を b0 に設定
-    pCommandList->SetGraphicsRootConstantBufferView(rootSignature->GetCbvIndex(0), skyBoxResource_->GetGPUVirtualAddress());
+    pCommandList->SetGraphicsRootConstantBufferView(rootSignature->GetCbvIndex(0), skyBoxResource_.Commit());
     // CameraData（ビュープロジェクション行列とカメラ位置）を b1 に設定
     const int view = RenderView::Current();
     pCommandList->SetGraphicsRootConstantBufferView(
-        rootSignature->GetCbvIndex(1), (view != 0 && viewCameraResources_[view]) ? viewCameraResources_[view]->GetGPUVirtualAddress()
-                                                                                 : cameraResource_->GetGPUVirtualAddress());
+        rootSignature->GetCbvIndex(1), (view != 0 && viewCameraResources_[view].IsCreated()) ? viewCameraResources_[view].Commit()
+                                                                                             : cameraResource_.Commit());
     // テクスチャを t0 に設定
     pCommandList->SetGraphicsRootDescriptorTable(rootSignature->GetSrvIndex(0), pSrvManager_->GetGPUDescriptorHandle(textureIndex_));
 
@@ -185,17 +185,15 @@ void SkyBox::CreateIndex()
 
 void SkyBox::CreateSkyBox()
 {
-    skyBoxResource_ = pDxCommon_->CreateBufferResource(sizeof(SkyBoxDataForGPU));
-    pSkyBoxData_ = nullptr;
-    skyBoxResource_->Map(0, nullptr, reinterpret_cast<void **>(&pSkyBoxData_));
+    skyBoxResource_.Create(sizeof(SkyBoxDataForGPU));
+    pSkyBoxData_ = skyBoxResource_.GetData<SkyBoxDataForGPU>();
     pSkyBoxData_->worldMatrix = MakeIdentity4x4();
 }
 
 void SkyBox::CreateCamera()
 {
-    cameraResource_ = pDxCommon_->CreateBufferResource(sizeof(CameraDataForGPU));
-    pCameraData_ = nullptr;
-    cameraResource_->Map(0, nullptr, reinterpret_cast<void **>(&pCameraData_));
+    cameraResource_.Create(sizeof(CameraDataForGPU));
+    pCameraData_ = cameraResource_.GetData<CameraDataForGPU>();
 
     // 初期値を設定
     pCameraData_->viewProjection = MakeIdentity4x4();

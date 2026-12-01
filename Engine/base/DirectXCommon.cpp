@@ -419,8 +419,8 @@ void DirectXCommon::PostDraw()
     // （同じアロケータを 2 フレーム後に安全に再利用するため）
     directQueue_->WaitForFenceCPU(fenceValues_[frameIndex_]);
 
-    // CreateStaticBuffer の写し元のうち、GPU が写し終わった物を捨てる
-    std::erase_if(pendingUploads_, [](PendingUpload &upload) { return --upload.framesLeft == 0; });
+    // GPU が使い終わったリソースを解放
+    std::erase_if(pendingReleases_, [](PendingRelease &pending) { return --pending.framesLeft == 0; });
 
     // 次フレームのコマンドアロケータ・リストをリセット
     directCommandList_->Reset(frameIndex_);
@@ -608,6 +608,12 @@ bool DirectXCommon::TryCompileShader(const std::wstring &filePath, const wchar_t
     return shaderCompiler_->TryCompile(filePath, profile, outError);
 }
 
+IDxcBlob *DirectXCommon::CompileShaderSource(const std::string &source, const std::wstring &virtualPath, const wchar_t *profile,
+                                             ID3D12ShaderReflection **ppReflection, std::string &outError)
+{
+    return shaderCompiler_->CompileSource(source, virtualPath, profile, ppReflection, outError);
+}
+
 Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCommon::CreateStaticBuffer(const void *data, size_t sizeInBytes, D3D12_RESOURCE_STATES stateAfterCopy)
 {
     // 写し元（アップロードヒープ）
@@ -644,9 +650,18 @@ Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCommon::CreateStaticBuffer(const v
     barrier.Transition.StateAfter = stateAfterCopy;
     pCommandList->ResourceBarrier(1, &barrier);
 
-    // 写し元は GPU が写し終わってから捨てる（フレームが一周するまで）
-    pendingUploads_.push_back({upload, kFrameCount + 1});
+    // 写し元は GPU が写し終わってから解放
+    ReleaseLater(std::move(upload));
     return resource;
+}
+
+void DirectXCommon::ReleaseLater(Microsoft::WRL::ComPtr<ID3D12Resource> resource)
+{
+    if (!resource)
+    {
+        return;
+    }
+    pendingReleases_.push_back({std::move(resource), kFrameCount + 1});
 }
 
 void DirectXCommon::ClearShaderCache()

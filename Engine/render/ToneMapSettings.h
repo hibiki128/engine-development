@@ -1,6 +1,7 @@
 #pragma once
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <string>
 #include <type/Vector3.h>
 
@@ -83,7 +84,7 @@ class ToneMapSettings
     /// <returns>D3D12_GPU_VIRTUAL_ADDRESS: 未初期化なら 0</returns>
     D3D12_GPU_VIRTUAL_ADDRESS GetGpuAddress() const
     {
-        return resource_ ? resource_->GetGPUVirtualAddress() : 0;
+        return resource_.Commit();
     }
 
     /// <summary>設定への参照（演出でつまみを動かしたいとき用）</summary>
@@ -105,7 +106,7 @@ class ToneMapSettings
     /// ====================================
 
     DirectXCommon *pDxCommon_ = nullptr;
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     ToneMapSettingsGPU *pMapped_ = nullptr;
     ToneMapSettingsGPU settings_;
 };

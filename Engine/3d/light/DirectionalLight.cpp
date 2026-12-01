@@ -11,9 +11,9 @@ namespace Hagine {
 void DirectionalLight::Initialize(DirectXCommon *pDxCommon)
 {
     pDxCommon_ = pDxCommon;
-    resource_ = pDxCommon_->CreateBufferResource(sizeof(DirectionalLightData));
+    resource_.Create(sizeof(DirectionalLightData));
     // 書き込むためのアドレスを取得
-    resource_->Map(0, nullptr, reinterpret_cast<void **>(&pData_));
+    pData_ = resource_.GetData<DirectionalLightData>();
     // デフォルト値
     pData_->color = {1.0f, 1.0f, 1.0f, 1.0f};
     pData_->direction = {0.0f, -1.0f, 0.0f};
@@ -40,7 +40,7 @@ void DirectionalLight::Update()
 
 D3D12_GPU_VIRTUAL_ADDRESS DirectionalLight::GetGpuAddress() const
 {
-    return resource_ ? resource_->GetGPUVirtualAddress() : 0;
+    return resource_.Commit();
 }
 
 Vector3 DirectionalLight::GetDirection() const

@@ -20,6 +20,8 @@
 #include <asset/AssetPath.h>
 #include "utility/edit/animation/AnimationStateMachineEditor.h"
 #include <graphics/texture/TextureManager.h>
+#include <render/target/RenderTextureManager.h>
+#include <render/material/MaterialGraphManager.h>
 #include <imgui_internal.h>
 #include <implot.h>
 #include <cmath>
@@ -525,6 +527,23 @@ void BaseObject::DebugObject() {
                 ImGui::SameLine();
                 if (ImGui::SmallButton("クリア##tc"))
                     texturePath_.clear();
+                if (ImGui::SmallButton("描画テクスチャ##trt"))
+                    ImGui::OpenPopup("##texRenderTexture");
+                if (ImGui::BeginPopup("##texRenderTexture")) {
+                    const std::vector<std::string> names = RenderTextureManager::GetInstance()->GetNames();
+                    if (names.empty())
+                        ImGui::TextDisabled("(なし)");
+                    for (const std::string &name : names) {
+                        const std::string path = std::string(TextureManager::kRenderTexturePrefix) + name;
+                        if (ImGui::Selectable(name.c_str(), path == curTex)) {
+                            SetTexture(path, selMat);
+                            if (selMat < static_cast<int>(texturePaths_.size()))
+                                texturePaths_[selMat] = path;
+                            texturePath_ = path;
+                        }
+                    }
+                    ImGui::EndPopup();
+                }
                 ImGui::EndGroup();
 
                 // フォルダブラウザは別ウィンドウ（ポップアップ）に置く＝インスペクタ側のスクロールを奪わない
@@ -569,6 +588,60 @@ void BaseObject::DebugObject() {
             // Blend mode
             if (ImGui::TreeNodeEx("ブレンドモード##bm", ImGuiTreeNodeFlags_SpanAvailWidth)) {
                 ShowBlendModeCombo(blendMode_);
+                ImGui::TreePop();
+            }
+
+            // マテリアルグラフ（オブジェクト全体）
+            if (ImGui::TreeNodeEx("マテリアルグラフ##mgraph", ImGuiTreeNodeFlags_SpanAvailWidth)) {
+                const std::string current = obj3d_->GetMaterialGraphName();
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::BeginCombo("##mgraphCombo", current.empty() ? "(なし)" : current.c_str())) {
+                    if (ImGui::Selectable("(なし)", current.empty()))
+                        obj3d_->SetMaterialGraph(std::string());
+                    for (const std::string &name : MaterialGraphManager::GetInstance()->ListFiles()) {
+                        if (ImGui::Selectable(name.c_str(), name == current))
+                            obj3d_->SetMaterialGraph(name);
+                    }
+                    ImGui::EndCombo();
+                }
+
+                MaterialGraphInstance *pGraph = obj3d_->GetMaterialGraph();
+                MaterialGraphManager::Entry *pEntry = current.empty() ? nullptr : MaterialGraphManager::GetInstance()->Get(current);
+                if (pGraph && pEntry) {
+                    if (!pEntry->error.empty())
+                        ImGui::TextColored(DebugTheme::kAccentOrange, "コンパイルエラー");
+                    if (obj3d_->GetModel() && obj3d_->GetModel()->GetModelData().hasAnimations)
+                        ImGui::TextColored(DebugTheme::kAccentOrange, "スキニングするモデルには効きません");
+
+                    // パラメータ（このオブジェクトだけの値）
+                    const MaterialGraphLayout &layout = pEntry->layout;
+                    for (size_t i = 0; i < layout.paramNames.size(); ++i) {
+                        const std::string &paramName = layout.paramNames[i];
+                        const MaterialGraphLayout::ValueSlot &slot = layout.values[layout.paramSlots[i]];
+                        const MaterialNode *pNode = pEntry->graph.FindNode(slot.nodeId);
+                        const auto &overrides = pGraph->GetOverrides();
+                        const auto found = overrides.find(paramName);
+                        const bool overridden = found != overrides.end();
+                        Vector4 value = overridden ? found->second : pEntry->graph.GetSlotValue(slot);
+                        ImGui::PushID(paramName.c_str());
+                        ImGui::SetNextItemWidth(-60.0f);
+                        bool changed = false;
+                        if (pNode && pNode->type == MaterialNodeType::ColorParam) {
+                            changed = ImGui::ColorEdit4(paramName.c_str(), &value.x, ImGuiColorEditFlags_Float);
+                        } else {
+                            changed = ImGui::DragFloat(paramName.c_str(), &value.x, 0.01f);
+                            value = {value.x, value.x, value.x, value.x};
+                        }
+                        if (changed)
+                            pGraph->SetParam(paramName, value);
+                        if (overridden) {
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("戻す"))
+                                pGraph->ResetParam(paramName);
+                        }
+                        ImGui::PopID();
+                    }
+                }
                 ImGui::TreePop();
             }
 

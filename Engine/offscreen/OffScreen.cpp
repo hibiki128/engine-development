@@ -28,6 +28,36 @@ void OffScreen::Initialize()
     dataManager_.Initialize(&effectChain_, pDxCommon_);
 }
 
+void OffScreen::InitializeForTarget(const PostEffectSource &source)
+{
+    pDxCommon_ = DirectXCommon::GetInstance();
+    renderer_.InitializeForTarget(pDxCommon_, SrvManager::GetInstance(), PipelineManager::GetInstance(), source);
+    dataManager_.Initialize(&effectChain_, pDxCommon_);
+}
+
+void OffScreen::Release()
+{
+    renderer_.Release();
+}
+
+void OffScreen::EffectsFromJson(const json &source)
+{
+    dataManager_.FromJson(source);
+    // 読み込んだエフェクトへカメラの情報を渡し直す
+    const auto &slots = effectChain_.GetSlots();
+    for (int i = 0; i < PostEffectChain::kMaxSlots; ++i)
+    {
+        if (!slots[i].occupied)
+        {
+            continue;
+        }
+        if (IPostEffectParams *p = effectChain_.GetParams(i))
+        {
+            p->SetCameraInfo(cameraInfo_);
+        }
+    }
+}
+
 void OffScreen::Draw()
 {
     renderer_.Draw(effectChain_, Frame::UnscaledDeltaTime());
@@ -260,6 +290,35 @@ void OffScreen::Setting()
     ToneMapSettings::GetInstance()->DrawImGui();
     ImGui::Separator();
 
+    DrawEffectList();
+
+    ImGui::Spacing();
+
+    // ── セーブ / ロード ──
+    SectionHeader("[ セーブ / ロード ]", DebugTheme::kAccentPurple);
+    static char saveFileName[256] = "OffScreenData";
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##ofsfile", "ファイル名", saveFileName, sizeof(saveFileName));
+    ImGui::Spacing();
+
+    float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    if (PrimaryButton(ICON_FA_SAVE " セーブ", ImVec2(bw, 0)))
+    {
+        dataManager_.SaveData(std::string(saveFileName));
+        ImGuiNotification::Post(std::format("オフスクリーン設定を保存しました: {}", saveFileName), {0.45f, 0.68f, 0.52f, 1.0f});
+    }
+    ImGui::SameLine();
+    if (NeutralButton(ICON_FA_UPLOAD " ロード", ImVec2(bw, 0)))
+    {
+        dataManager_.LoadData(std::string(saveFileName));
+        ImGuiNotification::Post(std::format("オフスクリーン設定を読み込みました: {}", saveFileName), {0.42f, 0.66f, 0.68f, 1.0f});
+    }
+#endif
+}
+
+void OffScreen::DrawEffectList()
+{
+#ifdef USE_IMGUI
     const char *shaderModeItems[] = {
         "なし", "グレイ", "ビネット", "スムース", "ガウス",
         "アウトライン(エッジ検出)", "アウトライン(深度ベース)",
@@ -630,28 +689,6 @@ void OffScreen::Setting()
         const std::string removedName = shaderModeItems[static_cast<int>(slots[pendingRemove].params->GetMode())];
         effectChain_.RemoveEffect(pendingRemove);
         ImGuiNotification::Post("エフェクトを外しました: " + removedName, {0.82f, 0.58f, 0.36f, 1.0f});
-    }
-
-    ImGui::Spacing();
-
-    // ── セーブ / ロード ──
-    SectionHeader("[ セーブ / ロード ]", DebugTheme::kAccentPurple);
-    static char saveFileName[256] = "OffScreenData";
-    ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##ofsfile", "ファイル名", saveFileName, sizeof(saveFileName));
-    ImGui::Spacing();
-
-    float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-    if (PrimaryButton(ICON_FA_SAVE " セーブ", ImVec2(bw, 0)))
-    {
-        dataManager_.SaveData(std::string(saveFileName));
-        ImGuiNotification::Post(std::format("オフスクリーン設定を保存しました: {}", saveFileName), {0.45f, 0.68f, 0.52f, 1.0f});
-    }
-    ImGui::SameLine();
-    if (NeutralButton(ICON_FA_UPLOAD " ロード", ImVec2(bw, 0)))
-    {
-        dataManager_.LoadData(std::string(saveFileName));
-        ImGuiNotification::Post(std::format("オフスクリーン設定を読み込みました: {}", saveFileName), {0.42f, 0.66f, 0.68f, 1.0f});
     }
 #endif
 }

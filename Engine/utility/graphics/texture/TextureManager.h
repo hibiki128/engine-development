@@ -182,6 +182,32 @@ class TextureManager
     /// </summary>
     std::vector<std::string> GetAllFontKeys() const;
 
+    /// <summary>
+    /// 描画テクスチャのテクスチャ名の頭（"RenderTexture/名前" で描画テクスチャを指す）
+    /// </summary>
+    static constexpr const char *kRenderTexturePrefix = "RenderTexture/";
+
+    /// <summary>
+    /// 描画テクスチャを指すテクスチャ名か
+    /// </summary>
+    /// <param name="filePath">テクスチャ名</param>
+    static bool IsRenderTexturePath(const std::string &filePath);
+
+    /// <summary>
+    /// 描画テクスチャの名前へ中身を差す（SRV 番号は名前ごとに固定）
+    /// </summary>
+    /// <param name="filePath">"RenderTexture/名前"</param>
+    /// <param name="pResource">描画結果のリソース</param>
+    /// <param name="width">幅</param>
+    /// <param name="height">高さ</param>
+    void BindRenderTexture(const std::string &filePath, ID3D12Resource *pResource, uint32_t width, uint32_t height);
+
+    /// <summary>
+    /// 描画テクスチャの名前を代わりのテクスチャへ戻す
+    /// </summary>
+    /// <param name="filePath">"RenderTexture/名前"</param>
+    void UnbindRenderTexture(const std::string &filePath);
+
     bool GetDDS() { return isDDS_; }
 
     SrvManager *GetSrvManager() { return pSrvManager_; }
@@ -216,6 +242,18 @@ class TextureManager
     /// </summary>
     /// <param name="fullPath">実パス（＝textureDatas_ のキー）</param>
     const TextureData &FindOrFallback(const std::string &fullPath);
+
+    /// <summary>
+    /// 描画テクスチャの名前の置き場所を用意する（無ければ代わりのテクスチャを差して作る）
+    /// </summary>
+    /// <param name="fullPath">実パス（＝textureDatas_ のキー）</param>
+    TextureData &EnsureRenderTextureSlot(const std::string &fullPath);
+
+    /// <summary>
+    /// 置き場所へ代わりのテクスチャを差す
+    /// </summary>
+    /// <param name="data">差し先</param>
+    void WriteFallbackSrv(TextureData &data);
 
     // 見つからない・読めないときに代わりに使うテクスチャ（images ルートからの相対パス）
     static constexpr const char *kFallbackTexture = "debug/white1x1.png";

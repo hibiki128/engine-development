@@ -20,8 +20,14 @@ Skin::~Skin()
     // 確保したのは4つ。**渡すのは予約番号なので -1 する**（+1規約）。
     // 解放は数フレーム後。GPU がまだ前のフレームでこのスロットを読んでいる最中に
     // ディスクリプタを潰すと絵が壊れるため
-    for (uint32_t srvIndex : {skinClusterPaletteSrvIndex_, skinClusterInfluenceSrvIndex_,
-                              skinClusterInputVertexSrvIndex_, skinClusterOutputVertexSrvIndex_})
+    for (uint32_t srvIndex : {skinClusterInfluenceSrvIndex_, skinClusterInputVertexSrvIndex_, skinClusterOutputVertexSrvIndex_})
+    {
+        if (srvIndex != 0)
+        {
+            pSrvManager_->FreeDeferred(srvIndex - 1);
+        }
+    }
+    for (uint32_t srvIndex : skinClusterPaletteSrvIndex_)
     {
         if (srvIndex != 0)
         {
@@ -127,6 +133,13 @@ void Skin::Update(const Skeleton &skeleton)
         palette.skeletonSpaceInverseTransposeMatrix = InverseTranspose3x3(palette.skeletonSpaceMatrix);
         skinCluster_.mappedPalette[jointIndex] = palette;
     }
+    skinCluster_.paletteResource.MarkDirty();
+}
+
+uint32_t Skin::GetPaletteSrvIndex()
+{
+    skinCluster_.paletteResource.CommitIfDirty();
+    return skinClusterPaletteSrvIndex_[FrameUploadBuffer::GetFrameIndex()];
 }
 
 void Skin::UpdateInputVertices(const ModelData &modelData)
@@ -158,7 +171,8 @@ void Skin::UpdateInputVertices(const ModelData &modelData)
 void Skin::ExecuteSkinning(ID3D12GraphicsCommandList *pCommandList)
 {
     // ComputeShaderで使用するリソース（パレット、頂点、ウェイト等）をバインド
-    pCommandList->SetComputeRootDescriptorTable(0, skinCluster_.paletteSrvHandle.second);
+    skinCluster_.paletteResource.CommitIfDirty();
+    pCommandList->SetComputeRootDescriptorTable(0, skinCluster_.paletteSrvHandle[FrameUploadBuffer::GetFrameIndex()].second);
     pCommandList->SetComputeRootDescriptorTable(1, skinCluster_.inputVertexSrvHandle.second);
     pCommandList->SetComputeRootDescriptorTable(2, skinCluster_.influenceSrvHandle.second);
     pCommandList->SetComputeRootDescriptorTable(3, skinCluster_.outputVertexSrvHandle.second);
@@ -258,15 +272,16 @@ SkinCluster Skin::CreateSkinCluster(const Skeleton &skeleton, const ModelData &m
 void Skin::CreatePaletteResource(SkinCluster &skinCluster, const Skeleton &skeleton)
 {
     // ボーン行列パレット用のバッファ生成とSRV登録
-    skinCluster.paletteResource = pDxCommon_->CreateBufferResource(sizeof(WellForGPU) * skeleton.joints.size());
-    WellForGPU *mappedPalette = nullptr;
-    skinCluster.paletteResource->Map(0, nullptr, reinterpret_cast<void **>(&mappedPalette));
-    skinCluster.mappedPalette = {mappedPalette, skeleton.joints.size()};
-    skinClusterPaletteSrvIndex_ = pSrvManager_->Allocate() + 1;
-    skinCluster.paletteSrvHandle.first = pSrvManager_->GetCPUDescriptorHandle(skinClusterPaletteSrvIndex_);
-    skinCluster.paletteSrvHandle.second = pSrvManager_->GetGPUDescriptorHandle(skinClusterPaletteSrvIndex_);
-
-    pSrvManager_->CreateSRVforStructuredBuffer(skinClusterPaletteSrvIndex_, skinCluster.paletteResource.Get(), UINT(skeleton.joints.size()), sizeof(WellForGPU));
+    skinCluster.paletteResource.Create(sizeof(WellForGPU) * skeleton.joints.size());
+    skinCluster.mappedPalette = {skinCluster.paletteResource.GetData<WellForGPU>(), skeleton.joints.size()};
+    for (uint32_t frame = 0; frame < FrameUploadBuffer::kFrameCount; ++frame)
+    {
+        const uint32_t srvIndex = pSrvManager_->Allocate() + 1;
+        skinClusterPaletteSrvIndex_[frame] = srvIndex;
+        skinCluster.paletteSrvHandle[frame].first = pSrvManager_->GetCPUDescriptorHandle(srvIndex);
+        skinCluster.paletteSrvHandle[frame].second = pSrvManager_->GetGPUDescriptorHandle(srvIndex);
+        pSrvManager_->CreateSRVforStructuredBuffer(srvIndex, skinCluster.paletteResource.GetResource(frame), UINT(skeleton.joints.size()), sizeof(WellForGPU));
+    }
 }
 
 void Skin::CreateInfluenceResource(SkinCluster &skinCluster, const Skeleton &skeleton)

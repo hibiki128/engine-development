@@ -52,7 +52,7 @@ class FxComputeParams : public IPostEffectParams
         {
             return;
         }
-        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, resource_->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, resource_.Commit());
     }
 
     void DrawUI() override
@@ -91,7 +91,7 @@ class FxComputeParams : public IPostEffectParams
     /// <summary>項目の並び以外に読み込みたい物</summary>
     virtual void LoadExtra(DataHandler * /*handler*/, const std::string & /*prefix*/) {}
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     DataT *pData_ = nullptr;
 };
 
@@ -1423,20 +1423,21 @@ class AfterimageParams final : public FxComputeParams<AfterimageData>
 {
     HAGINE_FX_IDENTITY(Afterimage, "Afterimage")
   public:
-    void Initialize(DirectXCommon *pDxCommon) override
-    {
-        FxComputeParams<AfterimageData>::Initialize(pDxCommon);
-        D3D12_CLEAR_VALUE clearValue = pDxCommon->GetClearColorValue();
-        clearValue.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-        history_ = pDxCommon->CreateRenderTextureResource(WinApp::GetVirtualWidth(), WinApp::GetVirtualHeight(),
-                                                          DXGI_FORMAT_R16G16B16A16_FLOAT, clearValue);
-    }
-
     std::vector<ComputeInput> GetComputeInputs() const override { return {ComputeInput::SourceColor, ComputeInput::History}; }
     ID3D12Resource *GetHistoryResource() const override { return history_.Get(); }
 
     void OnComputeFinished(ID3D12GraphicsCommandList *pCommandList, ID3D12Resource *pOutput, DirectXCommon *pDxCommon) override
     {
+        // 前の結果の置き場は、掛けている描画先と同じ大きさで初回に作る
+        if (!history_)
+        {
+            const D3D12_RESOURCE_DESC desc = pOutput->GetDesc();
+            D3D12_CLEAR_VALUE clearValue = pDxCommon->GetClearColorValue();
+            clearValue.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+            history_ = pDxCommon->CreateRenderTextureResource(static_cast<uint32_t>(desc.Width), desc.Height,
+                                                              DXGI_FORMAT_R16G16B16A16_FLOAT, clearValue);
+        }
+
         // 今の結果を次のフレームの「前の結果」として写しておく
         pDxCommon->BarrierTransition(pOutput, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_STATE_COPY_SOURCE);
         pDxCommon->BarrierTransition(history_.Get(), D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_STATE_COPY_DEST);

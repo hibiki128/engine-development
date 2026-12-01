@@ -5,6 +5,7 @@
 #include "line/LineCategory.h"
 #include <cstdint>
 #include <d3d12.h>
+#include <resource/FrameUploadBuffer.h>
 #include <memory>
 #include <type/Matrix4x4.h>
 #include <type/Vector3.h>
@@ -516,8 +517,8 @@ class LineRenderer
 
     std::vector<PendingRelease> pendingReleases_; // 破棄待ちリソース
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> cameraBuffer_; // ビュープロジェクション定数バッファ
-    Matrix4x4 *pCameraData_ = nullptr;                    // 定数バッファのマップ先
+    FrameUploadBuffer cameraBuffer_;   // ビュープロジェクション定数バッファ
+    Matrix4x4 *pCameraData_ = nullptr; // 定数バッファの書き込み先
 
     Frustum frustum_; // 視錐台（毎フレーム、描画するビュー射影から作り直す）
 

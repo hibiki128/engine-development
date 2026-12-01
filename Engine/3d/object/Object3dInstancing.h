@@ -5,6 +5,7 @@
 #include "type/Vector4.h"
 #include <cstdint>
 #include <d3d12.h>
+#include <resource/FrameUploadBuffer.h>
 #include <unordered_map>
 #include <vector>
 #include <wrl.h>
@@ -144,13 +145,13 @@ class Object3dInstancing
 
     // 全バッチのインスタンスを連結して置く1本のアップロードバッファ。
     // バッチごとに「先頭要素のGPUアドレス」をルートSRVへ渡すのでディスクリプタは要らない。
-    Microsoft::WRL::ComPtr<ID3D12Resource> instanceResource_;
+    FrameUploadBuffer instanceResource_;
     ObjectInstanceData *pInstanceData_ = nullptr;
     size_t instanceCapacity_ = 0;
     // このフレームの書き込み位置（パスをまたいで前進し、BeginFrame で 0 に戻す）
     size_t writeCursor_ = 0;
     // 確保し直した古いバッファ（GPU が参照中の可能性があるので即解放しない）
-    std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> retiredInstanceResources_;
+    std::vector<FrameUploadBuffer> retiredInstanceResources_;
 
     uint32_t lastBatchCount_ = 0;       // まとめて描いたバッチ数
     uint32_t lastInstanceCount_ = 0;    // まとめて描いたインスタンス総数

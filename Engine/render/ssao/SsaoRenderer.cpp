@@ -32,10 +32,10 @@ void SsaoRenderer::Initialize()
     pDxCommon_ = DirectXCommon::GetInstance();
     pSrvManager_ = SrvManager::GetInstance();
 
-    constantBuffer_ = pDxCommon_->CreateBufferResource(sizeof(SsaoConstants));
-    constantBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&pConstants_));
-    blurConstantBuffer_ = pDxCommon_->CreateBufferResource(sizeof(SsaoBlurConstants));
-    blurConstantBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&pBlurConstants_));
+    constantBuffer_.Create(sizeof(SsaoConstants));
+    pConstants_ = constantBuffer_.GetData<SsaoConstants>();
+    blurConstantBuffer_.Create(sizeof(SsaoBlurConstants));
+    pBlurConstants_ = blurConstantBuffer_.GetData<SsaoBlurConstants>();
 
     LoadData(kDataFileName);
 
@@ -211,7 +211,7 @@ void SsaoRenderer::Render(ID3D12Resource *depthResource, ID3D12Resource *normalR
         }
         const UINT cbvIndex = ssaoProgram->rootSignature.GetRootParameterIndex(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0);
         if (cbvIndex != UINT_MAX)
-            pCommandList->SetComputeRootConstantBufferView(cbvIndex, constantBuffer_->GetGPUVirtualAddress());
+            pCommandList->SetComputeRootConstantBufferView(cbvIndex, constantBuffer_.Commit());
 
         pCommandList->Dispatch(groupX, groupY, 1);
 
@@ -239,7 +239,7 @@ void SsaoRenderer::Render(ID3D12Resource *depthResource, ID3D12Resource *normalR
         }
         const UINT cbvIndex = blurProgram->rootSignature.GetRootParameterIndex(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0);
         if (cbvIndex != UINT_MAX)
-            pCommandList->SetComputeRootConstantBufferView(cbvIndex, blurConstantBuffer_->GetGPUVirtualAddress());
+            pCommandList->SetComputeRootConstantBufferView(cbvIndex, blurConstantBuffer_.Commit());
 
         pCommandList->Dispatch(groupX, groupY, 1);
 

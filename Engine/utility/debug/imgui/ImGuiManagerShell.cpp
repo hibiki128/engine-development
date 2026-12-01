@@ -59,6 +59,8 @@ void ImGuiManager::BuildWindowRegistry()
         {"shadow", ICON_FA_ADJUST, "シャドウマップ", "レンダリング", "影の描画設定・デバッグ表示", &showShadowMapView_},
         {"drawSystem", ICON_FA_LAYER_GROUP, "描画システム", "レンダリング", "描画ステージ/順序などレンダリング全体の設定", &showDrawSystemView_},
         {"shader", ICON_FA_CODE, "シェーダー", "レンダリング", "shaders/ 配下のHLSLを構文色付きで閲覧・編集します", &showShaderEditorView_},
+        {"renderTexture", ICON_FA_TV, "描画テクスチャ", "レンダリング", "スプライトやカメラの映像にポストエフェクトを掛けてテクスチャにします", &showRenderTextureView_},
+        {"materialGraph", ICON_FA_PROJECT_DIAGRAM, "マテリアルグラフ", "レンダリング", "ノードをつないでオブジェクトの見た目を作ります", &showMaterialGraphView_},
 
         {"audio", ICON_FA_BULLHORN, "オーディオ", "サウンド", "再生中サウンドの確認・音量調整", &showAudioManagerView_},
         {"music", ICON_FA_MUSIC, "音楽エディタ", "サウンド", "鍵盤を弾く・ピアノロールで打ち込む・音色を作る・wav を加工して書き出す", &showMusicEditorView_},

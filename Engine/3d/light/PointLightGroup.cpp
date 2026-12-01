@@ -43,8 +43,8 @@ void PointLightGroup::Finalize()
 
 void PointLightGroup::CreateConstantBuffer()
 {
-    constantResource_ = pDxCommon_->CreateBufferResource(sizeof(PointLightsCB));
-    constantResource_->Map(0, nullptr, reinterpret_cast<void **>(&pConstantData_));
+    constantResource_.Create(sizeof(PointLightsCB));
+    pConstantData_ = constantResource_.GetData<PointLightsCB>();
 
     for (int i = 0; i < MAX_POINT_LIGHTS; i++)
     {
@@ -70,15 +70,15 @@ void PointLightGroup::CreateStructuredBuffer()
     bufferState_ = D3D12_RESOURCE_STATE_COMMON;
 
     // CPU（手置き＋動的ライト）の書き込み先。毎フレーム上のバッファ先頭へコピーする
-    uploadResource_ = pDxCommon_->CreateBufferResource(bufferSize);
-    uploadResource_->Map(0, nullptr, reinterpret_cast<void **>(&pBufferData_));
+    uploadResource_.Create(bufferSize);
+    pBufferData_ = uploadResource_.GetData<PointLightGPU>();
     bufferCount_ = 0;
 
     // ライト総数カウンタ（先頭1要素）
     counterResource_ = pDxCommon_->CreateBufferResource(sizeof(uint32_t), true);
     counterState_ = D3D12_RESOURCE_STATE_COMMON;
-    counterUploadResource_ = pDxCommon_->CreateBufferResource(sizeof(uint32_t));
-    counterUploadResource_->Map(0, nullptr, reinterpret_cast<void **>(&pCounterUploadData_));
+    counterUploadResource_.Create(sizeof(uint32_t));
+    pCounterUploadData_ = counterUploadResource_.GetData<uint32_t>();
     *pCounterUploadData_ = 0;
 
     // 読み戻し用（統計表示。溢れているかを見るためだけなので遅延は問わない）
@@ -361,16 +361,18 @@ void PointLightGroup::BeginGpuAppend(ID3D12GraphicsCommandList *pCommandList)
 
     // CPU分をGPUバッファの先頭へ転送する。GPUはこの後ろへ追記する
     *pCounterUploadData_ = bufferCount_;
+    counterUploadResource_.Commit();
+    uploadResource_.Commit(sizeof(PointLightGPU) * (std::max)(bufferCount_, 1u));
 
     TransitionBuffer(pCommandList, D3D12_RESOURCE_STATE_COPY_DEST);
     TransitionCounter(pCommandList, D3D12_RESOURCE_STATE_COPY_DEST);
 
     if (bufferCount_ > 0)
     {
-        pCommandList->CopyBufferRegion(bufferResource_.Get(), 0, uploadResource_.Get(), 0,
+        pCommandList->CopyBufferRegion(bufferResource_.Get(), 0, uploadResource_.GetResource(), 0,
                                        sizeof(PointLightGPU) * bufferCount_);
     }
-    pCommandList->CopyBufferRegion(counterResource_.Get(), 0, counterUploadResource_.Get(), 0, sizeof(uint32_t));
+    pCommandList->CopyBufferRegion(counterResource_.Get(), 0, counterUploadResource_.GetResource(), 0, sizeof(uint32_t));
 
     // 粒子光源CSが追記できる状態にする
     TransitionBuffer(pCommandList, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -400,7 +402,7 @@ void PointLightGroup::EndGpuAppend(ID3D12GraphicsCommandList *pCommandList)
 
 D3D12_GPU_VIRTUAL_ADDRESS PointLightGroup::GetConstantBufferAddress() const
 {
-    return constantResource_ ? constantResource_->GetGPUVirtualAddress() : 0;
+    return constantResource_.Commit();
 }
 
 D3D12_GPU_VIRTUAL_ADDRESS PointLightGroup::GetStructuredBufferAddress() const

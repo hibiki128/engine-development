@@ -2,42 +2,74 @@
 #include "graphics/model/ModelManager.h"
 #include "graphics/srv/SrvManager.h"
 #include "fstream"
+#include <algorithm>
 #include <graphics/texture/TextureManager.h>
 
 namespace Hagine {
 std::unordered_map<std::string, ModelData> ParticleGroup::modelCache_;
+
+namespace {
+// SRV を返す（+1規約）
+void FreeInstancingSrvs(uint32_t (&srvIndices)[FrameUploadBuffer::kFrameCount])
+{
+    for (uint32_t &srvIndex : srvIndices)
+    {
+        if (srvIndex != 0)
+        {
+            SrvManager::GetInstance()->FreeDeferred(srvIndex - 1);
+            srvIndex = 0;
+        }
+    }
+}
+
+// フレームごとのバッファに SRV を作る（+1規約）
+void CreateInstancingSrvs(const FrameUploadBuffer &buffer, uint32_t (&srvIndices)[FrameUploadBuffer::kFrameCount], uint32_t numElements)
+{
+    FreeInstancingSrvs(srvIndices);
+    for (uint32_t frame = 0; frame < FrameUploadBuffer::kFrameCount; ++frame)
+    {
+        srvIndices[frame] = SrvManager::GetInstance()->Allocate() + 1;
+        SrvManager::GetInstance()->CreateSRVforStructuredBuffer(srvIndices[frame], buffer.GetResource(frame), numElements, sizeof(ParticleForGPU));
+    }
+}
+} // namespace
 
 ParticleGroup::~ParticleGroup()
 {
     // 確保したのはインスタンシング用の1つ。**渡すのは予約番号なので -1 する**（+1規約）。
     // 解放は数フレーム後。GPU がまだ前のフレームでこのスロットを読んでいる最中に
     // ディスクリプタを潰すと絵が壊れるため
-    if (particleGroupData_.instancingSRVIndex != 0)
-    {
-        SrvManager::GetInstance()->FreeDeferred(particleGroupData_.instancingSRVIndex - 1);
-        particleGroupData_.instancingSRVIndex = 0;
-    }
+    FreeInstancingSrvs(particleGroupData_.instancingSRVIndex);
     for (ViewInstancing &view : viewInstancing_)
     {
-        if (view.srvIndex != 0)
-        {
-            SrvManager::GetInstance()->FreeDeferred(view.srvIndex - 1);
-            view.srvIndex = 0;
-        }
+        FreeInstancingSrvs(view.srvIndex);
     }
 }
 
 ParticleGroup::ViewInstancing &ParticleGroup::AcquireViewInstancing(int view)
 {
     ViewInstancing &target = viewInstancing_[(view > 0 && view < RenderView::kMaxViews) ? view : 0];
-    if (!target.resource)
+    if (!target.resource.IsCreated())
     {
-        target.resource = ParticleCommon::GetInstance()->GetDxCommon()->CreateBufferResource(sizeof(ParticleForGPU) * kNumMaxInstance);
-        target.resource->Map(0, nullptr, reinterpret_cast<void **>(&target.data));
-        target.srvIndex = SrvManager::GetInstance()->Allocate() + 1; // +1規約
-        SrvManager::GetInstance()->CreateSRVforStructuredBuffer(target.srvIndex, target.resource.Get(), kNumMaxInstance, sizeof(ParticleForGPU));
+        target.resource.Create(sizeof(ParticleForGPU) * kNumMaxInstance);
+        target.data = target.resource.GetData<ParticleForGPU>();
+        CreateInstancingSrvs(target.resource, target.srvIndex, kNumMaxInstance);
     }
     return target;
+}
+
+uint32_t ParticleGroup::CommitInstancing()
+{
+    const uint32_t count = (std::max)(particleGroupData_.instanceCount, 1u);
+    particleGroupData_.instancingResource.Commit(sizeof(ParticleForGPU) * count);
+    return particleGroupData_.instancingSRVIndex[FrameUploadBuffer::GetFrameIndex()];
+}
+
+uint32_t ParticleGroup::CommitViewInstancing(ViewInstancing &instancing)
+{
+    const uint32_t count = (std::max)(instancing.count, 1u);
+    instancing.resource.Commit(sizeof(ParticleForGPU) * count);
+    return instancing.srvIndex[FrameUploadBuffer::GetFrameIndex()];
 }
 
 void ParticleGroup::Initialize()
@@ -82,16 +114,11 @@ ParticleGroupData ParticleGroup::CreateParticleGroup(const std::string &groupNam
         TextureManager::GetInstance()->LoadTexture(mat.textureFilePath);
         mat.textureIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(mat.textureFilePath);
     }
-    particleGroupData_.instancingResource = ParticleCommon::GetInstance()->GetDxCommon()->CreateBufferResource(sizeof(ParticleForGPU) * kNumMaxInstance);
-    // 作り直した場合は前の枠を捨ててから取り直す（上書きすると番号が迷子になる）
-    if (particleGroupData_.instancingSRVIndex != 0)
-    {
-        SrvManager::GetInstance()->FreeDeferred(particleGroupData_.instancingSRVIndex - 1);
-    }
-    particleGroupData_.instancingSRVIndex = SrvManager::GetInstance()->Allocate() + 1;
-    particleGroupData_.instancingResource->Map(0, nullptr, reinterpret_cast<void **>(&particleGroupData_.instancingData));
-
-    SrvManager::GetInstance()->CreateSRVforStructuredBuffer(particleGroupData_.instancingSRVIndex, particleGroupData_.instancingResource.Get(), kNumMaxInstance, sizeof(ParticleForGPU));
+    particleGroupData_.instancingResource = FrameUploadBuffer{};
+    particleGroupData_.instancingResource.Create(sizeof(ParticleForGPU) * kNumMaxInstance);
+    particleGroupData_.instancingData = particleGroupData_.instancingResource.GetData<ParticleForGPU>();
+    // 作り直した場合は前の枠を捨ててから取り直す
+    CreateInstancingSrvs(particleGroupData_.instancingResource, particleGroupData_.instancingSRVIndex, kNumMaxInstance);
 
     CreateMaterial();
     particleGroupData_.instanceCount = 0;
@@ -133,16 +160,11 @@ ParticleGroupData ParticleGroup::CreatePrimitiveParticleGroup(const std::string 
         TextureManager::GetInstance()->LoadTexture(mat.textureFilePath);
         mat.textureIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(mat.textureFilePath);
     }
-    particleGroupData_.instancingResource = ParticleCommon::GetInstance()->GetDxCommon()->CreateBufferResource(sizeof(ParticleForGPU) * kNumMaxInstance);
-    // 作り直した場合は前の枠を捨ててから取り直す（上書きすると番号が迷子になる）
-    if (particleGroupData_.instancingSRVIndex != 0)
-    {
-        SrvManager::GetInstance()->FreeDeferred(particleGroupData_.instancingSRVIndex - 1);
-    }
-    particleGroupData_.instancingSRVIndex = SrvManager::GetInstance()->Allocate() + 1;
-    particleGroupData_.instancingResource->Map(0, nullptr, reinterpret_cast<void **>(&particleGroupData_.instancingData));
-
-    SrvManager::GetInstance()->CreateSRVforStructuredBuffer(particleGroupData_.instancingSRVIndex, particleGroupData_.instancingResource.Get(), kNumMaxInstance, sizeof(ParticleForGPU));
+    particleGroupData_.instancingResource = FrameUploadBuffer{};
+    particleGroupData_.instancingResource.Create(sizeof(ParticleForGPU) * kNumMaxInstance);
+    particleGroupData_.instancingData = particleGroupData_.instancingResource.GetData<ParticleForGPU>();
+    // 作り直した場合は前の枠を捨ててから取り直す
+    CreateInstancingSrvs(particleGroupData_.instancingResource, particleGroupData_.instancingSRVIndex, kNumMaxInstance);
 
     CreateMaterial();
     particleGroupData_.instanceCount = 0;

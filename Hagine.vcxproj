@@ -144,6 +144,7 @@
     <ClCompile Include="Engine\base\command\DXCommandQueue.cpp" />
     <ClCompile Include="Engine\base\device\DXDevice.cpp" />
     <ClCompile Include="Engine\base\frame\FrameRateLimiter.cpp" />
+    <ClCompile Include="Engine\base\resource\FrameUploadBuffer.cpp" />
     <ClCompile Include="Engine\base\resource\ResourceFactory.cpp" />
     <ClCompile Include="Engine\base\shader\ShaderCompiler.cpp" />
     <ClCompile Include="Engine\base\swapchain\DXSwapChain.cpp" />
@@ -270,6 +271,12 @@
     <ClCompile Include="Engine\audio\AudioMixer.cpp" />
     <ClCompile Include="Engine\render\RenderCulling.cpp" />
     <ClCompile Include="Engine\render\SceneViewRenderer.cpp" />
+    <ClCompile Include="Engine\render\target\RenderTexture.cpp" />
+    <ClCompile Include="Engine\render\target\RenderTextureManager.cpp" />
+    <ClCompile Include="Engine\render\target\RenderTextureManagerImGui.cpp" />
+    <ClCompile Include="Engine\render\material\MaterialGraph.cpp" />
+    <ClCompile Include="Engine\render\material\MaterialGraphEditor.cpp" />
+    <ClCompile Include="Engine\render\material\MaterialGraphManager.cpp" />
     <ClCompile Include="Engine\render\CameraFade.cpp" />
     <ClCompile Include="Engine\render\raytracing\RaytracingScene.cpp" />
     <ClCompile Include="Engine\render\raytracing\RtAoPass.cpp" />
@@ -577,6 +584,11 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </None>
     <None Include="Engine\EngineAssets\shaders\Object\Object3dInstanced.VS.hlsl">
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">true</ExcludedFromBuild>
+      <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
+    </None>
+    <None Include="Engine\EngineAssets\shaders\Object\MaterialGraphMain.hlsli">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Develop|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
@@ -998,6 +1010,7 @@
     <ClInclude Include="Engine\base\command\DXCommandQueue.h" />
     <ClInclude Include="Engine\base\device\DXDevice.h" />
     <ClInclude Include="Engine\base\frame\FrameRateLimiter.h" />
+    <ClInclude Include="Engine\base\resource\FrameUploadBuffer.h" />
     <ClInclude Include="Engine\base\resource\ResourceFactory.h" />
     <ClInclude Include="Engine\utility\asset\AssetPath.h" />
     <ClInclude Include="Engine\utility\asset\FileChangeWatcher.h" />
@@ -1118,6 +1131,11 @@
     <ClInclude Include="Engine\render\RenderCulling.h" />
     <ClInclude Include="Engine\render\RenderView.h" />
     <ClInclude Include="Engine\render\SceneViewRenderer.h" />
+    <ClInclude Include="Engine\render\target\RenderTexture.h" />
+    <ClInclude Include="Engine\render\target\RenderTextureManager.h" />
+    <ClInclude Include="Engine\render\material\MaterialGraph.h" />
+    <ClInclude Include="Engine\render\material\MaterialGraphEditor.h" />
+    <ClInclude Include="Engine\render\material\MaterialGraphManager.h" />
     <ClInclude Include="Engine\render\CameraFade.h" />
     <ClInclude Include="Engine\render\raytracing\RaytracingScene.h" />
     <ClInclude Include="Engine\render\raytracing\RtAoPass.h" />

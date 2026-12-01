@@ -21,6 +21,8 @@
 #include <particle/gpu/ParticleCSSpawner.h>
 #include <render/RenderCulling.h>
 #include <render/SceneViewRenderer.h>
+#include <render/target/RenderTextureManager.h>
+#include <render/material/MaterialGraphManager.h>
 #include <render/ToneMapSettings.h>
 #include <render/bloom/BloomPass.h>
 #include <render/raytracing/RaytracingScene.h>
@@ -315,6 +317,9 @@ void Framework::Finalize() {
     pPipeLineManager_->Finalize();
     pComputePipelineManager_->Finalize();
     ComputeEffectPipeline::GetInstance()->Finalize();
+    // 描画テクスチャ・マテリアルグラフ（TextureManager より先）
+    RenderTextureManager::GetInstance()->Finalize();
+    MaterialGraphManager::GetInstance()->Finalize();
     pTextureManager_->Finalize();
     // メタボールのグループが持つモデルを先に返してから ModelManager を畳む
     MetaBallGroupManager::GetInstance()->Finalize();
