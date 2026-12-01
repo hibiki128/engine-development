@@ -1,6 +1,7 @@
 #pragma once
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <cstdint>
 #include <type/Matrix4x4.h>
 #include <type/Vector3.h>
@@ -135,8 +136,8 @@ class RtShadowPass
     // t0=TLAS, t1=深度, t2=法線 を並べる連続領域の先頭
     uint32_t inputTableIndex_ = UINT32_MAX;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> constantBuffer_; // 定数バッファ
-    Constants *pConstants_ = nullptr;                       // そのマップ先
+    FrameUploadBuffer constantBuffer_; // 定数バッファ
+    Constants *pConstants_ = nullptr;  // その書き込み先
     Constants settings_{};                                  // 編集中の設定
 };
 } // namespace Hagine

@@ -21,8 +21,8 @@ constexpr const char *kDataFileName = "ToneMapData";
 void ToneMapSettings::Initialize()
 {
     pDxCommon_ = DirectXCommon::GetInstance();
-    resource_ = pDxCommon_->CreateBufferResource(sizeof(ToneMapSettingsGPU));
-    resource_->Map(0, nullptr, reinterpret_cast<void **>(&pMapped_));
+    resource_.Create(sizeof(ToneMapSettingsGPU));
+    pMapped_ = resource_.GetData<ToneMapSettingsGPU>();
     LoadData(kDataFileName);
     Update();
 }

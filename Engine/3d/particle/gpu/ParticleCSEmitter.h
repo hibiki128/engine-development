@@ -691,7 +691,7 @@ class ParticleCSEmitter
     /// ==============================================
     ///
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> emitterMeshResource_ = nullptr;
+    FrameUploadBuffer emitterMeshResource_;
     EmitterMesh *pEmitterMeshData_ = nullptr;
 
     DirectXCommon *pDxCommon_ = nullptr;
@@ -829,7 +829,7 @@ class ParticleCSEmitter
     float particleLightCullDistance_ = 60.0f;        // これより遠い粒子は光源にしない（0で無効）
 
     // 生成パラメータの定数バッファ（粒子光源を使うエミッターだけが持つ）
-    Microsoft::WRL::ComPtr<ID3D12Resource> particleLightCBResource_;
+    FrameUploadBuffer particleLightCBResource_;
     ParticleLightGenConstants *pParticleLightCBData_ = nullptr;
 
     // 生存中の全エミッター。粒子光源の生成をどのエミッターに対しても回せるように、

@@ -1,6 +1,7 @@
 #pragma once
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <cstdint>
 #include <type/Matrix4x4.h>
 #include <type/Vector3.h>
@@ -221,7 +222,7 @@ class VolumetricFogPass
     uint32_t integratedUavIndex_ = 0;
 
     // 光源バッファ（アップロードヒープに置いて毎フレーム書き換える）
-    Microsoft::WRL::ComPtr<ID3D12Resource> lightBuffer_;
+    FrameUploadBuffer lightBuffer_;
     VolumeLight *pLights_ = nullptr;
 
     // 注入の入力テーブル（t0=前フレームの注入結果 / t1=シャドウマップ / t2=光源 / t3=加速構造）。書き込み先ごとに1本
@@ -229,11 +230,11 @@ class VolumetricFogPass
     // 合成の入力テーブル（t0=積分結果 / t1=深度）
     uint32_t applyTableIndex_ = 0;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> injectCb_;
+    FrameUploadBuffer injectCb_;
     InjectConstants *pInjectCb_ = nullptr;
-    Microsoft::WRL::ComPtr<ID3D12Resource> integrateCb_;
+    FrameUploadBuffer integrateCb_;
     IntegrateConstants *pIntegrateCb_ = nullptr;
-    Microsoft::WRL::ComPtr<ID3D12Resource> applyCb_;
+    FrameUploadBuffer applyCb_;
     ApplyConstants *pApplyCb_ = nullptr;
 
     // 前フレームのカメラ（再投影用）

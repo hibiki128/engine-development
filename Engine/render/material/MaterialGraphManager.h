@@ -2,6 +2,7 @@
 #include "MaterialGraph.h"
 #include <d3d12.h>
 #include <graphics/pipeline/PipelineManager.h>
+#include <resource/FrameUploadBuffer.h>
 #include <map>
 #include <memory>
 #include <string>
@@ -218,7 +219,7 @@ class MaterialGraphInstance
   private:
     std::string graphName_;                     // 使うグラフの名前
     MaterialGraphManager::Entry *pEntry_ = nullptr; // グラフ（名前から引いたもの）
-    Microsoft::WRL::ComPtr<ID3D12Resource> constantBuffer_;
+    FrameUploadBuffer constantBuffer_;
     MaterialGraphParamsGPU *pData_ = nullptr;
     std::map<std::string, Vector4> overrides_;  // このオブジェクトだけの値
 };

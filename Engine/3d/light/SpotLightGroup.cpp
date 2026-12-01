@@ -16,9 +16,9 @@ namespace Hagine {
 void SpotLightGroup::Initialize(DirectXCommon *pDxCommon)
 {
     pDxCommon_ = pDxCommon;
-    resource_ = pDxCommon_->CreateBufferResource(sizeof(SpotLightsCB));
+    resource_.Create(sizeof(SpotLightsCB));
     // 書き込むためのアドレスを取得
-    resource_->Map(0, nullptr, reinterpret_cast<void **>(&pData_));
+    pData_ = resource_.GetData<SpotLightsCB>();
 
     for (int i = 0; i < MAX_SPOT_LIGHTS; i++)
     {
@@ -155,7 +155,7 @@ void SpotLightGroup::UpdateConstantBuffer()
 
 D3D12_GPU_VIRTUAL_ADDRESS SpotLightGroup::GetConstantBufferAddress() const
 {
-    return resource_ ? resource_->GetGPUVirtualAddress() : 0;
+    return resource_.Commit();
 }
 
 // ===================================================

@@ -33,8 +33,8 @@ void RtShadowPass::Initialize(DirectXCommon *pDxCommon, SrvManager *pSrvManager)
         return;
     }
 
-    constantBuffer_ = pDxCommon_->CreateBufferResource(sizeof(Constants));
-    constantBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&pConstants_));
+    constantBuffer_.Create(sizeof(Constants));
+    pConstants_ = constantBuffer_.GetData<Constants>();
 
     CreateResources(WinApp::GetVirtualWidth(), WinApp::GetVirtualHeight());
 
@@ -215,7 +215,7 @@ void RtShadowPass::Render(ID3D12Resource *depthResource, ID3D12Resource *normalR
     const UINT cbvIndex = program->rootSignature.GetRootParameterIndex(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0);
     if (cbvIndex != UINT_MAX)
     {
-        pCommandList->SetComputeRootConstantBufferView(cbvIndex, constantBuffer_->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(cbvIndex, constantBuffer_.Commit());
     }
 
     const UINT groupX = (width_ + program->threadGroupSizeX - 1) / program->threadGroupSizeX;

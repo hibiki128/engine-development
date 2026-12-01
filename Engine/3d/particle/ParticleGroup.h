@@ -80,9 +80,9 @@ class ParticleGroup
     /// </summary>
     struct ViewInstancing
     {
-        Microsoft::WRL::ComPtr<ID3D12Resource> resource;
+        FrameUploadBuffer resource;
         ParticleForGPU *data = nullptr;
-        uint32_t srvIndex = 0;
+        uint32_t srvIndex[FrameUploadBuffer::kFrameCount] = {};
         uint32_t count = 0;
     };
 
@@ -90,6 +90,18 @@ class ParticleGroup
     /// ビュー用のインスタンシングバッファを取得する（無ければ作る）
     /// </summary>
     ViewInstancing &AcquireViewInstancing(int view);
+
+    /// <summary>
+    /// メインのインスタンシングデータを今フレームのバッファへ転送
+    /// </summary>
+    /// <returns>今フレームのバッファの SRV インデックス</returns>
+    uint32_t CommitInstancing();
+
+    /// <summary>
+    /// ビュー用のインスタンシングデータを今フレームのバッファへ転送
+    /// </summary>
+    /// <returns>今フレームのバッファの SRV インデックス</returns>
+    uint32_t CommitViewInstancing(ViewInstancing &instancing);
 
   private:
     /// ===================================================

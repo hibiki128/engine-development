@@ -9,6 +9,7 @@
 #include <type/Vector3.h>
 #include <type/Vector4.h>
 #include <vector>
+#include <resource/FrameUploadBuffer.h>
 #include <wrl.h>
 
 namespace Hagine {
@@ -71,10 +72,11 @@ class ParticleCSFieldManager
     ParticleField LoadField(const std::string &fileName, const ParticleField &defaultField = {});
 
     // --- GPU ---
-    /// UpdateParticle_CS の SRV に設定するハンドル
-    std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> GetFieldsSrvHandle() const { return fieldsSrvHandle_; }
-    Microsoft::WRL::ComPtr<ID3D12Resource> GetFieldCountResource() const { return fieldCountResource_; }
-    uint32_t GetFieldsSrvIndex() const { return fieldsSrvIndex_; }
+    /// UpdateParticle_CS の SRV に設定するハンドル（今フレームのバッファへ転送してから返す）
+    std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> GetFieldsSrvHandle() const;
+    /// フィールド数の定数バッファのGPUアドレス（今フレームのバッファへ転送してから返す）
+    D3D12_GPU_VIRTUAL_ADDRESS GetFieldCountAddress() const;
+    uint32_t GetFieldsSrvIndex() const;
 
     // --- ImGui ---
     /// フィールド管理ウィンドウを表示する。
@@ -121,11 +123,11 @@ class ParticleCSFieldManager
     // 実際に効いているフィールドの数だけ。
     static constexpr uint32_t kMaxFields = 32;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> GetZeroFieldCountResource() const { return zeroFieldCountResource_; }
+    D3D12_GPU_VIRTUAL_ADDRESS GetZeroFieldCountAddress() const { return zeroFieldCountResource_ ? zeroFieldCountResource_->GetGPUVirtualAddress() : 0; }
 
-    /// 設定上書きバッファの SRV ハンドル (UpdateParticle_CS の t1 にバインド)
-    std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> GetOverrideSrvHandle() const { return overrideSrvHandle_; }
-    uint32_t GetOverrideSrvIndex() const { return overrideSrvIndex_; }
+    /// 設定上書きバッファの SRV ハンドル (UpdateParticle_CS の t1 にバインド。今フレームのバッファへ転送してから返す)
+    std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> GetOverrideSrvHandle() const;
+    uint32_t GetOverrideSrvIndex() const;
 
   private:
     ParticleCSFieldManager() = default;
@@ -193,22 +195,22 @@ class ParticleCSFieldManager
     std::vector<UploadedSlot> uploadedSlots_;
 
     // GPU側バッファ (fields)
-    Microsoft::WRL::ComPtr<ID3D12Resource> fieldsResource_;
+    FrameUploadBuffer fieldsResource_;
     ParticleFieldGPU *pFieldsMappedData_ = nullptr;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> fieldCountResource_;
+    FrameUploadBuffer fieldCountResource_;
     uint32_t *pFieldCountMappedData_ = nullptr;
 
     Microsoft::WRL::ComPtr<ID3D12Resource> zeroFieldCountResource_;
 
-    std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> fieldsSrvHandle_{};
-    uint32_t fieldsSrvIndex_ = 0;
+    std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> fieldsSrvHandle_[FrameUploadBuffer::kFrameCount]{};
+    uint32_t fieldsSrvIndex_[FrameUploadBuffer::kFrameCount] = {};
 
     // GPU側バッファ (settings override) — gFieldsOverride: t1
-    Microsoft::WRL::ComPtr<ID3D12Resource> overrideResource_;
+    FrameUploadBuffer overrideResource_;
     void *pOverrideMappedData_ = nullptr; // byte単位で扱うためvoid*
-    std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> overrideSrvHandle_{};
-    uint32_t overrideSrvIndex_ = 0;
+    std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> overrideSrvHandle_[FrameUploadBuffer::kFrameCount]{};
+    uint32_t overrideSrvIndex_[FrameUploadBuffer::kFrameCount] = {};
 
     DirectXCommon *pDxCommon_ = nullptr;
     SrvManager *pSrvManager_ = nullptr;

@@ -10,6 +10,7 @@
 #include <array>
 #include <d3d12.h>
 #include <render/RenderView.h>
+#include <resource/FrameUploadBuffer.h>
 #include <utility>
 #include <wrl.h>
 
@@ -57,7 +58,7 @@ class ParticleCSGroup
     //   演出設定が全 OFF かつ fieldsActive==false のとき軽量 Update PSO を使う。
     void UpdateParticleCSDisPatch(
         std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> fieldsSrvHandle,
-        Microsoft::WRL::ComPtr<ID3D12Resource> fieldCountResource,
+        D3D12_GPU_VIRTUAL_ADDRESS fieldCountAddress,
         std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> overrideSrvHandle,
         bool fieldsActive,
         ID3D12GraphicsCommandList *pCommandList = nullptr);
@@ -137,16 +138,16 @@ class ParticleCSGroup
     std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> GetFreeListIndexSrvHandle() const { return freeListIndexSrvHandle_; }
     std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> GetFreeListTrailIndexSrvHandle() const { return freeListTrailIndexSrvHandle_; }
     std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> GetFreeListSrvHandle() const { return freeListSrvHandle_; }
-    Microsoft::WRL::ComPtr<ID3D12Resource> GetPerFrameResource() const { return perFrameResource_; }
-    Microsoft::WRL::ComPtr<ID3D12Resource> GetMaterialResource() const { return materialResource_; }
-    Microsoft::WRL::ComPtr<ID3D12Resource> GetPerViewResource() const { return perViewResource_; }
+    const FrameUploadBuffer &GetPerFrameResource() const { return perFrameResource_; }
+    const FrameUploadBuffer &GetMaterialResource() const { return materialResource_; }
+    const FrameUploadBuffer &GetPerViewResource() const { return perViewResource_; }
 
     /// <summary>
     /// カメラビュー窓（RenderView 1〜）で描くための per-view を用意してGPUアドレスを返す。
     /// 設定はメインのものを写し、カメラに関わる値（行列・位置・ビルボード）だけそのカメラで作り直す
     /// </summary>
     D3D12_GPU_VIRTUAL_ADDRESS PreparePerViewForView(const ViewProjection &vp, int view);
-    Microsoft::WRL::ComPtr<ID3D12Resource> GetSettingsResource() const { return settingsResource_; }
+    const FrameUploadBuffer &GetSettingsResource() const { return settingsResource_; }
     D3D12_INDEX_BUFFER_VIEW GetIndexBufferView() const { return indexBufferView_; }
     D3D12_VERTEX_BUFFER_VIEW GetVertexBufferView() const { return vertexBufferView_; }
     // ModelData は頂点配列を抱えるので値返しにしない（参照するたびにフルコピーが走る）
@@ -320,13 +321,13 @@ class ParticleCSGroup
     // バッファリソースの使い道を補足するバッファビュー
     D3D12_INDEX_BUFFER_VIEW indexBufferView_{};
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> perViewResource_{};
+    FrameUploadBuffer perViewResource_{};
     PerView *pPerViewData_ = nullptr;
     // カメラビュー窓用の per-view（使われたら作る）
-    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, RenderView::kMaxViews> viewPerViewResources_{};
+    std::array<FrameUploadBuffer, RenderView::kMaxViews> viewPerViewResources_{};
     std::array<PerView *, RenderView::kMaxViews> pViewPerViewData_{};
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> materialResource_ = nullptr;
+    FrameUploadBuffer materialResource_;
     ParticleMaterial *pMaterialData_ = nullptr;
     float emissive_ = 1.0f; ///< 発光の強さ（マテリアル色に掛ける倍率。1で従来どおり）
 
@@ -334,7 +335,7 @@ class ParticleCSGroup
     D3D12_VERTEX_BUFFER_VIEW vertexBufferView_{};
     VertexData *pVertexData_ = nullptr;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> perFrameResource_ = nullptr;
+    FrameUploadBuffer perFrameResource_;
     PerFrame *pPerFrameData_ = nullptr;
 
     Microsoft::WRL::ComPtr<ID3D12Resource> freeListIndexResource_{};
@@ -349,7 +350,7 @@ class ParticleCSGroup
     std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> freeListSrvHandle_{};
     uint32_t freeListSrvIndex_ = 0;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> settingsResource_{};
+    FrameUploadBuffer settingsResource_{};
     ParticleCSSettings *pSettingsData_ = nullptr;
 
     // 音声振動の実行時状態（保存しない）。onset(音量の立ち上がり)で跳ね、時間で指数減衰させる

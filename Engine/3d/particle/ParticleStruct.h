@@ -8,6 +8,7 @@
 #include <cstddef> // offsetof
 #include <cstdint>
 #include <d3d12.h>
+#include <resource/FrameUploadBuffer.h>
 #include <list>
 #include <string>
 #include <vector>
@@ -691,10 +692,10 @@ struct ParticleGroupData
     std::vector<ParticleMaterial> materials;
     // パーティクルのリスト (std::list<Particle> 型)
     std::list<Particle> particles;
-    // インスタンシングデータ用SRVインデックス
-    uint32_t instancingSRVIndex = 0;
+    // インスタンシングデータ用SRVインデックス（フレームごと）
+    uint32_t instancingSRVIndex[FrameUploadBuffer::kFrameCount] = {};
     // インスタンシングリソース
-    Microsoft::WRL::ComPtr<ID3D12Resource> instancingResource = nullptr;
+    FrameUploadBuffer instancingResource;
     // インスタンス数
     uint32_t instanceCount = 0;
     // インスタンシングデータを書き込むためのポインタ

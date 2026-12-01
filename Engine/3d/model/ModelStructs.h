@@ -6,6 +6,7 @@
 #include <list>
 #include <map>
 #include <optional>
+#include <resource/FrameUploadBuffer.h>
 #include <span>
 #include <string>
 #include <type/Matrix4x4.h>
@@ -213,9 +214,9 @@ struct SkinCluster
     std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> influenceSrvHandle{}; // SRVハンドル
 
     // パレットデータ
-    Microsoft::WRL::ComPtr<ID3D12Resource> paletteResource{};                               // リソース
-    std::span<WellForGPU> mappedPalette{};                                                  // マップデータ
-    std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> paletteSrvHandle{}; // SRVハンドル
+    FrameUploadBuffer paletteResource{};                                                                                    // リソース
+    std::span<WellForGPU> mappedPalette{};                                                                                  // 書き込み先
+    std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> paletteSrvHandle[FrameUploadBuffer::kFrameCount]{}; // SRVハンドル（フレームごと）
 
     // 入力頂点データ
     Microsoft::WRL::ComPtr<ID3D12Resource> inputVertexResource{};                               // リソース

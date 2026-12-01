@@ -144,6 +144,7 @@
     <ClCompile Include="Engine\base\command\DXCommandQueue.cpp" />
     <ClCompile Include="Engine\base\device\DXDevice.cpp" />
     <ClCompile Include="Engine\base\frame\FrameRateLimiter.cpp" />
+    <ClCompile Include="Engine\base\resource\FrameUploadBuffer.cpp" />
     <ClCompile Include="Engine\base\resource\ResourceFactory.cpp" />
     <ClCompile Include="Engine\base\shader\ShaderCompiler.cpp" />
     <ClCompile Include="Engine\base\swapchain\DXSwapChain.cpp" />
@@ -1009,6 +1010,7 @@
     <ClInclude Include="Engine\base\command\DXCommandQueue.h" />
     <ClInclude Include="Engine\base\device\DXDevice.h" />
     <ClInclude Include="Engine\base\frame\FrameRateLimiter.h" />
+    <ClInclude Include="Engine\base\resource\FrameUploadBuffer.h" />
     <ClInclude Include="Engine\base\resource\ResourceFactory.h" />
     <ClInclude Include="Engine\utility\asset\AssetPath.h" />
     <ClInclude Include="Engine\utility\asset\FileChangeWatcher.h" />

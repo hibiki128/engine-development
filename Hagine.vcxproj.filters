@@ -675,6 +675,9 @@
     <ClCompile Include="Engine\base\frame\FrameRateLimiter.cpp">
       <Filter>Engine\base\frame</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\base\resource\FrameUploadBuffer.cpp">
+      <Filter>Engine\base\resource</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\base\resource\ResourceFactory.cpp">
       <Filter>Engine\base\resource</Filter>
     </ClCompile>
@@ -1375,6 +1378,9 @@
     </ClInclude>
     <ClInclude Include="Engine\base\frame\FrameRateLimiter.h">
       <Filter>Engine\base\frame</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\base\resource\FrameUploadBuffer.h">
+      <Filter>Engine\base\resource</Filter>
     </ClInclude>
     <ClInclude Include="Engine\base\resource\ResourceFactory.h">
       <Filter>Engine\base\resource</Filter>

@@ -36,18 +36,18 @@ void BloomPass::Initialize()
 
     LoadData();
 
-    prefilterCb_ = pDxCommon_->CreateBufferResource(sizeof(PrefilterConstants));
-    prefilterCb_->Map(0, nullptr, reinterpret_cast<void **>(&pPrefilterCb_));
-    compositeCb_ = pDxCommon_->CreateBufferResource(sizeof(CompositeConstants));
-    compositeCb_->Map(0, nullptr, reinterpret_cast<void **>(&pCompositeCb_));
-    distortionCb_ = pDxCommon_->CreateBufferResource(sizeof(DistortionConstants));
-    distortionCb_->Map(0, nullptr, reinterpret_cast<void **>(&pDistortionCb_));
+    prefilterCb_.Create(sizeof(PrefilterConstants));
+    pPrefilterCb_ = prefilterCb_.GetData<PrefilterConstants>();
+    compositeCb_.Create(sizeof(CompositeConstants));
+    pCompositeCb_ = compositeCb_.GetData<CompositeConstants>();
+    distortionCb_.Create(sizeof(DistortionConstants));
+    pDistortionCb_ = distortionCb_.GetData<DistortionConstants>();
     for (uint32_t i = 0; i < kMipCount; ++i)
     {
-        downsampleCb_[i] = pDxCommon_->CreateBufferResource(sizeof(DownsampleConstants));
-        downsampleCb_[i]->Map(0, nullptr, reinterpret_cast<void **>(&pDownsampleCb_[i]));
-        upsampleCb_[i] = pDxCommon_->CreateBufferResource(sizeof(UpsampleConstants));
-        upsampleCb_[i]->Map(0, nullptr, reinterpret_cast<void **>(&pUpsampleCb_[i]));
+        downsampleCb_[i].Create(sizeof(DownsampleConstants));
+        pDownsampleCb_[i] = downsampleCb_[i].GetData<DownsampleConstants>();
+        upsampleCb_[i].Create(sizeof(UpsampleConstants));
+        pUpsampleCb_[i] = upsampleCb_[i].GetData<UpsampleConstants>();
     }
 
     // 入力テーブルぶんの連続領域を押さえる。
@@ -235,7 +235,7 @@ void BloomPass::Render(ID3D12Resource *sceneResource)
 
     // ディスパッチ1回ぶんの共通処理。SRV/UAV/CBV をバインドして投げる
     auto dispatch = [&](const ComputeEffectProgram *program, uint32_t srvTable, uint32_t uavIndex,
-                        ID3D12Resource *cb, uint32_t dstW, uint32_t dstH) {
+                        const FrameUploadBuffer &cb, uint32_t dstW, uint32_t dstH) {
         pCommandList->SetPipelineState(program->pipelineState.Get());
         pCommandList->SetComputeRootSignature(program->rootSignature.Get());
         if (program->rootSignature.GetSrvTableIndex() != UINT_MAX)
@@ -250,7 +250,7 @@ void BloomPass::Render(ID3D12Resource *sceneResource)
         }
         const UINT cbvIndex = program->rootSignature.GetRootParameterIndex(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0);
         if (cbvIndex != UINT_MAX)
-            pCommandList->SetComputeRootConstantBufferView(cbvIndex, cb->GetGPUVirtualAddress());
+            pCommandList->SetComputeRootConstantBufferView(cbvIndex, cb.Commit());
 
         const UINT groupX = (dstW + program->threadGroupSizeX - 1) / program->threadGroupSizeX;
         const UINT groupY = (dstH + program->threadGroupSizeY - 1) / program->threadGroupSizeY;
@@ -279,7 +279,7 @@ void BloomPass::Render(ID3D12Resource *sceneResource)
 
         pDxCommon_->BarrierTransition(mipResources_[0].Get(), D3D12_RESOURCE_STATE_GENERIC_READ,
                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        dispatch(prefilter, prefilterTableIndex_, mipUavIndex_[0], prefilterCb_.Get(),
+        dispatch(prefilter, prefilterTableIndex_, mipUavIndex_[0], prefilterCb_,
                  mipWidth_[0], mipHeight_[0]);
         pDxCommon_->BarrierTransition(mipResources_[0].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                       D3D12_RESOURCE_STATE_GENERIC_READ);
@@ -298,7 +298,7 @@ void BloomPass::Render(ID3D12Resource *sceneResource)
 
         pDxCommon_->BarrierTransition(mipResources_[i].Get(), D3D12_RESOURCE_STATE_GENERIC_READ,
                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        dispatch(downsample, mipSrvIndex_[i - 1], mipUavIndex_[i], downsampleCb_[i].Get(),
+        dispatch(downsample, mipSrvIndex_[i - 1], mipUavIndex_[i], downsampleCb_[i],
                  mipWidth_[i], mipHeight_[i]);
         pDxCommon_->BarrierTransition(mipResources_[i].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                       D3D12_RESOURCE_STATE_GENERIC_READ);
@@ -327,7 +327,7 @@ void BloomPass::Render(ID3D12Resource *sceneResource)
 
         pDxCommon_->BarrierTransition(sceneResource, D3D12_RESOURCE_STATE_RENDER_TARGET,
                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        dispatch(distortion, distortTableIndex_, pDxCommon_->GetOffScreenUavIndex(), distortionCb_.Get(),
+        dispatch(distortion, distortTableIndex_, pDxCommon_->GetOffScreenUavIndex(), distortionCb_,
                  width_, height_);
         pDxCommon_->BarrierTransition(sceneResource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                       D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -346,7 +346,7 @@ void BloomPass::Render(ID3D12Resource *sceneResource)
 
         pDxCommon_->BarrierTransition(mipResources_[i - 1].Get(), D3D12_RESOURCE_STATE_GENERIC_READ,
                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        dispatch(upsample, mipSrvIndex_[i], mipUavIndex_[i - 1], upsampleCb_[i].Get(),
+        dispatch(upsample, mipSrvIndex_[i], mipUavIndex_[i - 1], upsampleCb_[i],
                  mipWidth_[i - 1], mipHeight_[i - 1]);
         pDxCommon_->BarrierTransition(mipResources_[i - 1].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                       D3D12_RESOURCE_STATE_GENERIC_READ);
@@ -362,7 +362,7 @@ void BloomPass::Render(ID3D12Resource *sceneResource)
         // SRV と UAV へ同時に入れることはできないため）
         pDxCommon_->BarrierTransition(sceneResource, D3D12_RESOURCE_STATE_RENDER_TARGET,
                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        dispatch(composite, mipSrvIndex_[0], pDxCommon_->GetOffScreenUavIndex(), compositeCb_.Get(),
+        dispatch(composite, mipSrvIndex_[0], pDxCommon_->GetOffScreenUavIndex(), compositeCb_,
                  width_, height_);
         pDxCommon_->BarrierTransition(sceneResource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                       D3D12_RESOURCE_STATE_RENDER_TARGET);

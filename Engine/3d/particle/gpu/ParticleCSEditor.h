@@ -153,14 +153,14 @@ class ParticleCSEditor
     // 白グリッド線（共有 LineRenderer とは独立した専用VB）。Line3d PSO を流用して描画する。
     // 頂点形式は LineRenderer と共通（LineVertex = float3 + RGBA8）。
     static constexpr int kPreviewGridMaxDivision_ = 600; // VB容量の上限（(div+1)*4 頂点）。ほぼ無限グリッド用に拡大。
-    Microsoft::WRL::ComPtr<ID3D12Resource> previewGridVB_;
+    FrameUploadBuffer previewGridVB_;
     D3D12_VERTEX_BUFFER_VIEW previewGridVBView_{};
     uint32_t previewGridVertexCount_ = 0;
-    LineVertex *pPreviewGridMapped_ = nullptr; // 永続マップ（設定変更時に内容だけ書き換える）
+    LineVertex *pPreviewGridMapped_ = nullptr; // 書き込み先
 
     // 選択エミッタのワイヤーフレーム線（共有 LineRenderer を使わずプレビュー専用VBで描画）。
     static constexpr uint32_t kPreviewWireMaxVerts_ = 24000; // 上限（超過分は切り捨て）
-    Microsoft::WRL::ComPtr<ID3D12Resource> previewWireVB_;
+    FrameUploadBuffer previewWireVB_;
     D3D12_VERTEX_BUFFER_VIEW previewWireVBView_{};
     uint32_t previewWireVertexCount_ = 0;
     LineVertex *pPreviewWireMapped_ = nullptr;
@@ -176,11 +176,11 @@ class ParticleCSEditor
     bool previewGridDirty_ = false; // グリッド設定が変わったら true（RenderPreview で再構築）
 
     // プレビューカメラの viewProject を渡す CB（kLine3d ルートパラメータ0）。
-    Microsoft::WRL::ComPtr<ID3D12Resource> previewLineCB_;
+    FrameUploadBuffer previewLineCB_;
     Matrix4x4 *pPreviewLineCBData_ = nullptr;
 
     // 選択エミッタをプレビューRTへ隔離描画するための専用 per-view CB（共有グループの VP を汚さない）。
-    Microsoft::WRL::ComPtr<ID3D12Resource> previewPerViewCB_;
+    FrameUploadBuffer previewPerViewCB_;
     PerView *pPreviewPerViewData_ = nullptr;
 
     // オービットカメラ（8c でマウス操作を追加予定）。

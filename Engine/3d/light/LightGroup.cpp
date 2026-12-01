@@ -69,8 +69,8 @@ void LightGroup::Initialize()
 
 void LightGroup::CreateCamera()
 {
-    cameraForGPUResource_ = pDxCommon_->CreateBufferResource(sizeof(CameraForGPU));
-    cameraForGPUResource_->Map(0, nullptr, reinterpret_cast<void **>(&pCameraForGPUData_));
+    cameraForGPUResource_.Create(sizeof(CameraForGPU));
+    pCameraForGPUData_ = cameraForGPUResource_.GetData<CameraForGPU>();
     pCameraForGPUData_->worldPosition = {0.0f, 0.0f, -50.0f};
 }
 
@@ -81,10 +81,10 @@ void LightGroup::Update(const ViewProjection &viewProjection)
     if (RenderView::IsExtra())
     {
         const int view = RenderView::Current();
-        if (!viewCameraResources_[view])
+        if (!viewCameraResources_[view].IsCreated())
         {
-            viewCameraResources_[view] = pDxCommon_->CreateBufferResource(sizeof(CameraForGPU));
-            viewCameraResources_[view]->Map(0, nullptr, reinterpret_cast<void **>(&pViewCameraData_[view]));
+            viewCameraResources_[view].Create(sizeof(CameraForGPU));
+            pViewCameraData_[view] = viewCameraResources_[view].GetData<CameraForGPU>();
         }
         pViewCameraData_[view]->worldPosition = viewProjection.translation_;
         return;
@@ -133,9 +133,9 @@ void LightGroup::Draw()
         rootSignature->GetCbvIndex(1, D3D12_SHADER_VISIBILITY_PIXEL), directionalLight_.GetGpuAddress());
 
     const int view = RenderView::Current();
-    const D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = (view != 0 && viewCameraResources_[view])
-                                                        ? viewCameraResources_[view]->GetGPUVirtualAddress()
-                                                        : cameraForGPUResource_->GetGPUVirtualAddress();
+    const D3D12_GPU_VIRTUAL_ADDRESS cameraAddress = (view != 0 && viewCameraResources_[view].IsCreated())
+                                                        ? viewCameraResources_[view].Commit()
+                                                        : cameraForGPUResource_.Commit();
     pCommandList->SetGraphicsRootConstantBufferView(
         rootSignature->GetCbvIndex(2, D3D12_SHADER_VISIBILITY_PIXEL), cameraAddress);
 

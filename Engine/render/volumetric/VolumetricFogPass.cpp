@@ -65,12 +65,12 @@ void VolumetricFogPass::Initialize()
 
     LoadData();
 
-    injectCb_ = pDxCommon_->CreateBufferResource(sizeof(InjectConstants));
-    injectCb_->Map(0, nullptr, reinterpret_cast<void **>(&pInjectCb_));
-    integrateCb_ = pDxCommon_->CreateBufferResource(sizeof(IntegrateConstants));
-    integrateCb_->Map(0, nullptr, reinterpret_cast<void **>(&pIntegrateCb_));
-    applyCb_ = pDxCommon_->CreateBufferResource(sizeof(ApplyConstants));
-    applyCb_->Map(0, nullptr, reinterpret_cast<void **>(&pApplyCb_));
+    injectCb_.Create(sizeof(InjectConstants));
+    pInjectCb_ = injectCb_.GetData<InjectConstants>();
+    integrateCb_.Create(sizeof(IntegrateConstants));
+    pIntegrateCb_ = integrateCb_.GetData<IntegrateConstants>();
+    applyCb_.Create(sizeof(ApplyConstants));
+    pApplyCb_ = applyCb_.GetData<ApplyConstants>();
 
     CreateResources();
 }
@@ -174,8 +174,8 @@ void VolumetricFogPass::CreateResources()
         return;
     }
 
-    lightBuffer_ = pDxCommon_->CreateBufferResource(sizeof(VolumeLight) * kMaxLights);
-    lightBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&pLights_));
+    lightBuffer_.Create(sizeof(VolumeLight) * kMaxLights);
+    pLights_ = lightBuffer_.GetData<VolumeLight>();
 
     for (uint32_t i = 0; i < 2; ++i)
     {
@@ -200,7 +200,7 @@ void VolumetricFogPass::CreateResources()
     for (uint32_t i = 0; i < 2; ++i)
     {
         WriteVolumeSrv(injectTableIndex_[i], scatterVolumes_[i ^ 1].Get());
-        pSrvManager_->CreateSRVforStructuredBuffer(injectTableIndex_[i] + 2, lightBuffer_.Get(), kMaxLights,
+        pSrvManager_->CreateSRVforStructuredBuffer(injectTableIndex_[i] + 2, lightBuffer_.GetResource(i), kMaxLights,
                                                    sizeof(VolumeLight));
     }
     WriteVolumeSrv(applyTableIndex_, integratedVolume_.Get());
@@ -287,7 +287,7 @@ void VolumetricFogPass::Render(const ViewProjection &viewProjection, ID3D12Resou
     pSrvManager_->SetDescriptorHeap();
 
     // ディスパッチ1回ぶん。SRV/UAV/CBV をバインドして投げる
-    auto dispatch = [&](const ComputeEffectProgram *program, uint32_t srvTable, uint32_t uavIndex, ID3D12Resource *cb,
+    auto dispatch = [&](const ComputeEffectProgram *program, uint32_t srvTable, uint32_t uavIndex, const FrameUploadBuffer &cb,
                         uint32_t sizeX, uint32_t sizeY, uint32_t sizeZ) {
         pCommandList->SetPipelineState(program->pipelineState.Get());
         pCommandList->SetComputeRootSignature(program->rootSignature.Get());
@@ -304,7 +304,7 @@ void VolumetricFogPass::Render(const ViewProjection &viewProjection, ID3D12Resou
         const UINT cbvIndex = program->rootSignature.GetRootParameterIndex(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0);
         if (cbvIndex != UINT_MAX)
         {
-            pCommandList->SetComputeRootConstantBufferView(cbvIndex, cb->GetGPUVirtualAddress());
+            pCommandList->SetComputeRootConstantBufferView(cbvIndex, cb.Commit());
         }
         const UINT groupX = (sizeX + program->threadGroupSizeX - 1) / program->threadGroupSizeX;
         const UINT groupY = (sizeY + program->threadGroupSizeY - 1) / program->threadGroupSizeY;
@@ -368,6 +368,11 @@ void VolumetricFogPass::Render(const ViewProjection &viewProjection, ID3D12Resou
         // シャドウマップは作り直されることがあるので毎フレーム差し直す
         pSrvManager_->CreateSRVforShadowDepth(injectTableIndex_[writeIndex] + 1, shadowMap->GetDepthResource());
 
+        // 光源を今フレームのバッファへ転送して差し直す
+        lightBuffer_.Commit(sizeof(VolumeLight) * (std::max)(cb.lightCount, 1u));
+        pSrvManager_->CreateSRVforStructuredBuffer(injectTableIndex_[writeIndex] + 2, lightBuffer_.GetResource(), kMaxLights,
+                                                   sizeof(VolumeLight));
+
         // 点光源・スポットライトの影は、加速構造があるときだけレイトレで調べる（無ければ影なしで注入）
         const ComputeEffectProgram *injectProgram = inject;
         raytracedShadowActive_ = false;
@@ -393,7 +398,7 @@ void VolumetricFogPass::Render(const ViewProjection &viewProjection, ID3D12Resou
 
         pDxCommon_->BarrierTransition(scatterVolumes_[writeIndex].Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        dispatch(injectProgram, injectTableIndex_[writeIndex], scatterUavIndex_[writeIndex], injectCb_.Get(), kGridX,
+        dispatch(injectProgram, injectTableIndex_[writeIndex], scatterUavIndex_[writeIndex], injectCb_, kGridX,
                  kGridY, kGridZ);
         pDxCommon_->BarrierTransition(scatterVolumes_[writeIndex].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                       D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -412,7 +417,7 @@ void VolumetricFogPass::Render(const ViewProjection &viewProjection, ID3D12Resou
 
         pDxCommon_->BarrierTransition(integratedVolume_.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        dispatch(integrate, scatterSrvIndex_[writeIndex], integratedUavIndex_, integrateCb_.Get(), kGridX, kGridY, 1);
+        dispatch(integrate, scatterSrvIndex_[writeIndex], integratedUavIndex_, integrateCb_, kGridX, kGridY, 1);
         pDxCommon_->BarrierTransition(integratedVolume_.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                       D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     }
@@ -438,7 +443,7 @@ void VolumetricFogPass::Render(const ViewProjection &viewProjection, ID3D12Resou
         pDxCommon_->BarrierTransition(depthResource, D3D12_RESOURCE_STATE_DEPTH_WRITE, DirectXCommon::kDepthReadState);
         pDxCommon_->BarrierTransition(sceneResource, D3D12_RESOURCE_STATE_RENDER_TARGET,
                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        dispatch(apply, applyTableIndex_, pDxCommon_->GetOffScreenUavIndex(), applyCb_.Get(), width, height, 1);
+        dispatch(apply, applyTableIndex_, pDxCommon_->GetOffScreenUavIndex(), applyCb_, width, height, 1);
         pDxCommon_->BarrierTransition(sceneResource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                                       D3D12_RESOURCE_STATE_RENDER_TARGET);
         pDxCommon_->BarrierTransition(depthResource, DirectXCommon::kDepthReadState, D3D12_RESOURCE_STATE_DEPTH_WRITE);

@@ -260,12 +260,12 @@ void ParticleCSEmitter::SubmitEmissiveLight()
 
 void ParticleCSEmitter::EnsureParticleLightResource()
 {
-    if (particleLightCBResource_ || !pDxCommon_)
+    if (particleLightCBResource_.IsCreated() || !pDxCommon_)
     {
         return;
     }
-    particleLightCBResource_ = pDxCommon_->CreateBufferResource(sizeof(ParticleLightGenConstants));
-    particleLightCBResource_->Map(0, nullptr, reinterpret_cast<void **>(&pParticleLightCBData_));
+    particleLightCBResource_.Create(sizeof(ParticleLightGenConstants));
+    pParticleLightCBData_ = particleLightCBResource_.GetData<ParticleLightGenConstants>();
     *pParticleLightCBData_ = {};
 }
 
@@ -332,7 +332,7 @@ bool ParticleCSEmitter::SubmitParticleLights(const ViewProjection &vp, ID3D12Gra
             ComputePipelineType::ParticleLightGen, BlendMode::Normal, ShaderMode::None, pCommandList);
 
         LightGroup *lightGroup = LightGroup::GetInstance();
-        pCommandList->SetComputeRootConstantBufferView(0, particleLightCBResource_->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(0, particleLightCBResource_.Commit());
         pCommandList->SetComputeRootShaderResourceView(1, compactAddress);
         pCommandList->SetComputeRootShaderResourceView(2, visibleCountAddress);
         pCommandList->SetComputeRootUnorderedAccessView(3, lightGroup->GetPointLightUavAddress());
@@ -436,8 +436,8 @@ void ParticleCSEmitter::DrawCompute(const ViewProjection &vp)
     pDxCommon_->BeginComputeFrame();
 
     auto *fieldMgr = ParticleCSFieldManager::GetInstance();
-    auto fieldCountRes = receiveFields_ ? fieldMgr->GetFieldCountResource()
-                                        : fieldMgr->GetZeroFieldCountResource();
+    const D3D12_GPU_VIRTUAL_ADDRESS fieldCountAddress = receiveFields_ ? fieldMgr->GetFieldCountAddress()
+                                                                       : fieldMgr->GetZeroFieldCountAddress();
     // このグループ群が粒子に効くフィールドを受けるか（軽量 Update 適格判定に使う）。
     // 「この範囲から発生」だけのフィールドは Update では読まないので数えない。
     const bool fieldsActive = receiveFields_ && (fieldMgr->GetUpdateMask(fieldLayers_) != 0);
@@ -487,7 +487,7 @@ void ParticleCSEmitter::DrawCompute(const ViewProjection &vp)
             continue;
         particleGroups_[i]->UpdateParticleCSDisPatch(
             fieldMgr->GetFieldsSrvHandle(),
-            fieldCountRes,
+            fieldCountAddress,
             fieldMgr->GetOverrideSrvHandle(),
             fieldsActive,
             computeCmdList);
@@ -548,14 +548,14 @@ void ParticleCSEmitter::DrawGraphics(const ViewProjection &vp)
             pCommandList_->IASetIndexBuffer(&indexBufferView);
             pCommandList_->IASetVertexBuffers(0, 1, &vertexBufferView);
             const D3D12_GPU_VIRTUAL_ADDRESS perViewAddress =
-                (view == 0) ? group->GetPerViewResource()->GetGPUVirtualAddress() : group->PreparePerViewForView(vp, view);
+                (view == 0) ? group->GetPerViewResource().Commit() : group->PreparePerViewForView(vp, view);
             pCommandList_->SetGraphicsRootConstantBufferView(gpuParticleRS->GetCbvIndex(0, D3D12_SHADER_VISIBILITY_VERTEX), perViewAddress);
             // 描画コンパクション: t0=詰めた描画バッファ(順次読み), t4=Rotation(回転グループのみscatter)
             pSrvManager_->SetGraphicsRootDescriptorTable(gpuParticleRS->GetSrvIndex(0, D3D12_SHADER_VISIBILITY_VERTEX), group->GetRenderCompactSrvForVSIndex());
             const uint32_t albedoSrvIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(group->GetParticleGroupData().materials[meshIndex].textureFilePath);
             pSrvManager_->SetGraphicsRootDescriptorTable(gpuParticleRS->GetSrvIndex(0, D3D12_SHADER_VISIBILITY_PIXEL), albedoSrvIndex);
             BindSceneDepthForPixel(gpuParticleRS, albedoSrvIndex);
-            pCommandList_->SetGraphicsRootConstantBufferView(gpuParticleRS->GetCbvIndex(1, D3D12_SHADER_VISIBILITY_PIXEL), group->GetMaterialResource()->GetGPUVirtualAddress());
+            pCommandList_->SetGraphicsRootConstantBufferView(gpuParticleRS->GetCbvIndex(1, D3D12_SHADER_VISIBILITY_PIXEL), group->GetMaterialResource().Commit());
             // 描画リスト SRV (t2: renderSlot=描画順->slot, t3: visibleCount=描画リスト長)
             pSrvManager_->SetGraphicsRootDescriptorTable(gpuParticleRS->GetSrvIndex(2, D3D12_SHADER_VISIBILITY_VERTEX), group->GetRenderSlotSrvForVSIndex());
             pSrvManager_->SetGraphicsRootDescriptorTable(gpuParticleRS->GetSrvIndex(3, D3D12_SHADER_VISIBILITY_VERTEX), group->GetVisibleCounterSrvForVSIndex());
@@ -666,7 +666,7 @@ void ParticleCSEmitter::DrawGraphicsForPreview(D3D12_GPU_VIRTUAL_ADDRESS perView
             const uint32_t albedoSrvIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(group->GetParticleGroupData().materials[meshIndex].textureFilePath);
             pSrvManager_->SetGraphicsRootDescriptorTable(gpuParticleRS->GetSrvIndex(0, D3D12_SHADER_VISIBILITY_PIXEL), albedoSrvIndex);
             BindSceneDepthForPixel(gpuParticleRS, albedoSrvIndex);
-            pCommandList_->SetGraphicsRootConstantBufferView(gpuParticleRS->GetCbvIndex(1, D3D12_SHADER_VISIBILITY_PIXEL), group->GetMaterialResource()->GetGPUVirtualAddress());
+            pCommandList_->SetGraphicsRootConstantBufferView(gpuParticleRS->GetCbvIndex(1, D3D12_SHADER_VISIBILITY_PIXEL), group->GetMaterialResource().Commit());
             pSrvManager_->SetGraphicsRootDescriptorTable(gpuParticleRS->GetSrvIndex(2, D3D12_SHADER_VISIBILITY_VERTEX), group->GetRenderSlotSrvForVSIndex());
             pSrvManager_->SetGraphicsRootDescriptorTable(gpuParticleRS->GetSrvIndex(3, D3D12_SHADER_VISIBILITY_VERTEX), group->GetVisibleCounterSrvForVSIndex());
             pSrvManager_->SetGraphicsRootDescriptorTable(gpuParticleRS->GetSrvIndex(4, D3D12_SHADER_VISIBILITY_VERTEX), group->GetRotationSrvForVSIndex());
@@ -955,8 +955,8 @@ void ParticleCSEmitter::EmitterUpdate()
 }
 void ParticleCSEmitter::CreateEmitterMeshResource()
 {
-    emitterMeshResource_ = pDxCommon_->CreateBufferResource(sizeof(EmitterMesh));
-    emitterMeshResource_->Map(0, nullptr, reinterpret_cast<void **>(&pEmitterMeshData_));
+    emitterMeshResource_.Create(sizeof(EmitterMesh));
+    pEmitterMeshData_ = emitterMeshResource_.GetData<EmitterMesh>();
     pEmitterMeshData_->frequency = 0.5f;
     pEmitterMeshData_->frequencyTime = 0.0f;
     pEmitterMeshData_->translate = Vector3(0.0f, 0.0f, 0.0f);
@@ -1035,9 +1035,9 @@ void ParticleCSEmitter::EmitterDisPatch(ID3D12GraphicsCommandList *pCommandList)
         pCommandList->SetComputeRootDescriptorTable(20, group->GetVisibleCounterUavHandle().second);
         pCommandList->SetComputeRootDescriptorTable(21, group->GetRenderSlotUavGpu());
         // CBV (b0-b2)。b3:FieldCB はフィールド有無で下の分岐が param 12 に設定する。
-        pCommandList->SetComputeRootConstantBufferView(9, emitterMeshResource_->GetGPUVirtualAddress());
-        pCommandList->SetComputeRootConstantBufferView(10, group->GetPerFrameResource()->GetGPUVirtualAddress());
-        pCommandList->SetComputeRootConstantBufferView(11, group->GetSettingsResource()->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(9, emitterMeshResource_.Commit());
+        pCommandList->SetComputeRootConstantBufferView(10, group->GetPerFrameResource().Commit());
+        pCommandList->SetComputeRootConstantBufferView(11, group->GetSettingsResource().Commit());
 
         if (pEmitterMeshData_->triangleCount > 0 && triangleInfoResource_ && triangleCDFResource_)
         {
@@ -1060,14 +1060,14 @@ void ParticleCSEmitter::EmitterDisPatch(ID3D12GraphicsCommandList *pCommandList)
                 // （対象フィールド不在・間隔待ちの両方をカバー）
                 if (fieldBurstTotal == 0)
                 {
-                    pCommandList->SetComputeRootConstantBufferView(12, fieldManager->GetZeroFieldCountResource()->GetGPUVirtualAddress());
+                    pCommandList->SetComputeRootConstantBufferView(12, fieldManager->GetZeroFieldCountAddress());
                     continue;
                 }
 
                 // 発生数は pEmitterMeshData_->emitCountOverride(=バースト合計) 経由でシェーダへ渡す。
                 // 各スレッドの担当フィールドはシェーダが emitSpawnCount の累積和で決める。
                 // 寿命は担当フィールドの emitSpawnLifeTime をシェーダ側が per-field で上書きする。
-                pCommandList->SetComputeRootConstantBufferView(12, fieldManager->GetFieldCountResource()->GetGPUVirtualAddress());
+                pCommandList->SetComputeRootConstantBufferView(12, fieldManager->GetFieldCountAddress());
 
                 int dispatchCount = (static_cast<int>(fieldBurstTotal) + threadGroupSize_ - 1) / threadGroupSize_;
                 pCommandList->Dispatch(dispatchCount, 1, 1);
@@ -1076,7 +1076,7 @@ void ParticleCSEmitter::EmitterDisPatch(ID3D12GraphicsCommandList *pCommandList)
             }
             else
             {
-                pCommandList->SetComputeRootConstantBufferView(12, fieldManager->GetZeroFieldCountResource()->GetGPUVirtualAddress());
+                pCommandList->SetComputeRootConstantBufferView(12, fieldManager->GetZeroFieldCountAddress());
             }
         }
 
@@ -1173,6 +1173,10 @@ void ParticleCSEmitter::CreateModelTriangles()
             bucket = 9;
         histogram[bucket]++;
     }
+
+    // 前のバッファは GPU が使い終わってから解放
+    pDxCommon_->ReleaseLater(std::move(triangleInfoResource_));
+    pDxCommon_->ReleaseLater(std::move(triangleCDFResource_));
 
     size_t triangleInfoBufferSize = sizeof(TriangleInfo) * triangleInfoList_.size();
     triangleInfoResource_ = pDxCommon_->CreateBufferResource(triangleInfoBufferSize);
@@ -1308,6 +1312,9 @@ void ParticleCSEmitter::CreateModelEdges()
 
     if (edgeInfoList_.empty())
         return;
+
+    // 前のバッファは GPU が使い終わってから解放
+    pDxCommon_->ReleaseLater(std::move(edgeInfoResource_));
 
     size_t edgeInfoBufferSize = sizeof(EdgeInfo) * edgeInfoList_.size();
     edgeInfoResource_ = pDxCommon_->CreateBufferResource(edgeInfoBufferSize);

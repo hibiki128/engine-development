@@ -9,6 +9,7 @@
 #include "type/Vector4.h"
 #include "vector"
 #include <array>
+#include <resource/FrameUploadBuffer.h>
 #include <render/RenderView.h>
 #include <graphics/pipeline/PipelineManager.h>
 #include <model/material/Material.h>
@@ -43,12 +44,12 @@ class Object3d
     DirectXCommon *pDxCommon_ = nullptr;
 
     // バッファリソース
-    Microsoft::WRL::ComPtr<ID3D12Resource> transformationMatrixResource_;
+    FrameUploadBuffer transformationMatrixResource_;
     // バッファリソース内のデータを指すポインタ
     TransformationMatrix *pTransformationMatrixData_ = nullptr;
     // カメラビュー窓（RenderView 1〜）用の変換行列。同じフレームに別のカメラで描くので、
     // メインと同じバッファを使うと後から書いた行列で両方が描かれてしまう。使われたら作る
-    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, RenderView::kMaxViews> viewTransformResources_{};
+    std::array<FrameUploadBuffer, RenderView::kMaxViews> viewTransformResources_{};
     std::array<TransformationMatrix *, RenderView::kMaxViews> pViewTransformData_{};
 
     /// <summary>今描いているビュー用の変換行列（メインなら従来のもの）</summary>

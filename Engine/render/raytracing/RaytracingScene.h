@@ -1,6 +1,7 @@
 #pragma once
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <cstdint>
 #include <type/Matrix4x4.h>
 #include <unordered_map>
@@ -247,8 +248,9 @@ class RaytracingScene
 
     Microsoft::WRL::ComPtr<ID3D12Resource> tlasResult_;    // TLAS本体
     Microsoft::WRL::ComPtr<ID3D12Resource> tlasScratch_;   // TLAS構築の作業領域
-    Microsoft::WRL::ComPtr<ID3D12Resource> instanceBuffer_; // インスタンス記述の転送先
-    UINT64 instanceBufferCapacity_ = 0;                    // instanceBuffer_ が入る件数
+    FrameUploadBuffer instanceBuffer_;                       // インスタンス記述の転送先
+    UINT64 instanceBufferCapacity_ = 0;                      // instanceBuffer_ のバイト数
+    std::vector<FrameUploadBuffer> retiredInstanceBuffers_;  // 確保し直した古い転送先（GPU 参照中の可能性あり）
 
     bool tlasBuilt_ = false;              // このフレームにTLASを組めたか
     bool tlasAttemptedThisFrame_ = false; // このフレームに EnsureTlas を通したか

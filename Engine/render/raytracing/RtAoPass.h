@@ -1,6 +1,7 @@
 #pragma once
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <cstdint>
 #include <string>
 #include <type/Matrix4x4.h>
@@ -173,12 +174,12 @@ class RtAoPass
     // t0=遮蔽, t1=深度 を並べる連続領域の先頭（ならし用）
     uint32_t blurTableIndex_ = UINT32_MAX;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> constantBuffer_; // 定数バッファ
-    Constants *pConstants_ = nullptr;                       // そのマップ先
+    FrameUploadBuffer constantBuffer_; // 定数バッファ
+    Constants *pConstants_ = nullptr;  // その書き込み先
     Constants settings_{};                                  // 編集中の設定
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> blurConstantBuffer_; // ならしの定数バッファ
-    BlurConstants *pBlurConstants_ = nullptr;                   // そのマップ先
+    FrameUploadBuffer blurConstantBuffer_;    // ならしの定数バッファ
+    BlurConstants *pBlurConstants_ = nullptr; // その書き込み先
     BlurConstants blurSettings_{};                              // 編集中の設定
 };
 } // namespace Hagine

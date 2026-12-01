@@ -468,12 +468,10 @@ void BubbleManager::Draw(const ViewProjection &viewProjection)
         return;
     }
     std::memcpy(dst, vertices.data(), sizeof(Vertex) * vertices.size());
-    if (!constantBuffer_)
+    if (!constantBuffer_.IsCreated())
     {
-        constantBuffer_ = DirectXCommon::GetInstance()->CreateBufferResource(256);
-        void *mapped = nullptr;
-        constantBuffer_->Map(0, nullptr, &mapped);
-        mappedConstants_ = static_cast<Vector2 *>(mapped);
+        constantBuffer_.Create(256);
+        mappedConstants_ = constantBuffer_.GetData<Vector2>();
     }
     mappedConstants_[0] = screenSize;
 
@@ -486,7 +484,7 @@ void BubbleManager::Draw(const ViewProjection &viewProjection)
         return;
     }
     ID3D12GraphicsCommandList *pCommandList = DirectXCommon::GetInstance()->GetCommandList().Get();
-    pCommandList->SetGraphicsRootConstantBufferView(rootSignature->GetCbvIndex(0), constantBuffer_->GetGPUVirtualAddress());
+    pCommandList->SetGraphicsRootConstantBufferView(rootSignature->GetCbvIndex(0), constantBuffer_.Commit());
     D3D12_VERTEX_BUFFER_VIEW view{};
     view.BufferLocation = address;
     view.SizeInBytes = static_cast<UINT>(sizeof(Vertex) * vertices.size());

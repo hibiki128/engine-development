@@ -1351,7 +1351,7 @@ void Object3d::DrawShadow(const WorldTransform &worldTransform)
         const ShaderRootSignature *rootSignature = PipelineManager::GetInstance()->GetCurrentRootSignature();
         assert(rootSignature && "シャドウマップのルートシグネチャが未生成です");
         pDxCommon_->GetCommandList()->SetGraphicsRootConstantBufferView(
-            rootSignature->GetCbvIndex(0), transformationMatrixResource_->GetGPUVirtualAddress());
+            rootSignature->GetCbvIndex(0), transformationMatrixResource_.Commit());
     }
 
     if (pModel_)
@@ -1367,10 +1367,10 @@ Object3d::TransformationMatrix *Object3d::CurrentTransformData()
     {
         return pTransformationMatrixData_;
     }
-    if (!viewTransformResources_[view])
+    if (!viewTransformResources_[view].IsCreated())
     {
-        viewTransformResources_[view] = pDxCommon_->CreateBufferResource(sizeof(TransformationMatrix));
-        viewTransformResources_[view]->Map(0, nullptr, reinterpret_cast<void **>(&pViewTransformData_[view]));
+        viewTransformResources_[view].Create(sizeof(TransformationMatrix));
+        pViewTransformData_[view] = viewTransformResources_[view].GetData<TransformationMatrix>();
         *pViewTransformData_[view] = *pTransformationMatrixData_;
     }
     return pViewTransformData_[view];
@@ -1379,19 +1379,19 @@ Object3d::TransformationMatrix *Object3d::CurrentTransformData()
 D3D12_GPU_VIRTUAL_ADDRESS Object3d::CurrentTransformAddress()
 {
     const int view = RenderView::Current();
-    if (view == 0 || !viewTransformResources_[view])
+    if (view == 0 || !viewTransformResources_[view].IsCreated())
     {
-        return transformationMatrixResource_->GetGPUVirtualAddress();
+        return transformationMatrixResource_.Commit();
     }
-    return viewTransformResources_[view]->GetGPUVirtualAddress();
+    return viewTransformResources_[view].Commit();
 }
 
 void Object3d::CreateTransformationMatrix()
 {
 
-    transformationMatrixResource_ = pDxCommon_->CreateBufferResource(sizeof(TransformationMatrix));
+    transformationMatrixResource_.Create(sizeof(TransformationMatrix));
     // 書き込むかめのアドレスを取得
-    transformationMatrixResource_->Map(0, nullptr, reinterpret_cast<void **>(&pTransformationMatrixData_));
+    pTransformationMatrixData_ = transformationMatrixResource_.GetData<TransformationMatrix>();
     // 単位行列を書き込んでおく
     pTransformationMatrixData_->WVP = MakeIdentity4x4();
     pTransformationMatrixData_->World = MakeIdentity4x4();

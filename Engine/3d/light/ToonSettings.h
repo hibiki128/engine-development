@@ -1,6 +1,7 @@
 #pragma once
 #include "d3d12.h"
 #include "wrl.h"
+#include <resource/FrameUploadBuffer.h>
 #include <string>
 #include <type/Vector3.h>
 #include <type/Vector4.h>
@@ -95,13 +96,13 @@ class ToonSettings
     void LoadData(const std::string &fileName);
 
     /// <summary>
-    /// 定数バッファのGPUアドレスを取得する。
+    /// 書き込み内容を今フレームの定数バッファへ転送してGPUアドレスを取得する。
     /// 前方描画は b6、ディファードのライティングパスは b4 に差す。
     /// </summary>
     /// <returns>D3D12_GPU_VIRTUAL_ADDRESS: 未初期化なら 0</returns>
     D3D12_GPU_VIRTUAL_ADDRESS GetGpuAddress() const
     {
-        return resource_ ? resource_->GetGPUVirtualAddress() : 0;
+        return resource_.Commit();
     }
 
     /// <summary>
@@ -129,7 +130,7 @@ class ToonSettings
     void ApplyPreset(int index);
 
     DirectXCommon *pDxCommon_ = nullptr;                  // DirectX共通処理
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;     // 定数バッファ
+    FrameUploadBuffer resource_;                          // 定数バッファ
     ToonSettingsGPU *pMapped_ = nullptr;                  // 書き込み先
     ToonSettingsGPU settings_;                            // CPU側の設定
 };

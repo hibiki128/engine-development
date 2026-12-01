@@ -3,6 +3,7 @@
 #include <camera/projection/ViewProjection.h>
 #include <cstdint>
 #include <d3d12.h>
+#include <resource/FrameUploadBuffer.h>
 #include <string>
 #include <type/Matrix4x4.h>
 #include <wrl.h>
@@ -89,7 +90,7 @@ class SceneViewRenderer
         uint32_t displayUavIndex = 0;
         D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
         D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
-        Microsoft::WRL::ComPtr<ID3D12Resource> lineCamera; // 線を描くときのビュー射影行列
+        FrameUploadBuffer lineCamera;                      // 線を描くときのビュー射影行列
         Matrix4x4 *pLineCamera = nullptr;
         ViewProjection viewProjection; // 描くときのカメラ（行列だけ使う。定数バッファは持たない）
     };

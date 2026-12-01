@@ -52,7 +52,7 @@ class FxComputeParams : public IPostEffectParams
         {
             return;
         }
-        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, resource_->GetGPUVirtualAddress());
+        pCommandList->SetComputeRootConstantBufferView(cbvRootIndex, resource_.Commit());
     }
 
     void DrawUI() override
@@ -91,7 +91,7 @@ class FxComputeParams : public IPostEffectParams
     /// <summary>項目の並び以外に読み込みたい物</summary>
     virtual void LoadExtra(DataHandler * /*handler*/, const std::string & /*prefix*/) {}
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
+    FrameUploadBuffer resource_;
     DataT *pData_ = nullptr;
 };
 

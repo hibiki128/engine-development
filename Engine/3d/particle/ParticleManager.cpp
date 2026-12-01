@@ -298,7 +298,7 @@ void ParticleManager::DrawForView(const ViewProjection &viewProjection)
             ++count;
         }
         instancing.count = count;
-        DrawGroup(particleGroup, instancing.srvIndex, count);
+        DrawGroup(particleGroup, particleGroup->CommitViewInstancing(instancing), count);
     }
 }
 
@@ -372,7 +372,7 @@ void ParticleManager::Draw()
 {
     for (auto &[groupName, particleGroup] : particleGroups_)
     {
-        DrawGroup(particleGroup, particleGroup->GetParticleGroupData().instancingSRVIndex,
+        DrawGroup(particleGroup, particleGroup->CommitInstancing(),
                   particleGroup->GetParticleGroupData().instanceCount);
     }
 }

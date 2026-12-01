@@ -67,19 +67,15 @@ void ShadowMap::Initialize()
     CreateShadowSRV();
 
     // ----- ShadowData 定数バッファ -----
-    shadowDataResource_ = pDxCommon_->CreateBufferResource(sizeof(ShadowDataGPU));
-    shadowDataResource_->Map(0, nullptr, reinterpret_cast<void **>(&pShadowDataPtr_));
+    shadowDataResource_.Create(sizeof(ShadowDataGPU));
+    pShadowDataPtr_ = shadowDataResource_.GetData<ShadowDataGPU>();
 
     Update();
 }
 
 void ShadowMap::Finalize()
 {
-    if (shadowDataResource_ && pShadowDataPtr_)
-    {
-        shadowDataResource_->Unmap(0, nullptr);
-        pShadowDataPtr_ = nullptr;
-    }
+    pShadowDataPtr_ = nullptr;
     if (srvIndex_ != UINT32_MAX)
     {
         pSrvManager_->Free(srvIndex_ - 1); // +1 規約なので予約番号へ戻してから解放する
@@ -231,7 +227,7 @@ void ShadowMap::Update()
 
 D3D12_GPU_VIRTUAL_ADDRESS ShadowMap::GetShadowDataGpuAddress() const
 {
-    return shadowDataResource_->GetGPUVirtualAddress();
+    return shadowDataResource_.Commit();
 }
 
 void ShadowMap::UpdateImGui(bool *open)

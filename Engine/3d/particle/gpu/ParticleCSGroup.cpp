@@ -67,30 +67,10 @@ ParticleCSGroup::~ParticleCSGroup()
     }
 
     // Map済みリソースのUnmap
-    if (settingsResource_)
-    {
-        settingsResource_->Unmap(0, nullptr);
-    }
-    if (perViewResource_)
-    {
-        perViewResource_->Unmap(0, nullptr);
-    }
     for (int i = 0; i < RenderView::kMaxViews; ++i)
     {
-        if (viewPerViewResources_[i] && pViewPerViewData_[i])
-        {
-            viewPerViewResources_[i]->Unmap(0, nullptr);
-        }
         pViewPerViewData_[i] = nullptr;
         viewPerViewResources_[i].Reset();
-    }
-    if (perFrameResource_)
-    {
-        perFrameResource_->Unmap(0, nullptr);
-    }
-    if (materialResource_)
-    {
-        materialResource_->Unmap(0, nullptr);
     }
     if (vertexResource_)
     {
@@ -273,7 +253,7 @@ void ParticleCSGroup::InitParticle()
     pCommandList_->SetComputeRootDescriptorTable(1, freeListIndexSrvHandle_.second);
     pCommandList_->SetComputeRootDescriptorTable(2, freeListSrvHandle_.second);
     pCommandList_->SetComputeRootDescriptorTable(3, freeListTrailIndexSrvHandle_.second);
-    pCommandList_->SetComputeRootConstantBufferView(4, settingsResource_->GetGPUVirtualAddress());
+    pCommandList_->SetComputeRootConstantBufferView(4, settingsResource_.Commit());
     int disPatchCount = (pSettingsData_->maxParticleCount + threadsPerGroup_ - 1) / threadsPerGroup_;
     pCommandList_->Dispatch(disPatchCount, 1, 1);
 
@@ -309,7 +289,7 @@ bool ParticleCSGroup::CanUseLiteUpdate(bool fieldsActive) const
 
 void ParticleCSGroup::UpdateParticleCSDisPatch(
     std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> fieldsSrvHandle,
-    Microsoft::WRL::ComPtr<ID3D12Resource> fieldCountResource,
+    D3D12_GPU_VIRTUAL_ADDRESS fieldCountAddress,
     std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> overrideSrvHandle,
     bool fieldsActive,
     ID3D12GraphicsCommandList *pCommandList)
@@ -349,9 +329,9 @@ void ParticleCSGroup::UpdateParticleCSDisPatch(
     // 描画コンパクション (u11)
     pCommandList->SetComputeRootDescriptorTable(11, soaRenderCompact_.uavHandle.second);
     // CBV (b0-b2) / SRV (t0-t1)
-    pCommandList->SetComputeRootConstantBufferView(12, perFrameResource_->GetGPUVirtualAddress());
-    pCommandList->SetComputeRootConstantBufferView(13, settingsResource_->GetGPUVirtualAddress());
-    pCommandList->SetComputeRootConstantBufferView(14, fieldCountResource->GetGPUVirtualAddress());
+    pCommandList->SetComputeRootConstantBufferView(12, perFrameResource_.Commit());
+    pCommandList->SetComputeRootConstantBufferView(13, settingsResource_.Commit());
+    pCommandList->SetComputeRootConstantBufferView(14, fieldCountAddress);
     pCommandList->SetComputeRootDescriptorTable(15, fieldsSrvHandle.second);
     pCommandList->SetComputeRootDescriptorTable(16, overrideSrvHandle.second);
     // 生存リスト間接ディスパッチ (t2,t3): in リスト/カウンタ = 前フレームの out フェーズ
@@ -750,12 +730,12 @@ D3D12_GPU_VIRTUAL_ADDRESS ParticleCSGroup::PreparePerViewForView(const ViewProje
 {
     if (view <= 0 || view >= RenderView::kMaxViews || !pPerViewData_)
     {
-        return perViewResource_->GetGPUVirtualAddress();
+        return perViewResource_.Commit();
     }
-    if (!viewPerViewResources_[view])
+    if (!viewPerViewResources_[view].IsCreated())
     {
-        viewPerViewResources_[view] = pDxCommon_->CreateBufferResource(sizeof(PerView));
-        viewPerViewResources_[view]->Map(0, nullptr, reinterpret_cast<void **>(&pViewPerViewData_[view]));
+        viewPerViewResources_[view].Create(sizeof(PerView));
+        pViewPerViewData_[view] = viewPerViewResources_[view].GetData<PerView>();
     }
     PerView *pView = pViewPerViewData_[view];
     *pView = *pPerViewData_;
@@ -771,21 +751,21 @@ D3D12_GPU_VIRTUAL_ADDRESS ParticleCSGroup::PreparePerViewForView(const ViewProje
         rotation.m[3][3] = 1.0f;
         pView->billboardMatrix = Inverse(rotation);
     }
-    return viewPerViewResources_[view]->GetGPUVirtualAddress();
+    return viewPerViewResources_[view].Commit();
 }
 
 void ParticleCSGroup::CreatePerViewResource()
 {
-    perViewResource_ = pDxCommon_->CreateBufferResource(sizeof(PerView));
-    perViewResource_->Map(0, nullptr, reinterpret_cast<void **>(&pPerViewData_));
+    perViewResource_.Create(sizeof(PerView));
+    pPerViewData_ = perViewResource_.GetData<PerView>();
     pPerViewData_->viewProjection = MakeIdentity4x4();
     pPerViewData_->billboardMatrix = MakeIdentity4x4();
 }
 
 void ParticleCSGroup::CreateMaterialResource()
 {
-    materialResource_ = pDxCommon_->CreateBufferResource(sizeof(ParticleMaterial));
-    materialResource_->Map(0, nullptr, reinterpret_cast<void **>(&pMaterialData_));
+    materialResource_.Create(sizeof(ParticleMaterial));
+    pMaterialData_ = materialResource_.GetData<ParticleMaterial>();
     pMaterialData_->color = Vector4(1.0f, 1.0f, 1.0f, 1.0f);
     pMaterialData_->uvTransform = MakeIdentity4x4();
 }
@@ -839,8 +819,8 @@ void ParticleCSGroup::CreateVertexResource()
 
 void ParticleCSGroup::CreatePerFrameResource()
 {
-    perFrameResource_ = pDxCommon_->CreateBufferResource(sizeof(PerFrame));
-    perFrameResource_->Map(0, nullptr, reinterpret_cast<void **>(&pPerFrameData_));
+    perFrameResource_.Create(sizeof(PerFrame));
+    pPerFrameData_ = perFrameResource_.GetData<PerFrame>();
     pPerFrameData_->time = 0.0f;
     pPerFrameData_->deltaTime = 0.0f;
     pPerFrameData_->groupId = 0;
@@ -949,8 +929,8 @@ void ParticleCSGroup::CreateFreeListResource()
 
 void ParticleCSGroup::CreateSettingsResource()
 {
-    settingsResource_ = pDxCommon_->CreateBufferResource(sizeof(ParticleCSSettings));
-    settingsResource_->Map(0, nullptr, reinterpret_cast<void **>(&pSettingsData_));
+    settingsResource_.Create(sizeof(ParticleCSSettings));
+    pSettingsData_ = settingsResource_.GetData<ParticleCSSettings>();
 
     // デフォルト設定
     pSettingsData_->lifeTimeMin = 1.0f;
@@ -1274,7 +1254,7 @@ void ParticleCSGroup::CountAliveParticles()
     // CountParticle.CSを実行
     particleCommon_->ComputeCountDrawCommonSetting();
 
-    pCommandList_->SetComputeRootConstantBufferView(0, settingsResource_->GetGPUVirtualAddress());
+    pCommandList_->SetComputeRootConstantBufferView(0, settingsResource_.Commit());
     pCommandList_->SetComputeRootDescriptorTable(1, aliveCountSrvHandle_.second);
     // SoA: 生存判定は Life バッファ(u1)で行う
     pCommandList_->SetComputeRootDescriptorTable(2, soaLife_.uavHandle.second);

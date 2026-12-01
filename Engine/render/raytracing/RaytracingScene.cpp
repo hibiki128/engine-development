@@ -50,6 +50,7 @@ void RaytracingScene::Finalize() {
     tlasResult_.Reset();
     tlasScratch_.Reset();
     instanceBuffer_.Reset();
+    retiredInstanceBuffers_.clear();
     instanceBufferCapacity_ = 0;
     tlasBuilt_ = false;
     tlasAttemptedThisFrame_ = false;
@@ -431,19 +432,17 @@ void RaytracingScene::BuildTlas() {
 
     // ── インスタンス記述をGPUへ送る ──
     const UINT64 required = sizeof(D3D12_RAYTRACING_INSTANCE_DESC) * instances_.size();
-    if (!instanceBuffer_ || instanceBufferCapacity_ < required) {
+    if (!instanceBuffer_.IsCreated() || instanceBufferCapacity_ < required) {
         // 作り直しを減らすため、必要量の倍を確保しておく
-        instanceBufferCapacity_ = (std::max)(required * 2, static_cast<UINT64>(1024));
-        instanceBuffer_ = pDxCommon_->CreateBufferResource(static_cast<size_t>(instanceBufferCapacity_));
-    }
-    {
-        void *mapped = nullptr;
-        D3D12_RANGE readRange{0, 0};
-        if (SUCCEEDED(instanceBuffer_->Map(0, &readRange, &mapped)) && mapped) {
-            std::memcpy(mapped, instances_.data(), static_cast<size_t>(required));
-            instanceBuffer_->Unmap(0, nullptr);
+        if (instanceBuffer_.IsCreated()) {
+            retiredInstanceBuffers_.push_back(instanceBuffer_);
         }
+        instanceBufferCapacity_ = (std::max)(required * 2, static_cast<UINT64>(1024));
+        instanceBuffer_ = FrameUploadBuffer{};
+        instanceBuffer_.Create(static_cast<size_t>(instanceBufferCapacity_));
     }
+    std::memcpy(instanceBuffer_.GetData<D3D12_RAYTRACING_INSTANCE_DESC>(), instances_.data(), static_cast<size_t>(required));
+    const D3D12_GPU_VIRTUAL_ADDRESS instanceAddress = instanceBuffer_.Commit(static_cast<size_t>(required));
 
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs{};
     inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
@@ -451,7 +450,7 @@ void RaytracingScene::BuildTlas() {
     // 毎フレーム作り直すので、構築の速さを優先する
     inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD;
     inputs.NumDescs = static_cast<UINT>(instances_.size());
-    inputs.InstanceDescs = instanceBuffer_->GetGPUVirtualAddress();
+    inputs.InstanceDescs = instanceAddress;
 
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO prebuild{};
     pDxCommon_->GetDevice5()->GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuild);

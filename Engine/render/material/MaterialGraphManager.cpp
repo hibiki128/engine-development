@@ -185,18 +185,20 @@ MaterialGraphInstance::MaterialGraphInstance(const std::string &graphName)
     : graphName_(graphName)
 {
     pEntry_ = MaterialGraphManager::GetInstance()->Get(graphName);
-    constantBuffer_ = DirectXCommon::GetInstance()->CreateBufferResource(sizeof(MaterialGraphParamsGPU));
-    constantBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&pData_));
+    constantBuffer_.Create(sizeof(MaterialGraphParamsGPU));
+    pData_ = constantBuffer_.GetData<MaterialGraphParamsGPU>();
     *pData_ = MaterialGraphParamsGPU{};
 }
 
 MaterialGraphInstance::~MaterialGraphInstance()
 {
-    if (constantBuffer_)
+    if (constantBuffer_.IsCreated())
     {
-        constantBuffer_->Unmap(0, nullptr);
         pData_ = nullptr;
-        MaterialGraphManager::GetInstance()->Retire(std::move(constantBuffer_));
+        for (uint32_t frame = 0; frame < FrameUploadBuffer::kFrameCount; ++frame)
+        {
+            MaterialGraphManager::GetInstance()->Retire(Microsoft::WRL::ComPtr<ID3D12Resource>(constantBuffer_.GetResource(frame)));
+        }
     }
 }
 
@@ -240,7 +242,7 @@ void MaterialGraphInstance::BindResources()
     const UINT cbvIndex = pRootSignature->GetCbvIndex(7, D3D12_SHADER_VISIBILITY_PIXEL);
     if (cbvIndex != UINT_MAX)
     {
-        pCommandList->SetGraphicsRootConstantBufferView(cbvIndex, constantBuffer_->GetGPUVirtualAddress());
+        pCommandList->SetGraphicsRootConstantBufferView(cbvIndex, constantBuffer_.Commit());
     }
 
     // テクスチャ（t8〜）

@@ -46,10 +46,10 @@ void RtAoPass::Initialize(DirectXCommon *pDxCommon, SrvManager *pSrvManager)
         return;
     }
 
-    constantBuffer_ = pDxCommon_->CreateBufferResource(sizeof(Constants));
-    constantBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&pConstants_));
-    blurConstantBuffer_ = pDxCommon_->CreateBufferResource(sizeof(BlurConstants));
-    blurConstantBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&pBlurConstants_));
+    constantBuffer_.Create(sizeof(Constants));
+    pConstants_ = constantBuffer_.GetData<Constants>();
+    blurConstantBuffer_.Create(sizeof(BlurConstants));
+    pBlurConstants_ = blurConstantBuffer_.GetData<BlurConstants>();
 
     LoadData(kDataFileName);
 
@@ -269,7 +269,7 @@ void RtAoPass::Render(ID3D12Resource *depthResource, ID3D12Resource *normalResou
         const UINT cbvIndex = aoProgram->rootSignature.GetRootParameterIndex(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0);
         if (cbvIndex != UINT_MAX)
         {
-            pCommandList->SetComputeRootConstantBufferView(cbvIndex, constantBuffer_->GetGPUVirtualAddress());
+            pCommandList->SetComputeRootConstantBufferView(cbvIndex, constantBuffer_.Commit());
         }
 
         pCommandList->Dispatch(groupX, groupY, 1);
@@ -300,7 +300,7 @@ void RtAoPass::Render(ID3D12Resource *depthResource, ID3D12Resource *normalResou
         const UINT cbvIndex = blurProgram->rootSignature.GetRootParameterIndex(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0);
         if (cbvIndex != UINT_MAX)
         {
-            pCommandList->SetComputeRootConstantBufferView(cbvIndex, blurConstantBuffer_->GetGPUVirtualAddress());
+            pCommandList->SetComputeRootConstantBufferView(cbvIndex, blurConstantBuffer_.Commit());
         }
 
         pCommandList->Dispatch(groupX, groupY, 1);

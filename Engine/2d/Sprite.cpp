@@ -12,10 +12,16 @@ Sprite::~Sprite()
     // 確保したのは変換行列用の1つ。**渡すのは予約番号なので -1 する**（+1規約）。
     // 解放は数フレーム後。GPU がまだ前のフレームでこのスロットを読んでいる最中に
     // ディスクリプタを潰すと絵が壊れるため
-    if (pSrvManager_ && transformationMatrixSrvIndex_ != 0)
+    if (pSrvManager_)
     {
-        pSrvManager_->FreeDeferred(transformationMatrixSrvIndex_ - 1);
-        transformationMatrixSrvIndex_ = 0;
+        for (uint32_t &srvIndex : transformationMatrixSrvIndex_)
+        {
+            if (srvIndex != 0)
+            {
+                pSrvManager_->FreeDeferred(srvIndex - 1);
+                srvIndex = 0;
+            }
+        }
     }
 }
 
@@ -104,21 +110,11 @@ void Sprite::Update(bool isBackMost)
     float tex_top = textureLeftTop_.y / metadata.height;
     float tex_bottom = (textureLeftTop_.y + textureSize_.y) / metadata.height;
 
-    // 頂点バッファをマップして座標とUVデータを書き込む
-    vertexResource_->Map(0, nullptr, reinterpret_cast<void **>(&pVertexData_));
+    // 座標とUVデータを書き込む
     pVertexData_[0] = {{left, bottom, 0.0f, 1.0f}, {tex_left, tex_bottom}};
     pVertexData_[1] = {{left, top, 0.0f, 1.0f}, {tex_left, tex_top}};
     pVertexData_[2] = {{right, bottom, 0.0f, 1.0f}, {tex_right, tex_bottom}};
     pVertexData_[3] = {{right, top, 0.0f, 1.0f}, {tex_right, tex_top}};
-
-    // インデックスバッファをマップして順序データを書き込む
-    indexResource_->Map(0, nullptr, reinterpret_cast<void **>(&pIndexData_));
-    pIndexData_[0] = 0;
-    pIndexData_[1] = 1;
-    pIndexData_[2] = 2;
-    pIndexData_[3] = 1;
-    pIndexData_[4] = 3;
-    pIndexData_[5] = 2;
 
     // インスタンス数が単体の場合、座標変換行列を再計算して更新する。
     // ただし SpriteManager 所有スプライトは UpdateSpriteInstances が全行列を管理するため
@@ -163,6 +159,12 @@ void Sprite::Draw(bool isBackMost)
 
     Update(isBackMost);
 
+    // 今フレームのバッファへ転送
+    vertexBufferView_.BufferLocation = vertexResource_.Commit();
+    const D3D12_GPU_VIRTUAL_ADDRESS materialAddress = materialResource_.Commit();
+    transformationMatrixResource_.Commit(sizeof(TransformationMatrix) * std::max(instanceCount_, 1u));
+    const uint32_t frame = FrameUploadBuffer::GetFrameIndex();
+
     pSpriteCommon_->GetDxCommon()->GetCommandList()->IASetVertexBuffers(0, 1, &vertexBufferView_);
     pSpriteCommon_->GetDxCommon()->GetCommandList()->IASetIndexBuffer(&indexBufferView_);
 
@@ -171,9 +173,9 @@ void Sprite::Draw(bool isBackMost)
     assert(rootSignature && "スプライトのルートシグネチャが未生成です");
 
     pSpriteCommon_->GetDxCommon()->GetCommandList()->SetGraphicsRootConstantBufferView(
-        rootSignature->GetCbvIndex(0), materialResource_->GetGPUVirtualAddress());
+        rootSignature->GetCbvIndex(0), materialAddress);
 
-    pSrvManager_->SetGraphicsRootDescriptorTable(rootSignature->GetSrvIndex(0), transformationMatrixSrvIndex_);
+    pSrvManager_->SetGraphicsRootDescriptorTable(rootSignature->GetSrvIndex(0), transformationMatrixSrvIndex_[frame]);
     pSrvManager_->SetGraphicsRootDescriptorTable(rootSignature->GetSrvIndex(1),
                                                  TextureManager::GetInstance()->GetTextureIndexByFilePath(fullpath_));
 
@@ -195,13 +197,12 @@ void Sprite::SetTexturePath(std::string textureFilePath)
 void Sprite::CreateVertexData()
 {
     // 頂点バッファ用のリソースを作成し、頂点バッファビューを設定する
-    vertexResource_ = pSpriteCommon_->GetDxCommon()->CreateBufferResource(sizeof(SpriteVertexData) * 6);
-    vertexBufferView_.BufferLocation = vertexResource_->GetGPUVirtualAddress();
+    vertexResource_.Create(sizeof(SpriteVertexData) * 6);
     vertexBufferView_.SizeInBytes = sizeof(SpriteVertexData) * 6;
     vertexBufferView_.StrideInBytes = sizeof(SpriteVertexData);
 
-    // 頂点バッファをマップする
-    vertexResource_->Map(0, nullptr, reinterpret_cast<void **>(&pVertexData_));
+    // 頂点の書き込み先を取得
+    pVertexData_ = vertexResource_.GetData<SpriteVertexData>();
 
     // インデックスバッファ用のリソースを作成し、インデックスバッファビューを設定する
     indexResource_ = pSpriteCommon_->GetDxCommon()->CreateBufferResource(sizeof(uint32_t) * 6);
@@ -209,15 +210,21 @@ void Sprite::CreateVertexData()
     indexBufferView_.SizeInBytes = sizeof(uint32_t) * 6;
     indexBufferView_.Format = DXGI_FORMAT_R32_UINT;
 
-    // インデックスバッファをマップする
+    // インデックスを書き込み
     indexResource_->Map(0, nullptr, reinterpret_cast<void **>(&pIndexData_));
+    pIndexData_[0] = 0;
+    pIndexData_[1] = 1;
+    pIndexData_[2] = 2;
+    pIndexData_[3] = 1;
+    pIndexData_[4] = 3;
+    pIndexData_[5] = 2;
 }
 
 void Sprite::CreateMaterial()
 {
     // マテリアル用リソースを作成しマップ、デフォルトのカラーと単位行列で初期化する
-    materialResource_ = pSpriteCommon_->GetDxCommon()->CreateBufferResource(sizeof(SpriteMaterial));
-    materialResource_->Map(0, nullptr, reinterpret_cast<void **>(&pMaterialData_));
+    materialResource_.Create(sizeof(SpriteMaterial));
+    pMaterialData_ = materialResource_.GetData<SpriteMaterial>();
     pMaterialData_->color = Vector4(1.0f, 1.0f, 1.0f, 1.0f);
     pMaterialData_->uvTransform = MakeIdentity4x4();
 }
@@ -226,8 +233,8 @@ void Sprite::CreateTransformationMatrix()
 {
     // 最大インスタンス数を考慮した変換行列用のリソースを作成しマップする
     uint32_t maxInstances = 1000;
-    transformationMatrixResource_ = pSpriteCommon_->GetDxCommon()->CreateBufferResource(sizeof(TransformationMatrix) * maxInstances);
-    transformationMatrixResource_->Map(0, nullptr, reinterpret_cast<void **>(&pTransformationMatrixData_));
+    transformationMatrixResource_.Create(sizeof(TransformationMatrix) * maxInstances);
+    pTransformationMatrixData_ = transformationMatrixResource_.GetData<TransformationMatrix>();
 
     // 全てのインスタンスの行列を単位行列で初期化する
     for (uint32_t i = 0; i < maxInstances; ++i)
@@ -239,12 +246,16 @@ void Sprite::CreateTransformationMatrix()
     // SRVマネージャからスロットを確保し、ストラクチャードバッファ用のSRVを作成する
     pSrvManager_ = TextureManager::GetInstance()->GetSrvManager();
     // Initialize を呼び直した場合は前の枠を捨ててから取り直す（上書きすると番号が迷子になる）
-    if (transformationMatrixSrvIndex_ != 0)
+    for (uint32_t frame = 0; frame < FrameUploadBuffer::kFrameCount; ++frame)
     {
-        pSrvManager_->FreeDeferred(transformationMatrixSrvIndex_ - 1);
+        uint32_t &srvIndex = transformationMatrixSrvIndex_[frame];
+        if (srvIndex != 0)
+        {
+            pSrvManager_->FreeDeferred(srvIndex - 1);
+        }
+        srvIndex = pSrvManager_->Allocate() + 1;
+        pSrvManager_->CreateSRVforStructuredBuffer(srvIndex, transformationMatrixResource_.GetResource(frame), maxInstances, sizeof(TransformationMatrix));
     }
-    transformationMatrixSrvIndex_ = pSrvManager_->Allocate() + 1;
-    pSrvManager_->CreateSRVforStructuredBuffer(transformationMatrixSrvIndex_, transformationMatrixResource_.Get(), maxInstances, sizeof(TransformationMatrix));
 }
 
 void Sprite::AdjustTextureSize()

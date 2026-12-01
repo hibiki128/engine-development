@@ -3,6 +3,7 @@
 #include <d3d12.h>
 #include <model/ModelStructs.h>
 #include <primitive/PrimitiveModel.h>
+#include <resource/FrameUploadBuffer.h>
 
 namespace Hagine {
 class DirectXCommon;
@@ -169,7 +170,7 @@ class Material {
 
     DirectXCommon *pDxCommon_ = nullptr;                      // DirectX共通クラス
     MaterialData materialData_;                               // CPU側マテリアルデータ
-    Microsoft::WRL::ComPtr<ID3D12Resource> materialResource_; // GPUバッファリソース
+    FrameUploadBuffer materialResource_;                      // GPUバッファリソース
     MaterialDataGPU *pMaterialDataGPU_ = nullptr;             // GPUバッファデータポインタ
     float cameraFade_ = 1.0f;                                  // カメラに近いときの見え具合
 };

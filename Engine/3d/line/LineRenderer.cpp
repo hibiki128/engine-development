@@ -67,8 +67,8 @@ void LineRenderer::Initialize()
     ringIndex_ = 0;
 
     // ビュープロジェクション定数バッファ
-    cameraBuffer_ = pDxCommon_->CreateBufferResource(sizeof(Matrix4x4));
-    cameraBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&pCameraData_));
+    cameraBuffer_.Create(sizeof(Matrix4x4));
+    pCameraData_ = cameraBuffer_.GetData<Matrix4x4>();
     *pCameraData_ = MakeIdentity4x4();
 
     batchSubmissions_.reserve(64);
@@ -356,16 +356,13 @@ void LineRenderer::UpdateBatch(LineBatchId id, const LineVertex *vertices, uint3
         return;
     }
 
-    // 既存バッファに収まらないときだけ作り直す（GPU使用中の可能性があるので遅延解放）
-    if (!batch.buffer || batch.capacityVertices < vertexCount)
+    // GPU 使用中の可能性があるので、既存バッファは遅延解放して作り直す
+    if (batch.buffer)
     {
-        if (batch.buffer)
-        {
-            pendingReleases_.push_back({batch.buffer, kRingSize});
-        }
-        batch.buffer = CreateVertexBuffer(vertexCount, batch.view, nullptr);
-        batch.capacityVertices = vertexCount;
+        pendingReleases_.push_back({batch.buffer, kRingSize});
     }
+    batch.buffer = CreateVertexBuffer(vertexCount, batch.view, nullptr);
+    batch.capacityVertices = vertexCount;
 
     // 静的バッチはアップロードヒープ常駐。作成時に一度だけ書き込み、以降GPUが読むだけになる
     LineVertex *mapped = nullptr;
@@ -534,7 +531,7 @@ void LineRenderer::Render(const ViewProjection &viewProjection)
     }
 
     UpdateCameraBuffer(viewProjection);
-    RecordDrawCommands(pDxCommon_->GetCommandList().Get(), cameraBuffer_->GetGPUVirtualAddress());
+    RecordDrawCommands(pDxCommon_->GetCommandList().Get(), cameraBuffer_.Commit());
 
     // 次フレームはリングの別スロットを使う（GPUが読んでいる最中のバッファを上書きしない）
     ringIndex_ = (ringIndex_ + 1) % kRingSize;

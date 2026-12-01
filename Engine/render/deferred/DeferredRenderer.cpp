@@ -42,8 +42,8 @@ void DeferredRenderer::Initialize()
     pPsoManager_ = PipelineManager::GetInstance();
 
     // 定数バッファ
-    constantBuffer_ = pDxCommon_->CreateBufferResource(sizeof(DeferredConstants));
-    constantBuffer_->Map(0, nullptr, reinterpret_cast<void **>(&pConstants_));
+    constantBuffer_.Create(sizeof(DeferredConstants));
+    pConstants_ = constantBuffer_.GetData<DeferredConstants>();
     *pConstants_ = {};
 
     // SRV/UAV 番号はここで一度だけ確保する（解像度変更時はディスクリプタを作り直すだけ）
@@ -251,7 +251,7 @@ void DeferredRenderer::CullLights()
     ComputePipelineManager::GetInstance()->DrawCommonSetting(
         ComputePipelineType::LightCulling, BlendMode::Normal, ShaderMode::None, pCommandList);
 
-    pCommandList->SetComputeRootConstantBufferView(0, constantBuffer_->GetGPUVirtualAddress());
+    pCommandList->SetComputeRootConstantBufferView(0, constantBuffer_.Commit());
     pCommandList->SetComputeRootDescriptorTable(1, pSrvManager_->GetGPUDescriptorHandle(pDxCommon_->GetDepthSrvIndex()));
     pCommandList->SetComputeRootShaderResourceView(2, LightGroup::GetInstance()->GetPointLightBufferAddress());
     pCommandList->SetComputeRootDescriptorTable(3, pSrvManager_->GetGPUDescriptorHandle(tileLightUavIndex_));
@@ -339,7 +339,7 @@ void DeferredRenderer::RenderLighting()
     const ShaderRootSignature *rootSignature = PipelineManager::GetInstance()->GetCurrentRootSignature();
     assert(rootSignature && "ディファードライティングのルートシグネチャが未生成です");
 
-    pCommandList->SetGraphicsRootConstantBufferView(rootSignature->GetCbvIndex(0), constantBuffer_->GetGPUVirtualAddress());
+    pCommandList->SetGraphicsRootConstantBufferView(rootSignature->GetCbvIndex(0), constantBuffer_.Commit());
     pCommandList->SetGraphicsRootConstantBufferView(rootSignature->GetCbvIndex(1), lightGroup->GetDirectionalLightAddress());
     pCommandList->SetGraphicsRootConstantBufferView(rootSignature->GetCbvIndex(2), lightGroup->GetSpotLightsAddress());
     pCommandList->SetGraphicsRootConstantBufferView(rootSignature->GetCbvIndex(3), shadowMap->GetShadowDataGpuAddress());
