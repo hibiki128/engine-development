@@ -76,6 +76,29 @@ class BubbleManager
     bool IsTyping(BubbleId id) const;
 
     /// <summary>
+    /// 出し方の名前から、表示中の吹き出しのうち最後に出した物を検索（閉じている途中は除く）
+    /// </summary>
+    /// <returns>BubbleId: 見つからなければ 0</returns>
+    BubbleId FindShown(const std::string &instanceName) const;
+
+    /// <summary>
+    /// 表示中の吹き出しの文字を差し替えて、文字送りをやり直す
+    /// </summary>
+    void SetText(BubbleId id, const std::string &text);
+
+    /// <summary>
+    /// 本体の画面上の四角を取得（最後に描いたときの位置）
+    /// </summary>
+    /// <returns>bool: まだ描いていない・追従先が見えないときは false</returns>
+    bool GetScreenRect(BubbleId id, Vector2 &leftTop, Vector2 &rightBottom) const;
+
+    /// <summary>
+    /// シーン開始時に出す設定の吹き出しを表示
+    /// </summary>
+    /// <param name="sceneName">始まったシーンの名前</param>
+    void ShowSceneStartBubbles(const std::string &sceneName);
+
+    /// <summary>
     /// 出方・文字送り・自動で消えるまでの時間を更新
     /// </summary>
     void Update(float deltaTime);
@@ -125,6 +148,9 @@ class BubbleManager
         float idleTime = 0.0f;         // 全文が出てからの時間 [秒]
         bool closing = false;          // 閉じている途中か
         float closeTime = 0.0f;        // 閉じ始めてからの時間 [秒]
+        Vector2 bodyMin = {};          // 最後に描いた本体の左上 [px]
+        Vector2 bodyMax = {};          // 最後に描いた本体の右下 [px]
+        bool hasRect = false;          // 本体の位置が分かっているか
     };
 
     /// <summary>
@@ -265,6 +291,7 @@ class BubbleManager
     bool draggingTail_ = false;   // プレビューでしっぽを掴んでいるか
     int sliceDragLine_ = -1;      // 9スライスの編集で掴んでいる線（-1 で無し）
     BubbleId lastShownId_ = 0;    // エディタからゲームに出した吹き出し
+    bool showOtherScenes_ = false; // 出し方の一覧に他のシーンの物も出すか
     std::vector<std::string> fontFiles_; // フォントの一覧
     bool fontListLoaded_ = false; // フォントの一覧を読み込み済みか
 };

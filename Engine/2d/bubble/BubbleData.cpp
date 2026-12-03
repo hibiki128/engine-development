@@ -137,6 +137,8 @@ void to_json(nlohmann::json &json, const BubbleInstance &instance)
         {"name", instance.name},
         {"style", instance.style},
         {"text", instance.text},
+        {"scene", instance.scene},
+        {"showOnStart", instance.showOnStart},
         {"targetKind", static_cast<int>(instance.targetKind)},
         {"target", instance.target},
         {"worldOffset", ToJson(instance.worldOffset)},
@@ -173,6 +175,8 @@ void from_json(const nlohmann::json &json, BubbleInstance &instance)
     instance.name = json.value("name", d.name);
     instance.style = json.value("style", d.style);
     instance.text = json.value("text", d.text);
+    instance.scene = json.value("scene", d.scene);
+    instance.showOnStart = json.value("showOnStart", d.showOnStart);
     instance.targetKind = ReadEnum(json, "targetKind", d.targetKind, static_cast<int>(BubbleTargetKind::Count));
     instance.target = json.value("target", d.target);
     instance.worldOffset = ReadVector<Vector3, 3>(json, "worldOffset", d.worldOffset);

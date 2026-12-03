@@ -10,6 +10,7 @@
 #include <DirectXCommon.h>
 #include <SpriteManager.h>
 #include <2d/bubble/BubbleManager.h>
+#include <2d/ui/UIAnimator.h>
 #include <camera/CameraManager.h>
 #include <object/group/ObjectGroupManager.h>
 #include <cassert>
@@ -221,6 +222,10 @@ void SceneManager::InitializeSceneWithSavedLayout() {
     // 保存済みの配置（jsons/Scenes/シーン名.json）があれば、シーンの Initialize より先に読み込む。
     // こうしておくと、シーンの Initialize の中から GetObjectByName で配置物を引ける
     SceneSerializer::GetInstance()->LoadIfExists(currentSceneName_);
+
+    // シーン開始時の吹き出しとUIグループの出し隠し。Initialize の中から取得・上書きできるよう先に行う
+    BubbleManager::GetInstance()->ShowSceneStartBubbles(currentSceneName_);
+    UIAnimator::GetInstance()->ResetForSceneStart();
 
     scene_->Initialize();
 

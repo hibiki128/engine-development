@@ -137,6 +137,68 @@ bool BubbleManager::IsTyping(BubbleId id) const
     return bubble && !bubble->closing && bubble->typingTime < bubble->typingEnd;
 }
 
+BubbleId BubbleManager::FindShown(const std::string &instanceName) const
+{
+    for (auto it = bubbles_.rbegin(); it != bubbles_.rend(); ++it)
+    {
+        if (!it->closing && it->instance.name == instanceName)
+        {
+            return it->id;
+        }
+    }
+    return 0;
+}
+
+void BubbleManager::SetText(BubbleId id, const std::string &text)
+{
+    ActiveBubble *bubble = Find(id);
+    if (!bubble || bubble->closing)
+    {
+        return;
+    }
+    bubble->instance.text = text;
+    bubble->text = BubbleText::Build(text, bubble->style, BubbleText::UsesGarble(bubble->instance));
+
+    // 描画待ちの古い画像を上書きしないよう、別の置き場所へ送ってから古い方を空ける
+    const int oldSlot = bubble->textSlot;
+    bubble->textSlot = UploadText(bubble->text, bubble->textHandle);
+    if (oldSlot >= 0 && oldSlot < static_cast<int>(textSlots_.size()))
+    {
+        textSlots_[static_cast<size_t>(oldSlot)] = false;
+    }
+    bubble->text.pixels.clear();
+    bubble->text.pixels.shrink_to_fit();
+
+    // 文字送りをやり直す
+    BuildRevealTimes(bubble->instance, bubble->text, bubble->revealTimes, bubble->typingEnd);
+    bubble->charProgress.assign(bubble->revealTimes.size(), 0.0f);
+    bubble->typingTime = 0.0f;
+    bubble->idleTime = 0.0f;
+}
+
+bool BubbleManager::GetScreenRect(BubbleId id, Vector2 &leftTop, Vector2 &rightBottom) const
+{
+    const ActiveBubble *bubble = Find(id);
+    if (!bubble || !bubble->hasRect)
+    {
+        return false;
+    }
+    leftTop = bubble->bodyMin;
+    rightBottom = bubble->bodyMax;
+    return true;
+}
+
+void BubbleManager::ShowSceneStartBubbles(const std::string &sceneName)
+{
+    for (const BubbleInstance &instance : GetLibrary().instances)
+    {
+        if (instance.showOnStart && (instance.scene.empty() || instance.scene == sceneName))
+        {
+            Show(instance);
+        }
+    }
+}
+
 BubbleManager::ActiveBubble *BubbleManager::Find(BubbleId id)
 {
     return const_cast<ActiveBubble *>(static_cast<const BubbleManager *>(this)->Find(id));
@@ -413,8 +475,9 @@ void BubbleManager::Draw(const ViewProjection &viewProjection)
     // 四角形を頂点へ
     std::vector<Vertex> vertices;
     std::vector<DrawCall> calls;
-    for (const ActiveBubble &bubble : bubbles_)
+    for (ActiveBubble &bubble : bubbles_)
     {
+        bubble.hasRect = false;
         Vector2 anchor;
         if (!ResolveAnchor(bubble.instance, viewProjection, anchor))
         {
@@ -450,6 +513,9 @@ void BubbleManager::Draw(const ViewProjection &viewProjection)
         params.motion = &bubble.instance.motion;
         params.time = bubble.time;
         const BubbleMesh mesh = BubbleGeometry::Build(bubble.style, bubble.text, params);
+        bubble.bodyMin = mesh.bodyMin;
+        bubble.bodyMax = mesh.bodyMax;
+        bubble.hasRect = true;
 
         AppendQuads(mesh.body, bodyHandle, vertices, calls);
         AppendQuads(mesh.tail, tailHandle, vertices, calls);

@@ -113,6 +113,17 @@ struct UIGroupMember
     // 「ギズモなどで外から動かされた」と分かるので、相対位置を取り直す
     Vector2 lastApplied_ = {0.0f, 0.0f};
     bool hasApplied_ = false;
+    int appliedVisible_ = -1; // 最後に書いた表示（-1 でまだ書いていない）
+};
+
+/// <summary>
+/// グループの追従先の種類
+/// </summary>
+enum class UIFollowKind
+{
+    None,   // なし
+    Bubble, // 吹き出し
+    Count,  // 種類数（配列サイズ用・実際の追従先ではない）
 };
 
 /// <summary>
@@ -121,8 +132,23 @@ struct UIGroupMember
 struct UIGroup
 {
     std::string name;                    // グループ名
-    Vector2 origin = {0.0f, 0.0f};       // 原点（基準トランスフォーム）
+    Vector2 origin = {0.0f, 0.0f};       // 原点（追従中は追従先からのずれ）
     std::vector<UIGroupMember> members;  // メンバー
+
+    // ---- 追従 ----
+    UIFollowKind followKind = UIFollowKind::None; // 追従先の種類
+    std::string followTarget;                     // 追従先の名前（吹き出しは出し方の名前）
+    Vector2 followPoint = {1.0f, 1.0f};           // 追従先の四角のどこに合わせるか（0〜1、右下が 1,1）
+
+    // ---- 表示 ----
+    std::string showClip;     // 出すときに再生するクリップ
+    std::string hideClip;     // 隠すときに再生するクリップ
+    bool startHidden = false; // シーン開始時は隠す
+
+    // ---- 実行時状態（保存しない） ----
+    Vector2 base_ = {0.0f, 0.0f}; // 追従先を足した原点
+    int shown_ = -1;              // 出し隠しの指定（-1 で指定なし / 0 隠す / 1 出す）
+    bool hiding_ = false;         // 隠すクリップの再生が終わるのを待っているか
 };
 
 /// <summary>
@@ -172,6 +198,26 @@ class UIAnimator
     /// 指定クリップが再生中か
     /// </summary>
     bool IsPlaying(const std::string &clipName) const;
+
+    /// <summary>
+    /// グループを出す（出すクリップがあれば再生）
+    /// </summary>
+    void Show(const std::string &groupName);
+
+    /// <summary>
+    /// グループを隠す（隠すクリップがあれば再生し終えてから隠す）
+    /// </summary>
+    void Hide(const std::string &groupName);
+
+    /// <summary>
+    /// グループが出ているか（隠すクリップの再生中も含む）
+    /// </summary>
+    bool IsShown(const std::string &groupName) const;
+
+    /// <summary>
+    /// シーン開始時の出し隠しに戻す（「最初は隠す」のグループを隠す）
+    /// </summary>
+    void ResetForSceneStart();
 
     /// ===================================================
     /// 保存・読み込み

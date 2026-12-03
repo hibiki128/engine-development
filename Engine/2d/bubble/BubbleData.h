@@ -149,6 +149,10 @@ struct BubbleInstance
     std::string style;  // 使うスタイルの名前
     std::string text;   // 表示する文字列
 
+    // ---- シーン ----
+    std::string scene;        // 使うシーンの名前（空で全シーン）
+    bool showOnStart = false; // シーン開始時に出す
+
     // ---- 位置 ----
     BubbleTargetKind targetKind = BubbleTargetKind::Screen; // 追従先の種類
     std::string target;                          // 追従先の名前（オブジェクト名・スプライト名）

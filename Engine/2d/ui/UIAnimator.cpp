@@ -1,5 +1,6 @@
 #include "UIAnimator.h"
 #include "SpriteManager.h"
+#include <2d/bubble/BubbleManager.h>
 #include <algorithm>
 #include <cmath>
 #include <data/DataHandler.h>
@@ -136,6 +137,78 @@ bool UIAnimator::IsPlaying(const std::string &clipName) const
     return false;
 }
 
+void UIAnimator::Show(const std::string &groupName)
+{
+    EnsureLoaded();
+    UIGroup *group = FindGroup(groupName);
+    if (!group)
+    {
+#ifdef USE_IMGUI
+        ImGuiNotification::Post("UIグループが見つかりません: " + groupName, {0.9f, 0.5f, 0.3f, 1.0f});
+#endif // USE_IMGUI
+        return;
+    }
+    // 出しているときは何もしない（毎フレーム呼んでもクリップを頭から再生し直さない）
+    if (group->shown_ == 1 && !group->hiding_)
+    {
+        return;
+    }
+    if (group->hiding_ && !group->hideClip.empty())
+    {
+        Stop(group->hideClip);
+    }
+    group->hiding_ = false;
+    group->shown_ = 1;
+    if (!group->showClip.empty())
+    {
+        Play(group->showClip);
+    }
+}
+
+void UIAnimator::Hide(const std::string &groupName)
+{
+    EnsureLoaded();
+    UIGroup *group = FindGroup(groupName);
+    if (!group || group->shown_ == 0 || group->hiding_)
+    {
+        return;
+    }
+    if (!group->showClip.empty())
+    {
+        Stop(group->showClip);
+    }
+    // 隠すクリップがあれば、再生し終えたところで Update が隠す
+    if (!group->hideClip.empty() && FindClip(group->hideClip))
+    {
+        Play(group->hideClip);
+        group->hiding_ = true;
+        return;
+    }
+    group->shown_ = 0;
+}
+
+bool UIAnimator::IsShown(const std::string &groupName) const
+{
+    for (const auto &g : groups_)
+    {
+        if (g.name == groupName)
+            return g.shown_ != 0;
+    }
+    return false;
+}
+
+void UIAnimator::ResetForSceneStart()
+{
+    EnsureLoaded();
+    for (auto &g : groups_)
+    {
+        g.shown_ = g.startHidden ? 0 : -1;
+        g.hiding_ = false;
+        for (auto &m : g.members)
+            m.appliedVisible_ = -1;
+    }
+}
+
 // ===================================================
 // 更新
 // ===================================================
@@ -159,6 +232,16 @@ void UIAnimator::Update(float deltaTime)
                 RewindClip(clip);
             else
                 clip.playing_ = false;
+        }
+    }
+
+    // 隠すクリップを再生し終えたグループを隠す
+    for (auto &g : groups_)
+    {
+        if (g.hiding_ && !IsPlaying(g.hideClip))
+        {
+            g.hiding_ = false;
+            g.shown_ = 0;
         }
     }
 
@@ -462,22 +545,60 @@ void UIAnimator::ApplyGroups()
     SpriteManager *sm = SpriteManager::GetInstance();
     for (auto &g : groups_)
     {
+        // 追従先の四角の位置を原点に足す（追従先が出ていなければ隠す）
+        bool followShown = true;
+        if (g.followKind == UIFollowKind::Bubble)
+        {
+            BubbleManager *bubbles = BubbleManager::GetInstance();
+            Vector2 leftTop;
+            Vector2 rightBottom;
+            const BubbleId id = bubbles->FindShown(g.followTarget);
+            followShown = id != 0 && bubbles->GetScreenRect(id, leftTop, rightBottom);
+            if (followShown)
+            {
+                g.base_ = {leftTop.x + (rightBottom.x - leftTop.x) * g.followPoint.x + g.origin.x,
+                           leftTop.y + (rightBottom.y - leftTop.y) * g.followPoint.y + g.origin.y};
+            }
+        }
+        else
+        {
+            g.base_ = g.origin;
+        }
+
+        // 出し隠しの指定も追従もなければ、表示はスプライトの設定のまま
+        const bool controlVisible = g.shown_ >= 0 || g.followKind != UIFollowKind::None;
+        const int visible = (g.shown_ != 0 && followShown) ? 1 : 0;
+
         for (auto &m : g.members)
         {
             const InstanceSRT *current = sm->GetInstanceSRT(m.spriteName, 0);
             if (!current)
             {
                 m.hasApplied_ = false; // 今のシーンに居ない。戻ってきたら置き直す
+                m.appliedVisible_ = -1;
                 continue;
+            }
+            // 表示は変わったときだけ書く（スプライトの窓での切り替えを毎フレーム上書きしない）
+            if (controlVisible && m.appliedVisible_ != visible)
+            {
+                sm->SetSpriteVisible(m.spriteName, visible == 1);
+                m.appliedVisible_ = visible;
+            }
+            else if (!controlVisible && m.appliedVisible_ >= 0)
+            {
+                // 指定が外れたら、隠していた物を戻して手放す
+                if (m.appliedVisible_ == 0)
+                    sm->SetSpriteVisible(m.spriteName, true);
+                m.appliedVisible_ = -1;
             }
             // 前のフレームに置いた所から動いていたら、ギズモやトゥイーンで外から動かされた。
             // 毎フレーム原点+相対へ引き戻すと掴んでも動かせないので、動いた先を新しい相対位置にする
             if (m.hasApplied_ &&
                 (current->translation.x != m.lastApplied_.x || current->translation.y != m.lastApplied_.y))
             {
-                m.offset = {current->translation.x - g.origin.x, current->translation.y - g.origin.y};
+                m.offset = {current->translation.x - g.base_.x, current->translation.y - g.base_.y};
             }
-            const Vector2 pos = {g.origin.x + m.offset.x, g.origin.y + m.offset.y};
+            const Vector2 pos = {g.base_.x + m.offset.x, g.base_.y + m.offset.y};
             sm->SetSpritePosition(m.spriteName, pos);
             m.lastApplied_ = pos;
             m.hasApplied_ = true;
@@ -520,6 +641,12 @@ nlohmann::json UIAnimator::ToJson() const
             members.push_back(mj);
         }
         gj["members"] = members;
+        gj["followKind"] = static_cast<int>(g.followKind);
+        gj["followTarget"] = g.followTarget;
+        gj["followPoint"] = g.followPoint;
+        gj["showClip"] = g.showClip;
+        gj["hideClip"] = g.hideClip;
+        gj["startHidden"] = g.startHidden;
         groupsJson.push_back(gj);
     }
 
@@ -588,6 +715,15 @@ void UIAnimator::Load()
                     g.members.push_back(m);
                 }
             }
+            g.followKind = static_cast<UIFollowKind>(
+                std::clamp(gj.value("followKind", 0), 0, static_cast<int>(UIFollowKind::Count) - 1));
+            g.followTarget = gj.value("followTarget", std::string());
+            if (gj.contains("followPoint"))
+                g.followPoint = gj.at("followPoint").get<Vector2>();
+            g.showClip = gj.value("showClip", std::string());
+            g.hideClip = gj.value("hideClip", std::string());
+            g.startHidden = gj.value("startHidden", false);
+            g.base_ = g.origin;
             groups_.push_back(g);
         }
     }
@@ -1104,7 +1240,8 @@ void UIAnimator::DrawGroupDetail(UIGroup &group)
         deleteGroupRequest_ = selectedGroup_;
     }
 
-    RowLabel("原点");
+    const bool following = group.followKind != UIFollowKind::None;
+    RowLabel(following ? "ずれ" : "原点");
     ImGui::DragFloat2("##origin", &group.origin.x, 1.0f, 0.0f, 0.0f, "%.0f");
     ImGui::SetItemTooltip("動かすとメンバー全員が相対位置を保ったまま一緒に動きます");
 
@@ -1116,16 +1253,17 @@ void UIAnimator::DrawGroupDetail(UIGroup &group)
         Vector2 high = {-FLT_MAX, -FLT_MAX};
         for (const UIGroupMember &member : group.members)
         {
-            const Vector2 position = {group.origin.x + member.offset.x, group.origin.y + member.offset.y};
+            const Vector2 position = {group.base_.x + member.offset.x, group.base_.y + member.offset.y};
             low = {std::min(low.x, position.x), std::min(low.y, position.y)};
             high = {std::max(high.x, position.x), std::max(high.y, position.y)};
         }
-        const Vector2 center = {(low.x + high.x) * 0.5f, (low.y + high.y) * 0.5f};
+        const Vector2 shift = {(low.x + high.x) * 0.5f - group.base_.x, (low.y + high.y) * 0.5f - group.base_.y};
         for (UIGroupMember &member : group.members)
         {
-            member.offset = {group.origin.x + member.offset.x - center.x, group.origin.y + member.offset.y - center.y};
+            member.offset = {member.offset.x - shift.x, member.offset.y - shift.y};
         }
-        group.origin = center;
+        group.origin = {group.origin.x + shift.x, group.origin.y + shift.y};
+        group.base_ = {group.base_.x + shift.x, group.base_.y + shift.y};
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("今の位置を相対に取り込む"))
@@ -1133,8 +1271,69 @@ void UIAnimator::DrawGroupDetail(UIGroup &group)
         for (UIGroupMember &member : group.members)
         {
             if (InstanceSRT *s = sm->GetInstanceSRT(member.spriteName, 0))
-                member.offset = {s->translation.x - group.origin.x, s->translation.y - group.origin.y};
+                member.offset = {s->translation.x - group.base_.x, s->translation.y - group.base_.y};
         }
+    }
+
+    // ---- 追従 ----
+    ImGui::Spacing();
+    SectionHeader("追従", DebugTheme::kAccentBlue);
+    RowLabel("追従先");
+    int followKind = static_cast<int>(group.followKind);
+    if (ImGui::Combo("##followKind", &followKind, "なし\0吹き出し\0"))
+    {
+        group.followKind = static_cast<UIFollowKind>(followKind);
+    }
+    if (group.followKind == UIFollowKind::Bubble)
+    {
+        RowLabel("吹き出し");
+        if (ImGui::BeginCombo("##followTarget", group.followTarget.empty() ? "未設定" : group.followTarget.c_str()))
+        {
+            for (const BubbleInstance &instance : BubbleManager::GetInstance()->GetLibrary().instances)
+            {
+                if (ImGui::Selectable(instance.name.c_str(), instance.name == group.followTarget))
+                    group.followTarget = instance.name;
+            }
+            ImGui::EndCombo();
+        }
+        RowLabel("合わせる所");
+        ImGui::SliderFloat2("##followPoint", &group.followPoint.x, 0.0f, 1.0f, "%.2f");
+    }
+
+    // ---- 出し隠し ----
+    ImGui::Spacing();
+    SectionHeader("出し隠し", DebugTheme::kAccentBlue);
+    auto clipCombo = [this](const char *id, std::string &clipName) {
+        if (ImGui::BeginCombo(id, clipName.empty() ? "なし" : clipName.c_str()))
+        {
+            if (ImGui::Selectable("なし", clipName.empty()))
+                clipName.clear();
+            for (const UIClip &clip : clips_)
+            {
+                if (ImGui::Selectable(clip.name.c_str(), clip.name == clipName))
+                    clipName = clip.name;
+            }
+            ImGui::EndCombo();
+        }
+    };
+    RowLabel("出すクリップ");
+    clipCombo("##showClip", group.showClip);
+    RowLabel("隠すクリップ");
+    clipCombo("##hideClip", group.hideClip);
+    RowLabel("");
+    ImGui::Checkbox("最初は隠す", &group.startHidden);
+    RowLabel("");
+    if (ImGui::SmallButton("出す"))
+        Show(group.name);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("隠す"))
+        Hide(group.name);
+    ImGui::SameLine();
+    if (ImGui::SmallButton(ICON_FA_COPY " コードをコピー"))
+    {
+        const std::string code = std::format("UIAnimator::GetInstance()->Show(\"{}\");", group.name);
+        ImGui::SetClipboardText(code.c_str());
+        ImGuiNotification::Post("コピーしました: " + code, {0.45f, 0.60f, 0.78f, 1.0f});
     }
 
     ImGui::Spacing();
@@ -1201,7 +1400,7 @@ void UIAnimator::DrawGroupDetail(UIGroup &group)
         UIGroupMember member;
         member.spriteName = name;
         if (InstanceSRT *s = sm->GetInstanceSRT(name, 0))
-            member.offset = {s->translation.x - group.origin.x, s->translation.y - group.origin.y};
+            member.offset = {s->translation.x - group.base_.x, s->translation.y - group.base_.y};
         group.members.push_back(member);
     };
 
