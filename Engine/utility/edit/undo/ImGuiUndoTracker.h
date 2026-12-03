@@ -29,7 +29,7 @@ class ImGuiUndoTracker
 {
   public:
     /// <summary>
-    /// ウィジェット描画前に呼ぶ（編集中でなければ現在状態をベースラインとして記録）
+    /// ウィジェット描画前に呼ぶ（編集中でなく、クリックかキー入力があったフレームだけ現在状態をベースラインとして記録）
     /// </summary>
     /// <param name="getState">現在状態を取得する関数</param>
     void Begin(const std::function<nlohmann::json()> &getState)
@@ -43,7 +43,8 @@ class ImGuiUndoTracker
         }
         lastFrame_ = frame;
 
-        if (!editing_)
+        // 編集はクリックかキー入力で始まるので、状態の取得はそのフレームだけにする（毎フレームだと重い）
+        if (!editing_ && HasInputThatMayStartEdit())
         {
             baseline_ = getState();
         }
@@ -84,6 +85,28 @@ class ImGuiUndoTracker
     void SkipCurrentGesture() { editing_ = false; }
 
   private:
+    /// <summary>
+    /// このフレームにマウスのクリックかキーの押し下げがあったか
+    /// </summary>
+    static bool HasInputThatMayStartEdit()
+    {
+        for (int button = 0; button < ImGuiMouseButton_COUNT; ++button)
+        {
+            if (ImGui::IsMouseClicked(button))
+            {
+                return true;
+            }
+        }
+        for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; ++key)
+        {
+            if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(key), false))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     nlohmann::json baseline_; // 編集ジェスチャ開始前の状態
     bool editing_ = false;    // 前フレーム終了時点で編集ジェスチャ中だったか
     int lastFrame_ = -100;    // 最後に Begin が呼ばれた ImGui フレーム番号
