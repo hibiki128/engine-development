@@ -63,6 +63,8 @@ struct SpriteData
     bool lockAspectRatio = false;                            // アスペクト比維持フラグ
     std::string drawGroup = "UI";                            // 描画グループ＝描画ステージ（スプライトは既定でUIレイヤー）
     Vector2 syncedPosition = {0.0f, 0.0f};                   // 先頭インスタンスへ反映済みの基準位置（Sprite::SetPosition の変化検出用）
+    bool drawOverBubbles = false;                            // 吹き出しより手前に描く（吹き出しに付くUIグループが毎フレーム決める）
+    float followTilt = 0.0f;                                 // 付いている吹き出しの傾き（回転に足す。保存しない）[ラジアン]
 
     /// <summary>
     /// コンストラクタ
@@ -102,9 +104,14 @@ class SpriteManager
     void UnregisterSprite(const std::string &name);
 
     /// <summary>
-    /// すべてのスプライトを描画
+    /// すべてのスプライトを描画（吹き出しより手前に描く物を除く）
     /// </summary>
     void DrawAll();
+
+    /// <summary>
+    /// 吹き出しより手前に描くスプライトを描画（吹き出しの後に呼ぶ）
+    /// </summary>
+    void DrawOverBubbles();
 
     /// <summary>
     /// 外部所有スプライトを描画リストに追加（非所有登録）

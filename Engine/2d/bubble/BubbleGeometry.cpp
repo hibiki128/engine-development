@@ -128,6 +128,30 @@ void AppearTransform(BubbleAppear appear, float p, Transform2D &transform, float
 }
 
 /// <summary>
+/// 出方・震え・揺れから本体全体の変換と濃さを算出
+/// </summary>
+Transform2D BodyTransform(const BubbleShapeParams &params, const Vector2 &bodyMin, const Vector2 &size, float &alpha)
+{
+    const BubbleMotion motion = params.motion ? *params.motion : BubbleMotion{};
+    const float speed = (std::max)(motion.speed, 0.0f);
+    Transform2D transform;
+    transform.origin = bodyMin + Mul(params.pivot, size);
+    alpha = 1.0f;
+    AppearTransform(params.appear, params.appearProgress, transform, alpha);
+    if (motion.bodyShake > 0.0f)
+    {
+        const int step = static_cast<int>(std::floor(params.time * kShakeRate * speed));
+        transform.shift.x += (Hash01(-1, step, 0) - 0.5f) * 2.0f * motion.bodyShake;
+        transform.shift.y += (Hash01(-1, step, 1) - 0.5f) * 2.0f * motion.bodyShake;
+    }
+    if (motion.bodySway > 0.0f)
+    {
+        transform.rotation += std::sin(params.time * speed * 2.0f * kPi * 0.5f) * motion.bodySway * kDegToRad;
+    }
+    return transform;
+}
+
+/// <summary>
 /// 9スライスの1方向ぶんの区間（位置と画像内の位置）
 /// </summary>
 struct SliceSpan
@@ -306,20 +330,8 @@ BubbleMesh Build(const BubbleStyle &style, const BubbleTextLayout &text, const B
     mesh.bodyMax = bodyMax;
 
     // 出方と全体の動き
-    Transform2D transform;
-    transform.origin = bodyMin + Mul(params.pivot, size);
     float alpha = 1.0f;
-    AppearTransform(params.appear, params.appearProgress, transform, alpha);
-    if (motion.bodyShake > 0.0f)
-    {
-        const int step = static_cast<int>(std::floor(time * kShakeRate * speed));
-        transform.shift.x += (Hash01(-1, step, 0) - 0.5f) * 2.0f * motion.bodyShake;
-        transform.shift.y += (Hash01(-1, step, 1) - 0.5f) * 2.0f * motion.bodyShake;
-    }
-    if (motion.bodySway > 0.0f)
-    {
-        transform.rotation += std::sin(time * speed * 2.0f * kPi * 0.5f) * motion.bodySway * kDegToRad;
-    }
+    const Transform2D transform = BodyTransform(params, bodyMin, size, alpha);
 
     // 本体（9スライス）
     {
@@ -506,6 +518,15 @@ BubbleMesh Build(const BubbleStyle &style, const BubbleTextLayout &text, const B
         }
     }
     return mesh;
+}
+
+Vector2 BodyPoint(const BubbleShapeParams &params, const Vector2 &bodyMin, const Vector2 &bodyMax, const Vector2 &point, float &rotation)
+{
+    const Vector2 size = bodyMax - bodyMin;
+    float alpha = 1.0f;
+    const Transform2D transform = BodyTransform(params, bodyMin, size, alpha);
+    rotation = transform.rotation;
+    return transform.Apply(bodyMin + Mul(point, size));
 }
 
 } // namespace BubbleGeometry

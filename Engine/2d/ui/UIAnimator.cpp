@@ -18,6 +18,18 @@
 
 namespace Hagine {
 
+namespace {
+/// <summary>
+/// 点を原点まわりに回す
+/// </summary>
+Vector2 RotatePoint(const Vector2 &v, float angle)
+{
+    const float c = std::cos(angle);
+    const float s = std::sin(angle);
+    return {v.x * c - v.y * s, v.x * s + v.y * c};
+}
+} // namespace
+
 #ifdef USE_IMGUI
 namespace {
 // EasingType の並びに対応する表示名（31種）
@@ -543,21 +555,34 @@ void UIAnimator::ApplyChannel(UITargetKind kind, const std::string &target, UICh
 void UIAnimator::ApplyGroups()
 {
     SpriteManager *sm = SpriteManager::GetInstance();
+
+    // 吹き出しに付くメンバーは吹き出しの傾きを足し、吹き出しより手前に描く（グループから外れた物も戻るよう毎フレーム付け直す）
+    for (SpriteData *sprite : sm->GetAllSprites())
+    {
+        sprite->drawOverBubbles = false;
+        sprite->followTilt = 0.0f;
+    }
+
     for (auto &g : groups_)
     {
-        // 追従先の四角の位置を原点に足す（追従先が出ていなければ隠す）
+        // 追従先の点（出方・揺れ込み）を原点に足し、ずれも吹き出しの傾きで回す（追従先が出ていなければ隠す）
         bool followShown = true;
-        if (g.followKind == UIFollowKind::Bubble)
+        float tilt = 0.0f;
+        const bool followBubble = g.followKind == UIFollowKind::Bubble;
+        if (followBubble)
         {
             BubbleManager *bubbles = BubbleManager::GetInstance();
-            Vector2 leftTop;
-            Vector2 rightBottom;
+            Vector2 point;
             const BubbleId id = bubbles->FindShown(g.followTarget);
-            followShown = id != 0 && bubbles->GetScreenRect(id, leftTop, rightBottom);
+            followShown = id != 0 && bubbles->GetScreenPoint(id, g.followPoint, point, tilt);
             if (followShown)
             {
-                g.base_ = {leftTop.x + (rightBottom.x - leftTop.x) * g.followPoint.x + g.origin.x,
-                           leftTop.y + (rightBottom.y - leftTop.y) * g.followPoint.y + g.origin.y};
+                const Vector2 origin = RotatePoint(g.origin, tilt);
+                g.base_ = {point.x + origin.x, point.y + origin.y};
+            }
+            else
+            {
+                tilt = 0.0f;
             }
         }
         else
@@ -571,13 +596,16 @@ void UIAnimator::ApplyGroups()
 
         for (auto &m : g.members)
         {
+            SpriteData *sprite = sm->GetSprite(m.spriteName);
             const InstanceSRT *current = sm->GetInstanceSRT(m.spriteName, 0);
-            if (!current)
+            if (!sprite || !current)
             {
                 m.hasApplied_ = false; // 今のシーンに居ない。戻ってきたら置き直す
                 m.appliedVisible_ = -1;
                 continue;
             }
+            sprite->drawOverBubbles = followBubble;
+            sprite->followTilt = tilt;
             // 表示は変わったときだけ書く（スプライトの窓での切り替えを毎フレーム上書きしない）
             if (controlVisible && m.appliedVisible_ != visible)
             {
@@ -596,9 +624,10 @@ void UIAnimator::ApplyGroups()
             if (m.hasApplied_ &&
                 (current->translation.x != m.lastApplied_.x || current->translation.y != m.lastApplied_.y))
             {
-                m.offset = {current->translation.x - g.base_.x, current->translation.y - g.base_.y};
+                m.offset = RotatePoint({current->translation.x - g.base_.x, current->translation.y - g.base_.y}, -tilt);
             }
-            const Vector2 pos = {g.base_.x + m.offset.x, g.base_.y + m.offset.y};
+            const Vector2 offset = RotatePoint(m.offset, tilt);
+            const Vector2 pos = {g.base_.x + offset.x, g.base_.y + offset.y};
             sm->SetSpritePosition(m.spriteName, pos);
             m.lastApplied_ = pos;
             m.hasApplied_ = true;

@@ -93,6 +93,16 @@ class BubbleManager
     bool GetScreenRect(BubbleId id, Vector2 &leftTop, Vector2 &rightBottom) const;
 
     /// <summary>
+    /// 本体の四角の点（0〜1）を、出方・震え・揺れを付けた今の画面上の位置で取得
+    /// </summary>
+    /// <param name="id">吹き出し</param>
+    /// <param name="point">本体の四角のどこか（0〜1、右下が 1,1）</param>
+    /// <param name="position">画面上の位置 [px]</param>
+    /// <param name="rotation">本体の傾き [ラジアン]</param>
+    /// <returns>bool: まだ描いていない・追従先が見えないときは false</returns>
+    bool GetScreenPoint(BubbleId id, const Vector2 &point, Vector2 &position, float &rotation) const;
+
+    /// <summary>
     /// シーン開始時に出す設定の吹き出しを表示
     /// </summary>
     /// <param name="sceneName">始まったシーンの名前</param>

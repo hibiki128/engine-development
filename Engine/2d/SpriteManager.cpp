@@ -93,7 +93,7 @@ void SpriteManager::DrawAll()
     // 所有スプライトの描画
     for (auto &spriteData : sprites_)
     {
-        if (spriteData->isVisible)
+        if (spriteData->isVisible && !spriteData->drawOverBubbles)
         {
             SpriteCommon::GetInstance()->SetBlendMode(spriteData->blendMode);
             spriteData->sprite->Draw(spriteData->isBackMost);
@@ -105,6 +105,18 @@ void SpriteManager::DrawAll()
         if (sprite)
         {
             sprite->Draw();
+        }
+    }
+}
+
+void SpriteManager::DrawOverBubbles()
+{
+    for (auto &spriteData : sprites_)
+    {
+        if (spriteData->isVisible && spriteData->drawOverBubbles)
+        {
+            SpriteCommon::GetInstance()->SetBlendMode(spriteData->blendMode);
+            spriteData->sprite->Draw(spriteData->isBackMost);
         }
     }
 }
@@ -561,10 +573,10 @@ void SpriteManager::UpdateSpriteInstances(SpriteData *spriteData)
         transform.scale.x = instanceSRT.scale.x * spriteSize.x;
         transform.scale.y = instanceSRT.scale.y * spriteSize.y;
         transform.scale.z = 1.0f;
-        // Z回転にスプライト本体の回転を加算する
+        // Z回転にスプライト本体の回転と、付いている吹き出しの傾きを加算する
         transform.rotate.x = instanceSRT.rotation.x;
         transform.rotate.y = instanceSRT.rotation.y;
-        transform.rotate.z = instanceSRT.rotation.z + spriteRotation;
+        transform.rotate.z = instanceSRT.rotation.z + spriteRotation + spriteData->followTilt;
         transform.translate = instanceSRT.translation;
         // isBackMost が有効な場合は奥に配置する
         transform.translate.z = spriteData->isBackMost ? 10000.0f : 0.0f;

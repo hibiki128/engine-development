@@ -188,6 +188,24 @@ bool BubbleManager::GetScreenRect(BubbleId id, Vector2 &leftTop, Vector2 &rightB
     return true;
 }
 
+bool BubbleManager::GetScreenPoint(BubbleId id, const Vector2 &point, Vector2 &position, float &rotation) const
+{
+    const ActiveBubble *bubble = Find(id);
+    if (!bubble || !bubble->hasRect)
+    {
+        return false;
+    }
+    // 四角は最後に描いたときの物、動きは今の時間で付ける（描くときと同じ時間になる）
+    BubbleShapeParams params;
+    params.pivot = bubble->instance.pivot;
+    params.appear = bubble->instance.appear;
+    params.appearProgress = AppearProgress(*bubble);
+    params.motion = &bubble->instance.motion;
+    params.time = bubble->time;
+    position = BubbleGeometry::BodyPoint(params, bubble->bodyMin, bubble->bodyMax, point, rotation);
+    return true;
+}
+
 void BubbleManager::ShowSceneStartBubbles(const std::string &sceneName)
 {
     for (const BubbleInstance &instance : GetLibrary().instances)

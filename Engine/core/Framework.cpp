@@ -572,6 +572,10 @@ void Framework::Update() {
         pBaseObjectManager_->Update();
     }
     {
+        // 吹き出しの出方・文字送り（吹き出しに付くUIグループが今の揺れを読むので、UIより先に進める）
+        BubbleManager::GetInstance()->Update(Frame::UnscaledDeltaTime());
+    }
+    {
         // UIトゥイーンの補間とグループ相対位置の反映（スプライト行列構築の前に行う）
         // UI はヒットストップ・スローモーション中も止めないので実時間で進める
         HAGINE_CPU_PROFILE("Update/UIAnimator");
@@ -580,10 +584,6 @@ void Framework::Update() {
     {
         HAGINE_CPU_PROFILE("Update/Sprites");
         pSpriteManager_->UpdateAll(Frame::UnscaledDeltaTime());
-    }
-    {
-        // 吹き出しの出方・文字送り
-        BubbleManager::GetInstance()->Update(Frame::UnscaledDeltaTime());
     }
     {
         // テクスチャ差し替えで退避したリソースを、GPUが使い終わった頃に解放する

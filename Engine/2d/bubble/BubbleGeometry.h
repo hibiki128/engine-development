@@ -83,6 +83,17 @@ float NearestPerimeter(const Vector2 &bodyMin, const Vector2 &bodyMax, float rad
 /// </summary>
 BubbleMesh Build(const BubbleStyle &style, const BubbleTextLayout &text, const BubbleShapeParams &params);
 
+/// <summary>
+/// 本体の四角の点（0〜1）に出方・震え・揺れを付けた画面上の位置を算出
+/// </summary>
+/// <param name="params">基準点・出方・動き・時間（他は使わない）</param>
+/// <param name="bodyMin">本体の左上 [px]</param>
+/// <param name="bodyMax">本体の右下 [px]</param>
+/// <param name="point">本体の四角のどこか（0〜1、右下が 1,1）</param>
+/// <param name="rotation">本体の傾き [ラジアン]</param>
+/// <returns>Vector2: 画面上の位置 [px]</returns>
+Vector2 BodyPoint(const BubbleShapeParams &params, const Vector2 &bodyMin, const Vector2 &bodyMax, const Vector2 &point, float &rotation);
+
 } // namespace BubbleGeometry
 
 } // namespace Hagine

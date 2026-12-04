@@ -138,7 +138,7 @@ struct UIGroup
     // ---- 追従 ----
     UIFollowKind followKind = UIFollowKind::None; // 追従先の種類
     std::string followTarget;                     // 追従先の名前（吹き出しは出し方の名前）
-    Vector2 followPoint = {1.0f, 1.0f};           // 追従先の四角のどこに合わせるか（0〜1、右下が 1,1）
+    Vector2 followPoint = {1.0f, 1.0f};           // 追従先の四角のどこに合わせるか（0〜1、右下が 1,1）。吹き出しの揺れ・傾きにも付いていき、吹き出しより手前に描く
 
     // ---- 表示 ----
     std::string showClip;     // 出すときに再生するクリップ

@@ -30,6 +30,7 @@
 #include "render/CameraFade.h"
 #include "raytracing/RtAoPass.h"
 #include "ssao/SsaoRenderer.h"
+#include <2d/SpriteManager.h>
 #include <2d/bubble/BubbleManager.h>
 #include <algorithm>
 #ifdef USE_IMGUI
@@ -424,8 +425,9 @@ void DrawSystem::Draw(const ViewProjection &vp)
         // drawGroup が "UI" の実行時 GPU パーティクル
         ParticleCSSpawner::GetInstance()->DrawGraphics(vp, kUILayer);
 
-        // 吹き出し
+        // 吹き出しと、吹き出しに付いているスプライト（吹き出しより手前）
         BubbleManager::GetInstance()->Draw(vp);
+        SpriteManager::GetInstance()->DrawOverBubbles();
 
         lastOffScreen->EndCompositePass();
 
