@@ -8,6 +8,8 @@
 #include <graphics/texture/TextureManager.h>
 #include <imgui_stdlib.h>
 #include <object/base/BaseObjectManager.h>
+#include <scene/SceneManager.h>
+#include <scene/SceneRegistry.h>
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -125,6 +127,32 @@ bool NameCombo(const char *label, std::string &value, const std::vector<std::str
 }
 
 /// <summary>
+/// 出し方を使うシーンを選ぶコンボ（空で全シーン）
+/// </summary>
+bool SceneCombo(const char *label, std::string &value)
+{
+    bool changed = false;
+    if (ImGui::BeginCombo(label, value.empty() ? "全シーン" : value.c_str()))
+    {
+        if (ImGui::Selectable("全シーン", value.empty()))
+        {
+            value.clear();
+            changed = true;
+        }
+        for (const std::string &name : SceneRegistry::GetInstance()->GetSceneNames())
+        {
+            if (ImGui::Selectable(name.c_str(), name == value))
+            {
+                value = name;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+/// <summary>
 /// 名前を確定時に変更（重なれば番号を付ける）
 /// </summary>
 template <typename MakeUnique>
@@ -143,8 +171,8 @@ bool RenameField(std::string &name, MakeUnique makeUnique)
 /// 追加・複製・削除のボタンと名前の一覧
 /// </summary>
 /// <returns>int: 押したボタン（0 なし / 1 追加 / 2 複製 / 3 削除）</returns>
-template <typename Item>
-int DrawNameList(const char *id, std::vector<Item> &items, int &selected)
+template <typename Item, typename Visible>
+int DrawNameList(const char *id, std::vector<Item> &items, int &selected, Visible visible)
 {
     int action = 0;
     if (ImGui::Button("追加"))
@@ -167,6 +195,10 @@ int DrawNameList(const char *id, std::vector<Item> &items, int &selected)
     ImGui::PushID(id);
     for (int i = 0; i < static_cast<int>(items.size()); ++i)
     {
+        if (!visible(items[static_cast<size_t>(i)]))
+        {
+            continue;
+        }
         ImGui::PushID(i);
         if (ImGui::Selectable(items[static_cast<size_t>(i)].name.c_str(), selected == i))
         {
@@ -176,6 +208,15 @@ int DrawNameList(const char *id, std::vector<Item> &items, int &selected)
     }
     ImGui::PopID();
     return action;
+}
+
+/// <summary>
+/// 追加・複製・削除のボタンと名前の一覧（全部出す）
+/// </summary>
+template <typename Item>
+int DrawNameList(const char *id, std::vector<Item> &items, int &selected)
+{
+    return DrawNameList(id, items, selected, [](const Item &) { return true; });
 }
 
 /// <summary>
@@ -259,7 +300,12 @@ void BubbleManager::DrawInstanceTab()
 
     if (ImGui::BeginChild("##instanceList", ImVec2(kListWidth, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX))
     {
-        const int action = DrawNameList("instances", library.instances, selectedInstance_);
+        // 今のシーンの物と全シーンの物だけ出す
+        ImGui::Checkbox("他のシーンも", &showOtherScenes_);
+        const std::string currentScene = SceneManager::GetInstance()->GetCurrentSceneName();
+        const int action = DrawNameList("instances", library.instances, selectedInstance_, [&](const BubbleInstance &instance) {
+            return showOtherScenes_ || instance.scene.empty() || instance.scene == currentScene;
+        });
         if (action == 1)
         {
             ImGui::OpenPopup("##newInstance");
@@ -409,6 +455,8 @@ void BubbleManager::DrawInstanceDetails(BubbleInstance &instance)
             styleNames.push_back(style.name);
         }
         changed |= NameCombo("スタイル", instance.style, styleNames);
+        changed |= SceneCombo("シーン", instance.scene);
+        changed |= ImGui::Checkbox("シーン開始時に出す", &instance.showOnStart);
 
         // 文字
         ImGui::SeparatorText("文字");

@@ -42,7 +42,8 @@ class ResourceFactory
     /// テクスチャリソースを作成する
     /// </summary>
     /// <param name="metadata">テクスチャのメタデータ</param>
-    Microsoft::WRL::ComPtr<ID3D12Resource> CreateTextureResource(const DirectX::TexMetadata &metadata);
+    /// <param name="resourceState">リソースの初期状態</param>
+    Microsoft::WRL::ComPtr<ID3D12Resource> CreateTextureResource(const DirectX::TexMetadata &metadata, D3D12_RESOURCE_STATES resourceState = D3D12_RESOURCE_STATE_COPY_DEST);
 
     /// <summary>
     /// レンダーテクスチャリソースを作成する

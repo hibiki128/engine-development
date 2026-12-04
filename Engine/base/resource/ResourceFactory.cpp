@@ -100,7 +100,7 @@ Microsoft::WRL::ComPtr<ID3D12Resource> ResourceFactory::CreateBufferResource(siz
     }
 }
 
-Microsoft::WRL::ComPtr<ID3D12Resource> ResourceFactory::CreateTextureResource(const DirectX::TexMetadata &metadata)
+Microsoft::WRL::ComPtr<ID3D12Resource> ResourceFactory::CreateTextureResource(const DirectX::TexMetadata &metadata, D3D12_RESOURCE_STATES resourceState)
 {
     // metadataを基にResourceの設定
     D3D12_RESOURCE_DESC resourceDesc{};
@@ -124,7 +124,7 @@ Microsoft::WRL::ComPtr<ID3D12Resource> ResourceFactory::CreateTextureResource(co
         &heapProperties,                // Heapの設定
         D3D12_HEAP_FLAG_NONE,           // Heapの特殊な設定。
         &resourceDesc,                  // Resourceの設定
-        D3D12_RESOURCE_STATE_COPY_DEST, // 初回のResourceState。Textureは基本読むだけ
+        resourceState,                  // ResourceState
         nullptr,                        // Clear最適値。使わないのでnullptr
         IID_PPV_ARGS(&resource));       // 作成するResourceポインタへのポインタ
     assert(SUCCEEDED(hr));
