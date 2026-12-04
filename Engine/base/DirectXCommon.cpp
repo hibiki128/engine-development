@@ -227,8 +227,7 @@ void DirectXCommon::CreateOffscreenSRV()
     offScreenSrvHandleCPU_ = SrvManager::GetInstance()->GetCPUDescriptorHandle(offScreenSrvIndex_);
     offScreenSrvHandleGPU_ = SrvManager::GetInstance()->GetGPUDescriptorHandle(offScreenSrvIndex_);
 
-    // ブルームの合成・ボリュメトリックフォグがシーンへ直接書き込むための UAV。
-    // 前後の SRV（オフスクリーン・深度）と同じく Allocate() の番号へそのまま書く（+1 すると深度の SRV と重なる）
+    // ブルームの合成・ボリュメトリックフォグがシーンへ直接書き込むための UAV
     offScreenUavIndex_ = SrvManager::GetInstance()->Allocate();
     SrvManager::GetInstance()->CreateUAVforTexture2D(offScreenUavIndex_, offScreenResource_.Get(),
                                                      kSceneColorFormat);
@@ -346,7 +345,7 @@ void DirectXCommon::CaptureDepthForRead()
             return;
         }
         depthCopyResource_->SetName(L"DepthCopyForSoftParticle");
-        depthCopySrvIndex_ = SrvManager::GetInstance()->Allocate() + 1;
+        depthCopySrvIndex_ = SrvManager::GetInstance()->Allocate();
         SrvManager::GetInstance()->CreateSRVforDepth(depthCopySrvIndex_, depthCopyResource_.Get());
         // 作った直後は DEPTH_WRITE なので、以降の往復に合わせて読み取り状態へ寄せておく
         BarrierTransition(depthCopyResource_.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, kDepthReadState,

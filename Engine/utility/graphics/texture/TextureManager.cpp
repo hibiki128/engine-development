@@ -13,12 +13,7 @@
 #include <fstream>
 #include <vector>
 
-// SRVインデックスのオフセット（=1）。エンジン共通の規約に合わせる。
-// SrvManager::Allocate() で予約した r に対し、実際の書き込みは r+1（先頭1枠を空ける）。
-// この +1 規約はエンジン全体で使われており（Sprite/Skin/Particle 各種/RendererBuffer 等）、
-// ここだけ変えると他の +1 利用箇所と衝突するため 1 のまま維持すること。
 namespace Hagine {
-uint32_t TextureManager::kSRVIndexTop = 1;
 
 bool TextureManager::LoadImageFile(const std::string &relPath, DirectX::ScratchImage &outImage)
 {
@@ -126,7 +121,7 @@ void TextureManager::LoadTexture(const std::string &filePath)
     textureData.resource = pDxCommon_->CreateTextureResource(textureData.metadata);
     textureData.intermediateResource = pDxCommon_->UploadTextureData(textureData.resource, image);
 
-    textureData.srvIndex = pSrvManager_->Allocate() + kSRVIndexTop;
+    textureData.srvIndex = pSrvManager_->Allocate();
     textureData.srvHandleCPU = pSrvManager_->GetCPUDescriptorHandle(textureData.srvIndex);
     textureData.srvHandleGPU = pSrvManager_->GetGPUDescriptorHandle(textureData.srvIndex);
 
@@ -182,7 +177,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE TextureManager::UpdateDynamicTexture(const std::stri
     {
         assert(pSrvManager_->CanAllocate());
         TextureData fresh{};
-        fresh.srvIndex = pSrvManager_->Allocate() + kSRVIndexTop;
+        fresh.srvIndex = pSrvManager_->Allocate();
         fresh.srvHandleCPU = pSrvManager_->GetCPUDescriptorHandle(fresh.srvIndex);
         fresh.srvHandleGPU = pSrvManager_->GetGPUDescriptorHandle(fresh.srvIndex);
         it = dynamicTextures_.emplace(key, std::move(fresh)).first;
@@ -347,7 +342,7 @@ void TextureManager::LoadFontTexture(const std::string &fontFilePath, float font
     fontData.fontSize = fontSize;
 
     // SRVを割り当てて登録する
-    fontData.srvIndex = pSrvManager_->Allocate() + kSRVIndexTop;
+    fontData.srvIndex = pSrvManager_->Allocate();
     fontData.srvHandleCPU = pSrvManager_->GetCPUDescriptorHandle(fontData.srvIndex);
     fontData.srvHandleGPU = pSrvManager_->GetGPUDescriptorHandle(fontData.srvIndex);
 
@@ -370,21 +365,21 @@ void TextureManager::Finalize()
     // 通常テクスチャのSRVインデックスを解放する
     for (auto &pair : textureDatas_)
     {
-        pSrvManager_->Free(pair.second.srvIndex - kSRVIndexTop);
+        pSrvManager_->Free(pair.second.srvIndex);
     }
     textureDatas_.clear();
 
     // フォントアトラスのSRVインデックスを解放する
     for (auto &pair : fontDatas_)
     {
-        pSrvManager_->Free(pair.second.srvIndex - kSRVIndexTop);
+        pSrvManager_->Free(pair.second.srvIndex);
     }
     fontDatas_.clear();
 
     // 動的テクスチャのSRVインデックスを解放する
     for (auto &pair : dynamicTextures_)
     {
-        pSrvManager_->Free(pair.second.srvIndex - kSRVIndexTop);
+        pSrvManager_->Free(pair.second.srvIndex);
     }
     dynamicTextures_.clear();
     retiredResources_.clear();
@@ -459,7 +454,7 @@ TextureManager::TextureData &TextureManager::EnsureRenderTextureSlot(const std::
         return it->second;
     }
     TextureData data{};
-    data.srvIndex = pSrvManager_->Allocate() + kSRVIndexTop;
+    data.srvIndex = pSrvManager_->Allocate();
     data.srvHandleCPU = pSrvManager_->GetCPUDescriptorHandle(data.srvIndex);
     data.srvHandleGPU = pSrvManager_->GetGPUDescriptorHandle(data.srvIndex);
     WriteFallbackSrv(data);
@@ -524,7 +519,7 @@ void TextureManager::ReloadFontTexture(const std::string &fontFilePath, float fo
     {
         if (it->first.compare(0, prefix.size(), prefix) == 0)
         {
-            pSrvManager_->Free(it->second.srvIndex - kSRVIndexTop);
+            pSrvManager_->Free(it->second.srvIndex);
             it = fontDatas_.erase(it);
         }
         else

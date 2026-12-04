@@ -78,7 +78,7 @@ void ShadowMap::Finalize()
     pShadowDataPtr_ = nullptr;
     if (srvIndex_ != UINT32_MAX)
     {
-        pSrvManager_->Free(srvIndex_ - 1); // +1 規約なので予約番号へ戻してから解放する
+        pSrvManager_->Free(srvIndex_);
         srvIndex_ = UINT32_MAX;
     }
     depthResource_.Reset();
@@ -88,9 +88,7 @@ void ShadowMap::Finalize()
 
 void ShadowMap::CreateShadowSRV()
 {
-    // エンジン共通の +1 規約（予約 r → 実書き込みは r+1）に従う。
-    // 付けないと直前に +1 で確保したリソースのディスクリプタを上書きしてしまう
-    srvIndex_ = pSrvManager_->Allocate() + 1;
+    srvIndex_ = pSrvManager_->Allocate();
 
     D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
     srvDesc.Format = DXGI_FORMAT_R32_FLOAT;

@@ -155,7 +155,7 @@ void RenderTexture::CreateTargets()
     rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
     pDevice->CreateRenderTargetView(color_.Get(), &rtvDesc, rtv_);
 
-    colorSrvIndex_ = pSrvManager->Allocate() + 1;
+    colorSrvIndex_ = pSrvManager->Allocate();
     pSrvManager->CreateSRVforRenderTexture(colorSrvIndex_, color_.Get());
 
     // 深度（パイプラインが要求する D24S8）
@@ -203,7 +203,7 @@ json RenderTexture::ReleaseTargets()
     json effects = offScreen_->EffectsToJson();
 
     offScreen_->Release();
-    SrvManager::GetInstance()->FreeDeferred(colorSrvIndex_ - 1);
+    SrvManager::GetInstance()->FreeDeferred(colorSrvIndex_);
     colorSrvIndex_ = 0;
 
     pManager->Retire(std::move(offScreen_));

@@ -681,7 +681,6 @@ class ParticleCSEmitter
 
     /// <summary>
     /// 発生源メッシュ用に確保したSRVインデックスを SrvManager へ返す。
-    /// **渡すのは予約番号なので -1 する**（+1規約）
     /// </summary>
     void FreeMeshSrvIndices();
 

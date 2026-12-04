@@ -83,16 +83,16 @@ MetaBallGpuField::~MetaBallGpuField()
         pBallData_ = nullptr;
     }
 
-    // 記述子を返却（+1 規約のため予約番号で指定）
+    // 記述子を返却
     if (pSrvManager_)
     {
         if (densityUavIndex_ != 0)
         {
-            pSrvManager_->FreeDeferred(densityUavIndex_ - 1);
+            pSrvManager_->FreeDeferred(densityUavIndex_);
         }
         if (counterUavIndex_ != 0)
         {
-            pSrvManager_->FreeDeferred(counterUavIndex_ - 1);
+            pSrvManager_->FreeDeferred(counterUavIndex_);
         }
     }
     ClearTargets();
@@ -117,13 +117,13 @@ void MetaBallGpuField::Initialize(const std::string &name, uint32_t maxBallCount
     const uint32_t sampleCount = maxGridSamples_ * maxGridSamples_ * maxGridSamples_;
     densityResource_ = pDxCommon_->CreateBufferResource(sizeof(float) * sampleCount, true);
     densityResource_->SetName(L"MetaBallGpuDensity");
-    densityUavIndex_ = pSrvManager_->Allocate() + 1;
+    densityUavIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateUAVStructuredBuffer(densityUavIndex_, densityResource_.Get(), sampleCount, sizeof(float));
 
     // 頂点数カウンタ
     counterResource_ = pDxCommon_->CreateBufferResource(sizeof(uint32_t) * 4, true);
     counterResource_->SetName(L"MetaBallGpuCounter");
-    counterUavIndex_ = pSrvManager_->Allocate() + 1;
+    counterUavIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateUAVStructuredBuffer(counterUavIndex_, counterResource_.Get(), 4, sizeof(uint32_t));
 
     UploadTriTable();
@@ -228,7 +228,7 @@ uint32_t MetaBallGpuField::EnsureTargetUav(ID3D12Resource *pVertexResource, uint
 
     // 頂点は uint の並びとして書き込み（VertexData 1個 = 9 ワード）
     const uint32_t wordCount = vertexCount * 9;
-    const uint32_t uavIndex = pSrvManager_->Allocate() + 1;
+    const uint32_t uavIndex = pSrvManager_->Allocate();
     pSrvManager_->CreateUAVStructuredBuffer(uavIndex, pVertexResource, wordCount, sizeof(uint32_t));
     targetUavIndices_.emplace(pVertexResource, uavIndex);
     return uavIndex;
@@ -240,7 +240,7 @@ void MetaBallGpuField::ClearTargets()
     {
         for (const auto &[resource, uavIndex] : targetUavIndices_)
         {
-            pSrvManager_->FreeDeferred(uavIndex - 1);
+            pSrvManager_->FreeDeferred(uavIndex);
         }
     }
     targetUavIndices_.clear();

@@ -73,7 +73,7 @@ void ParticleCSEditor::InitializePreview()
     previewColorState_ = D3D12_RESOURCE_STATE_GENERIC_READ; // CreateRenderTextureResource の初期状態
 
     // ImGui 表示用 SRV
-    previewColorSrvIndex_ = pSrvManager->Allocate() + 1;
+    previewColorSrvIndex_ = pSrvManager->Allocate();
     pSrvManager->CreateSRVforRenderTexture(previewColorSrvIndex_, previewColorResource_.Get());
 
     // RTV（拡張した RTV ヒープの slot 6 を使用）

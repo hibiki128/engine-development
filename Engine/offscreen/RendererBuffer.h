@@ -186,7 +186,7 @@ class RenderBuffer
     uint32_t width_ = 0;                                    // バッファの幅
     uint32_t height_ = 0;                                   // バッファの高さ
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap_;  // 専用のRTVヒープ（メイン画面用では null）
-    std::vector<uint32_t> allocatedSrvs_;                   // 確保したSRVの予約番号
+    std::vector<uint32_t> allocatedSrvs_;                   // 確保したSRVの番号
 
     // ピンポンバッファのフォーマット。
     // リニア空間のFP16。sRGBだとUAVが作れず、8bitだとエフェクトを重ねたときに階調が落ちる。

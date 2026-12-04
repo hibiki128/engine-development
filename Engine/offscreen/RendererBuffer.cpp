@@ -57,12 +57,12 @@ D3D12_CPU_DESCRIPTOR_HANDLE RenderBuffer::RtvHandle(int slot) const
 
 uint32_t RenderBuffer::AllocateSrv()
 {
-    const uint32_t reserved = pSrvManager_->Allocate();
+    const uint32_t index = pSrvManager_->Allocate();
     if (rtvHeap_)
     {
-        allocatedSrvs_.push_back(reserved);
+        allocatedSrvs_.push_back(index);
     }
-    return reserved + 1;
+    return index;
 }
 
 void RenderBuffer::CreateComputeScratchTexture()

@@ -187,32 +187,39 @@ uint32_t SrvManager::Allocate()
     }
 
     assert(useIndex_ < kMaxSRVCount);
+    return useIndex_++;
+}
 
-    // returnする番号を一旦記録しておく
-    uint32_t index = useIndex_;
-    // 次のインデックスへ進める
-    useIndex_++;
-    // 上で記録した番号をreturn
-    return index;
+uint32_t SrvManager::AllocateRange(uint32_t count)
+{
+    // 空きリストの番号は飛び飛びなので使わず、末尾から続けて取る
+    if (count == 0 || useIndex_ + count > kMaxSRVCount)
+    {
+        assert(false && "SRVの連続領域を確保できません");
+        return 0;
+    }
+    const uint32_t first = useIndex_;
+    useIndex_ += count;
+    return first;
 }
 
 void SrvManager::Free(uint32_t srvIndex)
 {
-    // ディスクリプタをクリアしてから解放。
-    // **潰すのは予約番号ではなく実際に書き込んだスロット（srvIndex + 1）のほう**。
-    // +1規約では予約番号 srvIndex のスロットは「隣の予約が使っている実スロット」なので、
-    // そこをクリアすると生きているリソースのSRVを巻き込んでnull化してしまう
-    if (srvIndex + 1 < kMaxSRVCount)
+    if (srvIndex < kFirstIndex || srvIndex >= kMaxSRVCount)
     {
-        ClearDescriptor(srvIndex + 1);
+        return;
     }
-
-    // 解放するインデックスを空きリストに追加
+    // ディスクリプタを潰してから空きリストへ戻す
+    ClearDescriptor(srvIndex);
     freeIndices_.push(srvIndex);
 }
 
 void SrvManager::FreeDeferred(uint32_t srvIndex)
 {
+    if (srvIndex < kFirstIndex)
+    {
+        return;
+    }
     pendingFrees_.push_back({srvIndex, kFreeDelayFrames});
 }
 

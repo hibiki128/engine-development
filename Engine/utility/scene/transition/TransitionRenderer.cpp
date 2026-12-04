@@ -42,27 +42,14 @@ void TransitionRenderer::Initialize(DirectXCommon *pDxCommon, SrvManager *pSrvMa
     outputResource_ = pDxCommon_->CreateRenderTextureResource(width, height, kFormat, clearValue, /*allowUAV=*/true);
     snapshotResource_ = pDxCommon_->CreateRenderTextureResource(width, height, kFormat, clearValue);
 
-    // 出力の UAV（+1規約: 返った番号の次へ書く）
-    outputUavIndex_ = pSrvManager_->Allocate() + 1;
+    // 出力の UAV
+    outputUavIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateUAVforTexture2D(outputUavIndex_, outputResource_.Get(), kFormat);
 
     // SRV テーブルはヒープ上で連続している必要があるので、まとめて押さえる
-    const uint32_t total = kTableSize * kTableCount;
-    uint32_t first = 0;
-    tableReady_ = true;
-    for (uint32_t i = 0; i < total; ++i)
-    {
-        const uint32_t index = pSrvManager_->Allocate();
-        if (i == 0)
-        {
-            first = index;
-        }
-        else if (index != first + i)
-        {
-            tableReady_ = false; // 連続で取れなかった。遷移の幕は描かない（画面はそのまま出る）
-        }
-    }
-    tableBaseIndex_ = first + 1;
+    // （取れなければ遷移の幕は描かない。画面はそのまま出る）
+    tableBaseIndex_ = pSrvManager_->AllocateRange(kTableSize * kTableCount);
+    tableReady_ = tableBaseIndex_ != 0;
 
     // 定数バッファも SRV テーブルと同じ数だけ持って順に使う（前のフレームが読んでいる最中に書き換えないため）
     constantBuffer_ = pDxCommon_->CreateBufferResource(kConstantBufferStride * kTableCount);

@@ -260,9 +260,8 @@ class ParticleCSGroup
 
     /// <summary>
     /// SRV／UAV の枠を1つ SrvManager へ返して 0 に戻す。
-    /// **渡すのは予約番号なので -1 する**（+1規約）
     /// </summary>
-    /// <param name="srvIndex">確保時に +1 して覚えた番号（0 なら何もしない）</param>
+    /// <param name="srvIndex">確保した番号（0 なら何もしない）</param>
     void FreeSrvIndex(uint32_t &srvIndex);
 
     /// <summary>SoA バッファが持つ UAV／SRV の枠を返す</summary>

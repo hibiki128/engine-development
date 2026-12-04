@@ -47,14 +47,12 @@ void DeferredRenderer::Initialize()
     *pConstants_ = {};
 
     // SRV/UAV 番号はここで一度だけ確保する（解像度変更時はディスクリプタを作り直すだけ）
-    // 「予約した r に対し実書き込みは r+1」というエンジン共通の +1 規約に従う
-    // （付け忘れると直前に +1 で確保したリソースのディスクリプタを上書きしてしまう）
     for (GBufferTarget &target : gBuffers_)
     {
-        target.srvIndex = pSrvManager_->Allocate() + 1;
+        target.srvIndex = pSrvManager_->Allocate();
     }
-    tileLightSrvIndex_ = pSrvManager_->Allocate() + 1;
-    tileLightUavIndex_ = pSrvManager_->Allocate() + 1;
+    tileLightSrvIndex_ = pSrvManager_->Allocate();
+    tileLightUavIndex_ = pSrvManager_->Allocate();
 
     CreateResources(WinApp::GetVirtualWidth(), WinApp::GetVirtualHeight());
     initialized_ = true;

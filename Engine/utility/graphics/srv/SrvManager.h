@@ -24,15 +24,17 @@ class SrvManager
     uint32_t descriptorSize_;
     // SRV用デスクリプタヒープ
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptorHeap_;
+    // 0 番は配らない（0 を「未割り当て」の印に使う）
+    static constexpr uint32_t kFirstIndex = 1;
     // 次に使用するSRVインデックス
-    uint32_t useIndex_ = 0;
+    uint32_t useIndex_ = kFirstIndex;
     // 空きインデックスを管理するキュー
     std::queue<uint32_t> freeIndices_; // 解放されたSRVインデックスを保存
 
     /// <summary>解放待ちのインデックス（GPU が触り終わるまで抱えておく）</summary>
     struct PendingFree
     {
-        uint32_t srvIndex = 0; //!< Allocate() が返した予約番号
+        uint32_t srvIndex = 0; //!< Allocate() が返した番号
         int framesLeft = 0;    //!< あと何フレーム待つか
     };
     // バックバッファは2枚で、PostDraw は「2フレーム前の完了」までしか保証しない。
@@ -152,17 +154,23 @@ class SrvManager
     void CreateUAVforTexture2D(uint32_t srvIndex, ID3D12Resource *pResource, DXGI_FORMAT format);
 
     /// <summary>
-    /// インデックス割り当て
+    /// インデックスを1つ割り当てる（返した番号へそのまま書く。0 は返さない）
     /// </summary>
-    /// <returns></returns>
+    /// <returns>uint32_t: 割り当てた番号</returns>
     uint32_t Allocate();
 
     /// <summary>
+    /// ヒープ上で連続した番号をまとめて割り当てる（デスクリプタテーブル用）
+    /// </summary>
+    /// <param name="count">数</param>
+    /// <returns>uint32_t: 先頭の番号（取れなければ 0）</returns>
+    uint32_t AllocateRange(uint32_t count);
+
+    /// <summary>
     /// インデックス解放。
-    /// **+1規約なので、渡すのは `Allocate()` が返した予約番号**（＝使っている番号 - 1）。
     /// 呼ぶ前に GPU の完了が保証できていること（できないなら FreeDeferred を使う）
     /// </summary>
-    /// <param name="srvIndex">Allocate() が返した予約番号</param>
+    /// <param name="srvIndex">Allocate() が返した番号（0 は何もしない）</param>
     void Free(uint32_t srvIndex);
 
     /// <summary>
@@ -173,7 +181,7 @@ class SrvManager
     /// フレームの途中でオブジェクトが壊れる経路（キャラの破棄など）はこちらを使う。
     /// 実際に解放するのは Update() の仕事
     /// </summary>
-    /// <param name="srvIndex">Allocate() が返した予約番号</param>
+    /// <param name="srvIndex">Allocate() が返した番号（0 は何もしない）</param>
     void FreeDeferred(uint32_t srvIndex);
 
     /// <summary>
@@ -189,7 +197,7 @@ class SrvManager
     /// これまでに払い出した番号の最大値（＝使用中 ＋ 空きリストにある数）。
     /// 解放漏れを疑ったときに、増え続けていないかを見るための値
     /// </summary>
-    uint32_t GetAllocatedCount() const { return useIndex_; }
+    uint32_t GetAllocatedCount() const { return useIndex_ - kFirstIndex; }
 
     /// <summary>空きリストに戻っている番号の数</summary>
     size_t GetFreeCount() const { return freeIndices_.size(); }

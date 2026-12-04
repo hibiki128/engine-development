@@ -91,7 +91,7 @@ ParticleCSEmitter::~ParticleCSEmitter()
     particleGroupNames_.clear();
 
     // 発生源メッシュ用に確保したSRVインデックスを返す。
-    // **渡すのは予約番号なので -1 する**（+1規約）。解放は数フレーム後
+    // 解放は数フレーム後
     // （GPU がまだ前のフレームでこのスロットを読んでいる最中に潰すと絵が壊れる）
     FreeMeshSrvIndices();
 }
@@ -107,7 +107,7 @@ void ParticleCSEmitter::FreeMeshSrvIndices()
     {
         if (*pSrvIndex != 0)
         {
-            pSrvManager_->FreeDeferred(*pSrvIndex - 1);
+            pSrvManager_->FreeDeferred(*pSrvIndex);
             *pSrvIndex = 0;
         }
     }
@@ -1187,9 +1187,9 @@ void ParticleCSEmitter::CreateModelTriangles()
     // （上書きすると番号が迷子になる。GPU が読んでいる可能性があるので解放は数フレーム後）
     if (triangleInfoSrvIndex_ != 0)
     {
-        pSrvManager_->FreeDeferred(triangleInfoSrvIndex_ - 1);
+        pSrvManager_->FreeDeferred(triangleInfoSrvIndex_);
     }
-    triangleInfoSrvIndex_ = pSrvManager_->Allocate() + 1;
+    triangleInfoSrvIndex_ = pSrvManager_->Allocate();
     triangleInfoSrvHandle_.first = pSrvManager_->GetCPUDescriptorHandle(triangleInfoSrvIndex_);
     triangleInfoSrvHandle_.second = pSrvManager_->GetGPUDescriptorHandle(triangleInfoSrvIndex_);
     pSrvManager_->CreateSRVforStructuredBuffer(triangleInfoSrvIndex_, triangleInfoResource_.Get(),
@@ -1202,9 +1202,9 @@ void ParticleCSEmitter::CreateModelTriangles()
 
     if (triangleCDFSrvIndex_ != 0)
     {
-        pSrvManager_->FreeDeferred(triangleCDFSrvIndex_ - 1);
+        pSrvManager_->FreeDeferred(triangleCDFSrvIndex_);
     }
-    triangleCDFSrvIndex_ = pSrvManager_->Allocate() + 1;
+    triangleCDFSrvIndex_ = pSrvManager_->Allocate();
     triangleCDFSrvHandle_.first = pSrvManager_->GetCPUDescriptorHandle(triangleCDFSrvIndex_);
     triangleCDFSrvHandle_.second = pSrvManager_->GetGPUDescriptorHandle(triangleCDFSrvIndex_);
     pSrvManager_->CreateSRVforStructuredBuffer(triangleCDFSrvIndex_, triangleCDFResource_.Get(),
@@ -1324,9 +1324,9 @@ void ParticleCSEmitter::CreateModelEdges()
     // モデルを差し替えて作り直した場合は前の枠を捨ててから取り直す
     if (edgeInfoSrvIndex_ != 0)
     {
-        pSrvManager_->FreeDeferred(edgeInfoSrvIndex_ - 1);
+        pSrvManager_->FreeDeferred(edgeInfoSrvIndex_);
     }
-    edgeInfoSrvIndex_ = pSrvManager_->Allocate() + 1;
+    edgeInfoSrvIndex_ = pSrvManager_->Allocate();
     edgeInfoSrvHandle_.first = pSrvManager_->GetCPUDescriptorHandle(edgeInfoSrvIndex_);
     edgeInfoSrvHandle_.second = pSrvManager_->GetGPUDescriptorHandle(edgeInfoSrvIndex_);
     pSrvManager_->CreateSRVforStructuredBuffer(edgeInfoSrvIndex_, edgeInfoResource_.Get(),

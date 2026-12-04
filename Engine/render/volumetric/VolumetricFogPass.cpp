@@ -95,22 +95,7 @@ void VolumetricFogPass::Finalize()
 
 uint32_t VolumetricFogPass::AllocateTable(uint32_t size)
 {
-    // SrvManager は Allocate() が返した番号 r に対して r+1 へ書き込む規約
-    uint32_t firstAllocated = 0;
-    bool contiguous = true;
-    for (uint32_t i = 0; i < size; ++i)
-    {
-        const uint32_t index = pSrvManager_->Allocate();
-        if (i == 0)
-        {
-            firstAllocated = index;
-        }
-        else if (index != firstAllocated + i)
-        {
-            contiguous = false;
-        }
-    }
-    return contiguous ? (firstAllocated + 1) : 0;
+    return pSrvManager_->AllocateRange(size);
 }
 
 Microsoft::WRL::ComPtr<ID3D12Resource> VolumetricFogPass::CreateVolume(const wchar_t *name)
@@ -179,12 +164,12 @@ void VolumetricFogPass::CreateResources()
 
     for (uint32_t i = 0; i < 2; ++i)
     {
-        scatterSrvIndex_[i] = pSrvManager_->Allocate() + 1;
+        scatterSrvIndex_[i] = pSrvManager_->Allocate();
         WriteVolumeSrv(scatterSrvIndex_[i], scatterVolumes_[i].Get());
-        scatterUavIndex_[i] = pSrvManager_->Allocate() + 1;
+        scatterUavIndex_[i] = pSrvManager_->Allocate();
         WriteVolumeUav(scatterUavIndex_[i], scatterVolumes_[i].Get());
     }
-    integratedUavIndex_ = pSrvManager_->Allocate() + 1;
+    integratedUavIndex_ = pSrvManager_->Allocate();
     WriteVolumeUav(integratedUavIndex_, integratedVolume_.Get());
 
     injectTableIndex_[0] = AllocateTable(kInjectTableSize);

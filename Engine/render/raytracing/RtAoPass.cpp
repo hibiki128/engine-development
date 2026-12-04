@@ -72,28 +72,14 @@ void RtAoPass::Initialize(DirectXCommon *pDxCommon, SrvManager *pSrvManager)
 
 uint32_t RtAoPass::AllocateContiguousTable(uint32_t count)
 {
-    // デスクリプタテーブルはヒープ上で連続している必要があるので、まとめて押さえる。
-    // SrvManager は「Allocate() が返した番号 r に対して、実際に書き込むのは r+1」という規約
-    uint32_t firstAllocated = 0;
-    bool contiguous = true;
-    for (uint32_t i = 0; i < count; ++i)
-    {
-        const uint32_t index = pSrvManager_->Allocate();
-        if (i == 0)
-        {
-            firstAllocated = index;
-        }
-        else if (index != firstAllocated + i)
-        {
-            contiguous = false;
-        }
-    }
-    if (!contiguous)
+    // デスクリプタテーブルはヒープ上で連続している必要があるので、まとめて押さえる
+    const uint32_t first = pSrvManager_->AllocateRange(count);
+    if (first == 0)
     {
         Logger::Error("RtAoPass: Failed to allocate contiguous descriptors. Ray-traced ambient occlusion will be disabled.");
         return UINT32_MAX;
     }
-    return firstAllocated + 1;
+    return first;
 }
 
 void RtAoPass::Finalize()
@@ -131,14 +117,14 @@ void RtAoPass::CreateResources(uint32_t width, uint32_t height)
         return;
     }
 
-    rawSrvIndex_ = pSrvManager_->Allocate() + 1;
+    rawSrvIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateSRVforRenderTexture(rawSrvIndex_, rawResource_.Get(), kAmbientOcclusionFormat);
-    rawUavIndex_ = pSrvManager_->Allocate() + 1;
+    rawUavIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateUAVforTexture2D(rawUavIndex_, rawResource_.Get(), kAmbientOcclusionFormat);
 
-    blurredSrvIndex_ = pSrvManager_->Allocate() + 1;
+    blurredSrvIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateSRVforRenderTexture(blurredSrvIndex_, blurredResource_.Get(), kAmbientOcclusionFormat);
-    blurredUavIndex_ = pSrvManager_->Allocate() + 1;
+    blurredUavIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateUAVforTexture2D(blurredUavIndex_, blurredResource_.Get(), kAmbientOcclusionFormat);
 }
 

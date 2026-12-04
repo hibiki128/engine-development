@@ -17,21 +17,21 @@ Skin::~Skin()
         return; // 初期化されていない（ボーンの無いモデル）
     }
 
-    // 確保したのは4つ。**渡すのは予約番号なので -1 する**（+1規約）。
+    // 確保したのは4つ。
     // 解放は数フレーム後。GPU がまだ前のフレームでこのスロットを読んでいる最中に
     // ディスクリプタを潰すと絵が壊れるため
     for (uint32_t srvIndex : {skinClusterInfluenceSrvIndex_, skinClusterInputVertexSrvIndex_, skinClusterOutputVertexSrvIndex_})
     {
         if (srvIndex != 0)
         {
-            pSrvManager_->FreeDeferred(srvIndex - 1);
+            pSrvManager_->FreeDeferred(srvIndex);
         }
     }
     for (uint32_t srvIndex : skinClusterPaletteSrvIndex_)
     {
         if (srvIndex != 0)
         {
-            pSrvManager_->FreeDeferred(srvIndex - 1);
+            pSrvManager_->FreeDeferred(srvIndex);
         }
     }
 }
@@ -276,7 +276,7 @@ void Skin::CreatePaletteResource(SkinCluster &skinCluster, const Skeleton &skele
     skinCluster.mappedPalette = {skinCluster.paletteResource.GetData<WellForGPU>(), skeleton.joints.size()};
     for (uint32_t frame = 0; frame < FrameUploadBuffer::kFrameCount; ++frame)
     {
-        const uint32_t srvIndex = pSrvManager_->Allocate() + 1;
+        const uint32_t srvIndex = pSrvManager_->Allocate();
         skinClusterPaletteSrvIndex_[frame] = srvIndex;
         skinCluster.paletteSrvHandle[frame].first = pSrvManager_->GetCPUDescriptorHandle(srvIndex);
         skinCluster.paletteSrvHandle[frame].second = pSrvManager_->GetGPUDescriptorHandle(srvIndex);
@@ -289,7 +289,7 @@ void Skin::CreateInfluenceResource(SkinCluster &skinCluster, const Skeleton &ske
     // 頂点ごとのボーン影響データは、まず CPU の作業場所に組む（GPU のバッファは同じモデルの体と共有する）
     influenceScratch_.assign(totalVertexCount_, VertexInfluence{});
     skinCluster.mappedInfluence = {influenceScratch_.data(), totalVertexCount_};
-    skinClusterInfluenceSrvIndex_ = pSrvManager_->Allocate() + 1;
+    skinClusterInfluenceSrvIndex_ = pSrvManager_->Allocate();
     skinCluster.influenceSrvHandle.first = pSrvManager_->GetCPUDescriptorHandle(skinClusterInfluenceSrvIndex_);
     skinCluster.influenceSrvHandle.second = pSrvManager_->GetGPUDescriptorHandle(skinClusterInfluenceSrvIndex_);
 }
@@ -297,7 +297,7 @@ void Skin::CreateInfluenceResource(SkinCluster &skinCluster, const Skeleton &ske
 void Skin::CreateInputVertexResource(SkinCluster &skinCluster, const Skeleton &skeleton)
 {
     // スキニング前の入力頂点は同じモデルの体と共有する（Initialize で割り当てる）ので、ここではSRVの枠だけ取る
-    skinClusterInputVertexSrvIndex_ = pSrvManager_->Allocate() + 1;
+    skinClusterInputVertexSrvIndex_ = pSrvManager_->Allocate();
     skinCluster.inputVertexSrvHandle.first = pSrvManager_->GetCPUDescriptorHandle(skinClusterInputVertexSrvIndex_);
     skinCluster.inputVertexSrvHandle.second = pSrvManager_->GetGPUDescriptorHandle(skinClusterInputVertexSrvIndex_);
 }
@@ -306,7 +306,7 @@ void Skin::CreateOutputVertexResource(SkinCluster &skinCluster, const Skeleton &
 {
     // スキニング後の出力頂点バッファ（UAV）生成とVBV設定
     skinCluster.outputVertexResource = pDxCommon_->CreateBufferResource(sizeof(VertexData) * totalVertexCount_, true);
-    skinClusterOutputVertexSrvIndex_ = pSrvManager_->Allocate() + 1;
+    skinClusterOutputVertexSrvIndex_ = pSrvManager_->Allocate();
     skinCluster.outputVertexSrvHandle.first = pSrvManager_->GetCPUDescriptorHandle(skinClusterOutputVertexSrvIndex_);
     skinCluster.outputVertexSrvHandle.second = pSrvManager_->GetGPUDescriptorHandle(skinClusterOutputVertexSrvIndex_);
 

@@ -9,26 +9,26 @@ namespace Hagine {
 std::unordered_map<std::string, ModelData> ParticleGroup::modelCache_;
 
 namespace {
-// SRV を返す（+1規約）
+// SRV を返す
 void FreeInstancingSrvs(uint32_t (&srvIndices)[FrameUploadBuffer::kFrameCount])
 {
     for (uint32_t &srvIndex : srvIndices)
     {
         if (srvIndex != 0)
         {
-            SrvManager::GetInstance()->FreeDeferred(srvIndex - 1);
+            SrvManager::GetInstance()->FreeDeferred(srvIndex);
             srvIndex = 0;
         }
     }
 }
 
-// フレームごとのバッファに SRV を作る（+1規約）
+// フレームごとのバッファに SRV を作る
 void CreateInstancingSrvs(const FrameUploadBuffer &buffer, uint32_t (&srvIndices)[FrameUploadBuffer::kFrameCount], uint32_t numElements)
 {
     FreeInstancingSrvs(srvIndices);
     for (uint32_t frame = 0; frame < FrameUploadBuffer::kFrameCount; ++frame)
     {
-        srvIndices[frame] = SrvManager::GetInstance()->Allocate() + 1;
+        srvIndices[frame] = SrvManager::GetInstance()->Allocate();
         SrvManager::GetInstance()->CreateSRVforStructuredBuffer(srvIndices[frame], buffer.GetResource(frame), numElements, sizeof(ParticleForGPU));
     }
 }
@@ -36,7 +36,7 @@ void CreateInstancingSrvs(const FrameUploadBuffer &buffer, uint32_t (&srvIndices
 
 ParticleGroup::~ParticleGroup()
 {
-    // 確保したのはインスタンシング用の1つ。**渡すのは予約番号なので -1 する**（+1規約）。
+    // 確保したのはインスタンシング用の1つ。
     // 解放は数フレーム後。GPU がまだ前のフレームでこのスロットを読んでいる最中に
     // ディスクリプタを潰すと絵が壊れるため
     FreeInstancingSrvs(particleGroupData_.instancingSRVIndex);

@@ -38,26 +38,12 @@ void RtShadowPass::Initialize(DirectXCommon *pDxCommon, SrvManager *pSrvManager)
 
     CreateResources(WinApp::GetVirtualWidth(), WinApp::GetVirtualHeight());
 
-    // 入力テーブルぶんの連続領域を押さえる。
-    // SrvManager は「Allocate() が返した番号 r に対して実際に書くのは r+1」という規約
+    // 入力テーブルぶんの連続領域を押さえる
     {
-        uint32_t firstAllocated = 0;
-        bool contiguous = true;
-        for (uint32_t i = 0; i < kSrvTableSize; ++i)
+        const uint32_t first = pSrvManager_->AllocateRange(kSrvTableSize);
+        if (first != 0)
         {
-            const uint32_t index = pSrvManager_->Allocate();
-            if (i == 0)
-            {
-                firstAllocated = index;
-            }
-            else if (index != firstAllocated + i)
-            {
-                contiguous = false;
-            }
-        }
-        if (contiguous)
-        {
-            inputTableIndex_ = firstAllocated + 1;
+            inputTableIndex_ = first;
         }
         else
         {
@@ -102,9 +88,9 @@ void RtShadowPass::CreateResources(uint32_t width, uint32_t height)
         return;
     }
 
-    maskSrvIndex_ = pSrvManager_->Allocate() + 1;
+    maskSrvIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateSRVforRenderTexture(maskSrvIndex_, maskResource_.Get(), kShadowMaskFormat);
-    maskUavIndex_ = pSrvManager_->Allocate() + 1;
+    maskUavIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateUAVforTexture2D(maskUavIndex_, maskResource_.Get(), kShadowMaskFormat);
 }
 

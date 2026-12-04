@@ -50,25 +50,10 @@ void BloomPass::Initialize()
         pUpsampleCb_[i] = upsampleCb_[i].GetData<UpsampleConstants>();
     }
 
-    // 入力テーブルぶんの連続領域を押さえる。
-    // SrvManager は「Allocate() が返した番号 r に対し、実際に書き込むのは r+1」という
-    // +1規約なので、確保した先頭 +1 をテーブルの先頭として使う
+    // 入力テーブルぶんの連続領域を押さえる
     {
-        auto allocateTable = [&](uint32_t size) -> uint32_t {
-            uint32_t firstAllocated = 0;
-            bool contiguous = true;
-            for (uint32_t i = 0; i < size; ++i)
-            {
-                const uint32_t index = pSrvManager_->Allocate();
-                if (i == 0)
-                    firstAllocated = index;
-                else if (index != firstAllocated + i)
-                    contiguous = false;
-            }
-            return contiguous ? (firstAllocated + 1) : 0;
-        };
-        prefilterTableIndex_ = allocateTable(kPrefilterTableSize);
-        distortTableIndex_ = allocateTable(kDistortTableSize);
+        prefilterTableIndex_ = pSrvManager_->AllocateRange(kPrefilterTableSize);
+        distortTableIndex_ = pSrvManager_->AllocateRange(kDistortTableSize);
         tablesReady_ = (prefilterTableIndex_ != 0 && distortTableIndex_ != 0);
         if (!tablesReady_)
         {
@@ -120,7 +105,7 @@ void BloomPass::CreateResources(uint32_t width, uint32_t height)
     if (beforeParticleResource_)
     {
         beforeParticleResource_->SetName(L"Bloom_BeforeParticle");
-        beforeParticleSrvIndex_ = pSrvManager_->Allocate() + 1;
+        beforeParticleSrvIndex_ = pSrvManager_->Allocate();
         pSrvManager_->CreateSRVforRenderTexture(beforeParticleSrvIndex_, beforeParticleResource_.Get(), kBloomFormat);
     }
 
@@ -141,9 +126,9 @@ void BloomPass::CreateResources(uint32_t width, uint32_t height)
             Logger::Error("ブルーム用のミップテクスチャを作成できませんでした。");
             return;
         }
-        mipSrvIndex_[i] = pSrvManager_->Allocate() + 1;
+        mipSrvIndex_[i] = pSrvManager_->Allocate();
         pSrvManager_->CreateSRVforRenderTexture(mipSrvIndex_[i], mipResources_[i].Get(), kBloomFormat);
-        mipUavIndex_[i] = pSrvManager_->Allocate() + 1;
+        mipUavIndex_[i] = pSrvManager_->Allocate();
         pSrvManager_->CreateUAVforTexture2D(mipUavIndex_[i], mipResources_[i].Get(), kBloomFormat);
     }
 }

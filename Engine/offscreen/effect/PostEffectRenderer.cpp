@@ -88,33 +88,18 @@ void PostEffectRenderer::InitializeComputeSrvTable()
 {
     // デスクリプタテーブルはヒープ上で連続している必要があるので、
     // テーブル×リング数ぶんの連続領域をまとめて押さえる。
-    //
-    // SrvManager は「Allocate() が返した番号 r に対して、実際に書き込むのは r+1」という
-    // 規約で運用されている（素の r に書くと直前の確保分を上書きしてしまう）。
-    // ここでもその規約に合わせ、確保した先頭 +1 をテーブルの先頭として使う。
     if (computeSrvTableReady_)
     {
         return;
     }
-    const uint32_t totalDescriptors = kComputeSrvTableSize * kComputeSrvTableCount;
-
-    uint32_t firstAllocated = 0;
-    for (uint32_t i = 0; i < totalDescriptors; ++i)
+    const uint32_t first = pSrvManager_->AllocateRange(kComputeSrvTableSize * kComputeSrvTableCount);
+    if (first == 0)
     {
-        const uint32_t index = pSrvManager_->Allocate();
-        if (i == 0)
-        {
-            firstAllocated = index;
-        }
-        else if (index != firstAllocated + i)
-        {
-            // 連続で取れなかった場合はCS版を諦める（PS版で動き続ける）
-            assert(false && "CS用SRVテーブルの連続領域を確保できませんでした");
-            return;
-        }
+        // 取れなければCS版を諦める（PS版で動き続ける）
+        return;
     }
 
-    computeSrvTableBaseIndex_ = firstAllocated + 1;
+    computeSrvTableBaseIndex_ = first;
     computeSrvTableCursor_ = 0;
     computeSrvTableReady_ = true;
 }

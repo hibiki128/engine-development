@@ -112,7 +112,7 @@ void SceneViewRenderer::CreateTargets(int index)
     view.color = pDxCommon->CreateRenderTextureResource(maxWidth_, maxHeight_, clearValue.Format, clearValue);
     view.colorState = D3D12_RESOURCE_STATE_GENERIC_READ; // CreateRenderTextureResource の初期状態
 
-    view.srvIndex = pSrvManager->Allocate() + 1; // Allocate は「予約した次」に書く決まり
+    view.srvIndex = pSrvManager->Allocate();
     pSrvManager->CreateSRVforRenderTexture(view.srvIndex, view.color.Get());
 
     D3D12_CPU_DESCRIPTOR_HANDLE rtvStart = pDxCommon->GetRTVDescriptorHeap()->GetCPUDescriptorHandleForHeapStart();
@@ -134,9 +134,9 @@ void SceneViewRenderer::CreateTargets(int index)
     // 表示用（トーンマップ後）。コンピュートで書くので UAV を許可する
     view.display = pDxCommon->CreateRenderTextureResource(maxWidth_, maxHeight_, clearValue.Format, clearValue, true);
     view.displayState = D3D12_RESOURCE_STATE_GENERIC_READ;
-    view.displaySrvIndex = pSrvManager->Allocate() + 1;
+    view.displaySrvIndex = pSrvManager->Allocate();
     pSrvManager->CreateSRVforRenderTexture(view.displaySrvIndex, view.display.Get());
-    view.displayUavIndex = pSrvManager->Allocate() + 1;
+    view.displayUavIndex = pSrvManager->Allocate();
     pSrvManager->CreateUAVforTexture2D(view.displayUavIndex, view.display.Get(), kSceneColorFormat);
 
     // 線を描くときのビュー射影行列
@@ -186,7 +186,7 @@ void SceneViewRenderer::CreateFarDepth()
     clearValue.Format = DXGI_FORMAT_R32_FLOAT;
     clearValue.Color[0] = 1.0f;
     farDepth_ = pDxCommon->CreateRenderTextureResource(maxWidth_, maxHeight_, clearValue.Format, clearValue);
-    const uint32_t srvIndex = SrvManager::GetInstance()->Allocate() + 1;
+    const uint32_t srvIndex = SrvManager::GetInstance()->Allocate();
     SrvManager::GetInstance()->CreateSRVforRenderTexture(srvIndex, farDepth_.Get(), DXGI_FORMAT_R32_FLOAT);
 
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = pDxCommon->GetRTVDescriptorHeap()->GetCPUDescriptorHandleForHeapStart();

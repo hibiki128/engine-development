@@ -68,47 +68,24 @@ namespace Hagine {
 namespace {
 // ImGui DX12 バックエンド（マルチビューポート対応の新API）がSRVデスクリプタを
 // 動的に確保/解放するためのコールバック。SrvManager の共有ヒープから割り当てる。
-//
-// ★重要: エンジン全体は「予約した r に対し実書き込みは r+1」という +1 規約で統一されている
-//   （Sprite/Skin/Particle 各種/RendererBuffer/TextureManager(kSRVIndexTop=1) 等）。
-//   ImGui のフォントSRVも実行時に動的確保されるため、ここで +1 を付けないと +1 利用箇所と
-//   同じデスクリプタに書き込んでしまい、フォントSRVが上書きされて文字・塗りが黒化する。
-static constexpr uint32_t kImGuiSrvOffset = 1;
+std::map<SIZE_T, uint32_t> gImGuiSrvIndices; // ImGui に渡した CPU ハンドル → 番号
 void ImGuiSrvAlloc(ImGui_ImplDX12_InitInfo * /*info*/,
                    D3D12_CPU_DESCRIPTOR_HANDLE *outCpu, D3D12_GPU_DESCRIPTOR_HANDLE *outGpu) {
     SrvManager *srv = SrvManager::GetInstance();
-
-    // 実際に書き込む枠（reserved + 1）も自分で押さえておく。
-    // 押さえずにいると、後から Allocate した誰かがそこを「自分の予約枠」として受け取り、
-    // +1 規約を守らない実装だとそこへ直接書き込んでフォントアトラスのSRVを潰す。
-    // （実際に MetaBallGpuField がこれをやっていて、シーンを作り直すと
-    //   GUI が丸ごと見えなくなる不具合になっていた）
-    //
-    // 空きリストから配られると番号が連続しない。連続した2枠が取れるまで前へずらす
-    // （ずらして捨てた番号はそのまま使われないだけで、次の解放とは無関係なので安全）
-    uint32_t reserved = srv->Allocate();
-    uint32_t claimed = srv->Allocate();
-    for (int retry = 0; claimed != reserved + 1 && retry < 64; ++retry)
-    {
-        reserved = claimed;
-        claimed = srv->Allocate();
-    }
-    if (claimed != reserved + 1)
-    {
-        Logger::Error("ImGui: SRVの書き込み枠を連続で確保できませんでした（予約 " +
-                      std::to_string(reserved) + " / 実際 " + std::to_string(claimed) + "）");
-    }
-
-    const uint32_t index = reserved + kImGuiSrvOffset;
+    const uint32_t index = srv->Allocate();
     *outCpu = srv->GetCPUDescriptorHandle(index);
     *outGpu = srv->GetGPUDescriptorHandle(index);
+    gImGuiSrvIndices[outCpu->ptr] = index;
 }
 void ImGuiSrvFree(ImGui_ImplDX12_InitInfo * /*info*/,
-                  D3D12_CPU_DESCRIPTOR_HANDLE /*cpu*/, D3D12_GPU_DESCRIPTOR_HANDLE /*gpu*/) {
-    // 解放はあえて no-op（インデックスをプールへ戻さない）。
-    // ImGui の1枠につき予約を2つ（reserved と claimed）押さえているので、片方だけ戻すと
-    // 対の関係が崩れる。フォントアトラスの再構築でしか呼ばれず（=ごく少数）、
-    // リークは数枠程度で無害なため戻さない方が安全。
+                  D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE /*gpu*/) {
+    // 前のフレームの描画がまだ読んでいるかもしれないので、数フレーム後に返す
+    auto it = gImGuiSrvIndices.find(cpu.ptr);
+    if (it == gImGuiSrvIndices.end()) {
+        return;
+    }
+    SrvManager::GetInstance()->FreeDeferred(it->second);
+    gImGuiSrvIndices.erase(it);
 }
 } // namespace
 

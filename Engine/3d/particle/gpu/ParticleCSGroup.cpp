@@ -81,7 +81,7 @@ ParticleCSGroup::~ParticleCSGroup()
         indexResource_->Unmap(0, nullptr);
     }
 
-    // 確保したSRV／UAVの枠を返す。**渡すのは予約番号なので -1 する**（+1規約）。
+    // 確保したSRV／UAVの枠を返す。
     // 解放は数フレーム後（GPU がまだ前のフレームでこのスロットを読んでいる最中に
     // ディスクリプタを潰すと絵が壊れる）
     FreeAllSrvIndices();
@@ -93,7 +93,7 @@ void ParticleCSGroup::FreeSrvIndex(uint32_t &srvIndex)
     {
         return; // 未確保
     }
-    pSrvManager_->FreeDeferred(srvIndex - 1);
+    pSrvManager_->FreeDeferred(srvIndex);
     srvIndex = 0;
 }
 
@@ -665,13 +665,13 @@ void ParticleCSGroup::AllocateSoABuffer(SoABuffer &buf, uint32_t count)
     // 毎回「新しい枠」を確保して作り直す。旧枠は数フレーム後に SrvManager へ返す
     // （即座に返すと空きリストから拾い直されて、まだ読んでいるスロットを潰しうる）。
     FreeSoADescriptors(buf);
-    buf.uavIndex = pSrvManager_->Allocate() + 1;
+    buf.uavIndex = pSrvManager_->Allocate();
     buf.uavHandle.first = pSrvManager_->GetCPUDescriptorHandle(buf.uavIndex);
     buf.uavHandle.second = pSrvManager_->GetGPUDescriptorHandle(buf.uavIndex);
     pSrvManager_->CreateUAVStructuredBuffer(buf.uavIndex, buf.resource.Get(), count, buf.stride);
     if (buf.withSrvForVS)
     {
-        buf.srvForVSIndex = pSrvManager_->Allocate() + 1;
+        buf.srvForVSIndex = pSrvManager_->Allocate();
         pSrvManager_->CreateSRVforStructuredBuffer(buf.srvForVSIndex, buf.resource.Get(), count, buf.stride);
     }
     buf.allocatedCount = count;
@@ -833,7 +833,7 @@ void ParticleCSGroup::CreateFreeListIndexResource()
     freeListIndexResource_ = pDxCommon_->CreateBufferResource(sizeof(int), true);
 
     // UAV用のインデックス（Compute Shader用）
-    freeListIndexSrvIndex_ = pSrvManager_->Allocate() + 1;
+    freeListIndexSrvIndex_ = pSrvManager_->Allocate();
     freeListIndexSrvHandle_.first = pSrvManager_->GetCPUDescriptorHandle(freeListIndexSrvIndex_);
     freeListIndexSrvHandle_.second = pSrvManager_->GetGPUDescriptorHandle(freeListIndexSrvIndex_);
     pSrvManager_->CreateUAVStructuredBuffer(freeListIndexSrvIndex_, freeListIndexResource_.Get(), 1, sizeof(int));
@@ -858,7 +858,7 @@ void ParticleCSGroup::CreateFreeListTrailIndexResource()
 {
     freeListTrailIndexResource_ = pDxCommon_->CreateBufferResource(sizeof(int), true);
 
-    freeListTrailIndexSrvIndex_ = pSrvManager_->Allocate() + 1;
+    freeListTrailIndexSrvIndex_ = pSrvManager_->Allocate();
     freeListTrailIndexSrvHandle_.first = pSrvManager_->GetCPUDescriptorHandle(freeListTrailIndexSrvIndex_);
     freeListTrailIndexSrvHandle_.second = pSrvManager_->GetGPUDescriptorHandle(freeListTrailIndexSrvIndex_);
     pSrvManager_->CreateUAVStructuredBuffer(freeListTrailIndexSrvIndex_, freeListTrailIndexResource_.Get(), 1, sizeof(int));
@@ -921,7 +921,7 @@ void ParticleCSGroup::CreateFreeListResource()
     freeListResource_ = pDxCommon_->CreateBufferResource(sizeof(uint32_t) * pSettingsData_->maxParticleCount, true);
 
     // UAV用のインデックス（Compute Shader用）
-    freeListSrvIndex_ = pSrvManager_->Allocate() + 1;
+    freeListSrvIndex_ = pSrvManager_->Allocate();
     freeListSrvHandle_.first = pSrvManager_->GetCPUDescriptorHandle(freeListSrvIndex_);
     freeListSrvHandle_.second = pSrvManager_->GetGPUDescriptorHandle(freeListSrvIndex_);
     pSrvManager_->CreateUAVStructuredBuffer(freeListSrvIndex_, freeListResource_.Get(), pSettingsData_->maxParticleCount, sizeof(uint32_t));
@@ -1119,7 +1119,7 @@ void ParticleCSGroup::CreateAliveCountResource()
     // GPU側のカウント用バッファ (UAV)
     aliveCountResource_ = pDxCommon_->CreateBufferResource(sizeof(uint32_t), true);
 
-    aliveCountSrvIndex_ = pSrvManager_->Allocate() + 1;
+    aliveCountSrvIndex_ = pSrvManager_->Allocate();
     aliveCountSrvHandle_.first = pSrvManager_->GetCPUDescriptorHandle(aliveCountSrvIndex_);
     aliveCountSrvHandle_.second = pSrvManager_->GetGPUDescriptorHandle(aliveCountSrvIndex_);
     pSrvManager_->CreateUAVStructuredBuffer(aliveCountSrvIndex_, aliveCountResource_.Get(), 1, sizeof(uint32_t));
@@ -1156,23 +1156,23 @@ void ParticleCSGroup::CreateAliveListResources()
         // --- aliveList: 生存 slot index バッファ (UAV: compute u9 / SRV: VS t2) ---
         aliveListResource_[i] = pDxCommon_->CreateBufferResource(sizeof(uint32_t) * maxCount, true);
 
-        aliveListUavIndex_[i] = pSrvManager_->Allocate() + 1;
+        aliveListUavIndex_[i] = pSrvManager_->Allocate();
         aliveListUavHandle_[i].first = pSrvManager_->GetCPUDescriptorHandle(aliveListUavIndex_[i]);
         aliveListUavHandle_[i].second = pSrvManager_->GetGPUDescriptorHandle(aliveListUavIndex_[i]);
         pSrvManager_->CreateUAVStructuredBuffer(aliveListUavIndex_[i], aliveListResource_[i].Get(), maxCount, sizeof(uint32_t));
 
-        aliveListSrvForVSIndex_[i] = pSrvManager_->Allocate() + 1;
+        aliveListSrvForVSIndex_[i] = pSrvManager_->Allocate();
         pSrvManager_->CreateSRVforStructuredBuffer(aliveListSrvForVSIndex_[i], aliveListResource_[i].Get(), maxCount, sizeof(uint32_t));
 
         // --- aliveCounter: 生存数アトミックカウンタ (UAV: compute u10 / SRV: VS t3) ---
         aliveCounterResource_[i] = pDxCommon_->CreateBufferResource(sizeof(uint32_t), true);
 
-        aliveCounterUavIndex_[i] = pSrvManager_->Allocate() + 1;
+        aliveCounterUavIndex_[i] = pSrvManager_->Allocate();
         aliveCounterUavHandle_[i].first = pSrvManager_->GetCPUDescriptorHandle(aliveCounterUavIndex_[i]);
         aliveCounterUavHandle_[i].second = pSrvManager_->GetGPUDescriptorHandle(aliveCounterUavIndex_[i]);
         pSrvManager_->CreateUAVStructuredBuffer(aliveCounterUavIndex_[i], aliveCounterResource_[i].Get(), 1, sizeof(uint32_t));
 
-        aliveCounterSrvForVSIndex_[i] = pSrvManager_->Allocate() + 1;
+        aliveCounterSrvForVSIndex_[i] = pSrvManager_->Allocate();
         pSrvManager_->CreateSRVforStructuredBuffer(aliveCounterSrvForVSIndex_[i], aliveCounterResource_[i].Get(), 1, sizeof(uint32_t));
     }
 
@@ -1182,12 +1182,12 @@ void ParticleCSGroup::CreateAliveListResources()
     visibleCounterResource_ = pDxCommon_->CreateBufferResource(sizeof(uint32_t), true);
     visibleCounterResource_->SetName(L"VisibleCounter");
 
-    visibleCounterUavIndex_ = pSrvManager_->Allocate() + 1;
+    visibleCounterUavIndex_ = pSrvManager_->Allocate();
     visibleCounterUavHandle_.first = pSrvManager_->GetCPUDescriptorHandle(visibleCounterUavIndex_);
     visibleCounterUavHandle_.second = pSrvManager_->GetGPUDescriptorHandle(visibleCounterUavIndex_);
     pSrvManager_->CreateUAVStructuredBuffer(visibleCounterUavIndex_, visibleCounterResource_.Get(), 1, sizeof(uint32_t));
 
-    visibleCounterSrvForVSIndex_ = pSrvManager_->Allocate() + 1;
+    visibleCounterSrvForVSIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateSRVforStructuredBuffer(visibleCounterSrvForVSIndex_, visibleCounterResource_.Get(), 1, sizeof(uint32_t));
 
     // CPU 読み取り用 Readback バッファ（out からコピーする共有 1個）

@@ -192,12 +192,12 @@ void ParticleCSFieldManager::CreateGPUResources()
     // SRV 登録（フレームごと）
     for (uint32_t frame = 0; frame < FrameUploadBuffer::kFrameCount; ++frame)
     {
-        fieldsSrvIndex_[frame] = pSrvManager_->Allocate() + 1;
+        fieldsSrvIndex_[frame] = pSrvManager_->Allocate();
         fieldsSrvHandle_[frame].first = pSrvManager_->GetCPUDescriptorHandle(fieldsSrvIndex_[frame]);
         fieldsSrvHandle_[frame].second = pSrvManager_->GetGPUDescriptorHandle(fieldsSrvIndex_[frame]);
         pSrvManager_->CreateSRVforStructuredBuffer(fieldsSrvIndex_[frame], fieldsResource_.GetResource(frame), kMaxFields, sizeof(ParticleFieldGPU));
 
-        overrideSrvIndex_[frame] = pSrvManager_->Allocate() + 1;
+        overrideSrvIndex_[frame] = pSrvManager_->Allocate();
         overrideSrvHandle_[frame].first = pSrvManager_->GetCPUDescriptorHandle(overrideSrvIndex_[frame]);
         overrideSrvHandle_[frame].second = pSrvManager_->GetGPUDescriptorHandle(overrideSrvIndex_[frame]);
         pSrvManager_->CreateSRVforStructuredBuffer(overrideSrvIndex_[frame], overrideResource_.GetResource(frame), kMaxFields, kGPUOverrideStride);

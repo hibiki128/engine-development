@@ -12,7 +12,7 @@ Sprite::Sprite() = default;
 
 Sprite::~Sprite()
 {
-    // 確保したのは変換行列用の1つ。**渡すのは予約番号なので -1 する**（+1規約）。
+    // 確保したのは変換行列用の1つ。
     // 解放は数フレーム後。GPU がまだ前のフレームでこのスロットを読んでいる最中に
     // ディスクリプタを潰すと絵が壊れるため
     if (pSrvManager_)
@@ -21,7 +21,7 @@ Sprite::~Sprite()
         {
             if (srvIndex != 0)
             {
-                pSrvManager_->FreeDeferred(srvIndex - 1);
+                pSrvManager_->FreeDeferred(srvIndex);
                 srvIndex = 0;
             }
         }
@@ -288,9 +288,9 @@ void Sprite::CreateTransformationMatrix()
         uint32_t &srvIndex = transformationMatrixSrvIndex_[frame];
         if (srvIndex != 0)
         {
-            pSrvManager_->FreeDeferred(srvIndex - 1);
+            pSrvManager_->FreeDeferred(srvIndex);
         }
-        srvIndex = pSrvManager_->Allocate() + 1;
+        srvIndex = pSrvManager_->Allocate();
         pSrvManager_->CreateSRVforStructuredBuffer(srvIndex, transformationMatrixResource_.GetResource(frame), maxInstances, sizeof(TransformationMatrix));
     }
 }

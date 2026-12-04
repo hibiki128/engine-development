@@ -41,23 +41,12 @@ void SsaoRenderer::Initialize()
 
     CreateResources(WinApp::GetVirtualWidth(), WinApp::GetVirtualHeight());
 
-    // コンピュートの入力テーブルぶんの連続領域を押さえる。
-    // SrvManager は「Allocate() が返した番号 r に対して、実際に書き込むのは r+1」という
-    // 規約なので、確保した先頭 +1 をテーブルの先頭として使う
+    // コンピュートの入力テーブルぶんの連続領域を押さえる
     {
-        uint32_t firstAllocated = 0;
-        bool contiguous = true;
-        for (uint32_t i = 0; i < kSrvTableSize * 2; ++i)
+        const uint32_t first = pSrvManager_->AllocateRange(kSrvTableSize * 2);
+        if (first != 0)
         {
-            const uint32_t index = pSrvManager_->Allocate();
-            if (i == 0)
-                firstAllocated = index;
-            else if (index != firstAllocated + i)
-                contiguous = false;
-        }
-        if (contiguous)
-        {
-            ssaoTableIndex_ = firstAllocated + 1;
+            ssaoTableIndex_ = first;
             blurTableIndex_ = ssaoTableIndex_ + kSrvTableSize;
             tablesReady_ = true;
         }
@@ -125,14 +114,14 @@ void SsaoRenderer::CreateResources(uint32_t width, uint32_t height)
     }
 
     // 遮蔽テクスチャ自身の SRV / UAV
-    rawSrvIndex_ = pSrvManager_->Allocate() + 1;
+    rawSrvIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateSRVforRenderTexture(rawSrvIndex_, rawResource_.Get(), kAmbientOcclusionFormat);
-    rawUavIndex_ = pSrvManager_->Allocate() + 1;
+    rawUavIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateUAVforTexture2D(rawUavIndex_, rawResource_.Get(), kAmbientOcclusionFormat);
 
-    blurredSrvIndex_ = pSrvManager_->Allocate() + 1;
+    blurredSrvIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateSRVforRenderTexture(blurredSrvIndex_, blurredResource_.Get(), kAmbientOcclusionFormat);
-    blurredUavIndex_ = pSrvManager_->Allocate() + 1;
+    blurredUavIndex_ = pSrvManager_->Allocate();
     pSrvManager_->CreateUAVforTexture2D(blurredUavIndex_, blurredResource_.Get(), kAmbientOcclusionFormat);
 }
 

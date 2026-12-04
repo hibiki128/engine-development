@@ -298,8 +298,5 @@ class TextureManager
     SrvManager *pSrvManager_ = nullptr;
 
     bool isDDS_ = false;
-
-    // SRVインデックスのオフセット（=1）。エンジン共通の +1 規約（.cpp 参照）。
-    static uint32_t kSRVIndexTop;
 };
 } // namespace Hagine
