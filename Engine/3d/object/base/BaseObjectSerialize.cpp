@@ -55,6 +55,7 @@ void BaseObject::SaveToJson() {
 
     objectData_->Save<bool>("isLighting", isLighting_);
     objectData_->Save<bool>("cameraFade", cameraFadeEnabled_);
+    objectData_->Save("hiddenCameras", hiddenCameras_);
     objectData_->Save<int>("blendMode", static_cast<int>(blendMode_));
 
     SaveParentChildRelationship();
@@ -116,6 +117,7 @@ nlohmann::json BaseObject::Serialize() const {
     render["rainbow"] = isRainbow_;
     render["skeleton"] = skeletonDraw_;
     render["cameraFade"] = cameraFadeEnabled_;
+    render["hiddenCameras"] = hiddenCameras_;
     render["blendMode"] = static_cast<int>(blendMode_);
 
     // マテリアルごとのテクスチャ・色・法線マップ・UV。
@@ -226,6 +228,7 @@ void BaseObject::Deserialize(const json &state) {
         isRainbow_ = render->value("rainbow", isRainbow_);
         skeletonDraw_ = render->value("skeleton", skeletonDraw_);
         cameraFadeEnabled_ = render->value("cameraFade", cameraFadeEnabled_);
+        hiddenCameras_ = render->value("hiddenCameras", hiddenCameras_);
         blendMode_ = static_cast<BlendMode>(render->value("blendMode", static_cast<int>(blendMode_)));
     }
 
@@ -388,6 +391,7 @@ void BaseObject::LoadFromJson(const std::string &folderPath, const std::string &
 
     isLighting_ = objectData_->Load<bool>("isLighting", true);
     cameraFadeEnabled_ = objectData_->Load<bool>("cameraFade", true);
+    hiddenCameras_ = objectData_->Load<std::vector<std::string>>("hiddenCameras", {});
     blendMode_ = static_cast<BlendMode>(objectData_->Load<int>("blendMode", int(BlendMode::Normal)));
 
     LoadParentChildRelationship();

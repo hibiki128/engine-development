@@ -14,6 +14,7 @@ namespace Hagine {
 ///   - attachments : 光源・パーティクルをオブジェクトに付けた親子付け
 ///   - particles   : 「シーンへの配置」で置いた GPU パーティクル（ParticleCSSpawner で「シーンに保存する」が付いた物）
 ///   - cameras     : CameraManager のカメラ（デバッグカメラを除く）と使用中のカメラ名
+///   - renderTextures : 描画テクスチャ（設定・スプライト・ポストエフェクト）
 ///
 /// 保存されるのは BaseObjectManager が所有するオブジェクトのうち「シーンに保存する」が付いた物だけ。
 /// Register で登録したゲーム側のオブジェクトは対象外。
@@ -51,6 +52,13 @@ class SceneSerializer
     /// <param name="sceneName">シーン名</param>
     /// <returns>bool: 書き出せたら true</returns>
     bool SaveCameras(const std::string &sceneName);
+
+    /// <summary>
+    /// シーンファイルの描画テクスチャだけを今の内容で書き換える（ファイルが無ければ描画テクスチャだけのファイルを作る）
+    /// </summary>
+    /// <param name="sceneName">シーン名</param>
+    /// <returns>bool: 書き出せたら true</returns>
+    bool SaveRenderTextures(const std::string &sceneName);
 
     /// <summary>
     /// シーンファイルを読み込み、今の所有オブジェクトを置き換える（ゲーム側のオブジェクトには触れない）
@@ -111,6 +119,16 @@ class SceneSerializer
     /// <param name="sceneName">シーン名</param>
     /// <param name="notify">結果をトーストで知らせるか（自動読み込みでは出さない）</param>
     bool LoadInternal(const std::string &sceneName, bool notify);
+
+    /// <summary>
+    /// シーンファイルの1項目だけを書き換える（他の項目はそのまま残す）
+    /// </summary>
+    /// <param name="sceneName">シーン名</param>
+    /// <param name="key">項目名</param>
+    /// <param name="value">書く中身</param>
+    /// <param name="label">知らせに出す名前</param>
+    /// <returns>bool: 書き出せたら true</returns>
+    bool SavePart(const std::string &sceneName, const std::string &key, const nlohmann::json &value, const std::string &label);
 
 #ifdef USE_IMGUI
     /// <summary>保存ダイアログの中身</summary>

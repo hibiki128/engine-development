@@ -20,10 +20,12 @@
 #include <asset/AssetPath.h>
 #include "utility/edit/animation/AnimationStateMachineEditor.h"
 #include <graphics/texture/TextureManager.h>
+#include <camera/CameraManager.h>
 #include <render/target/RenderTextureManager.h>
 #include <render/material/MaterialGraphManager.h>
 #include <imgui_internal.h>
 #include <implot.h>
+#include <algorithm>
 #include <cmath>
 #endif // DEBUG
 
@@ -425,6 +427,30 @@ void BaseObject::DebugObject() {
             ImGui::SetItemTooltip("カメラが近づくと網目状に透けていき、最後は見えなくなります（影は残ります）。\n"
                                   "地形や床など、透けてほしくない物はオフにします。\n"
                                   "距離などの設定は「描画システム」窓の「カメラに近い物を透けさせる」");
+
+            ImGui::Spacing();
+
+            // ---- 映すカメラ ----
+            SectionHeader("[ 映すカメラ ]", DebugTheme::kAccentGreen);
+            {
+                CameraManager *pCameraManager = CameraManager::GetInstance();
+                std::vector<std::string> cameraNames = pCameraManager->GetCameraNames();
+                std::sort(cameraNames.begin(), cameraNames.end());
+                // 見つからないカメラも並べる
+                for (const std::string &hidden : hiddenCameras_) {
+                    if (std::find(cameraNames.begin(), cameraNames.end(), hidden) == cameraNames.end()) {
+                        cameraNames.push_back(hidden);
+                    }
+                }
+                for (const std::string &cameraName : cameraNames) {
+                    bool visible = IsVisibleInCamera(cameraName);
+                    const std::string label = (pCameraManager->Find(cameraName) ? cameraName : cameraName + " (見つかりません)") +
+                                              "##camVisible_" + cameraName;
+                    if (AccentCheckbox(label.c_str(), &visible, DebugTheme::kAccentGreen)) {
+                        SetVisibleInCamera(cameraName, visible);
+                    }
+                }
+            }
 
             ImGui::Spacing();
 

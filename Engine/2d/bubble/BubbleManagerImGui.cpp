@@ -1,6 +1,7 @@
 #include "BubbleManager.h"
 #ifdef USE_IMGUI
 #include "../SpriteManager.h"
+#include "WinApp.h"
 #include "imgui.h"
 #include "utility/debug/imgui/AssetDragDrop.h"
 #include "utility/debug/imgui/ImGuiNotification.h"
@@ -46,8 +47,17 @@ constexpr const char *kPreviewTextKey = "__bubble_preview__"; // プレビュー
 constexpr const char *kWhiteTexture = "debug/white1x1.png";   // 本体の画像が無いときの白
 constexpr float kListWidth = 200.0f;                          // 一覧の幅
 constexpr float kSettingsWidth = 380.0f;                      // 設定欄の幅
+constexpr ImU32 kSceneOutlineColor = IM_COL32(120, 190, 255, 230); // シーンの絵で掴める吹き出しの枠
 
 ImVec2 ToImVec2(const Vector2 &v) { return {v.x, v.y}; }
+
+/// <summary>
+/// 掴んで動かす位置（追従先が画面なら画面の位置、それ以外は画面上のずれ）
+/// </summary>
+Vector2 &DragPosition(BubbleInstance &instance)
+{
+    return instance.targetKind == BubbleTargetKind::Screen ? instance.screenPosition : instance.offset;
+}
 
 /// <summary>
 /// 列挙をコンボで選択
@@ -289,6 +299,106 @@ void BubbleManager::DrawEditor()
         }
         ImGui::EndTabBar();
     }
+#endif // USE_IMGUI
+}
+
+bool BubbleManager::UpdateSceneDrag(const Vector2 &imageMin, const Vector2 &imageSize, bool sceneHovered)
+{
+#ifdef USE_IMGUI
+    if (imageSize.x <= 0.0f || imageSize.y <= 0.0f)
+    {
+        draggingId_ = 0;
+        return false;
+    }
+
+    // シーンの絵は画面全体（仮想解像度）を縮めた物なので、比で吹き出しの座標へ戻す
+    const Vector2 scale = {imageSize.x / static_cast<float>(WinApp::GetVirtualWidth()),
+                           imageSize.y / static_cast<float>(WinApp::GetVirtualHeight())};
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const Vector2 cursor = {(mouse.x - imageMin.x) / scale.x, (mouse.y - imageMin.y) / scale.y};
+    auto toImage = [&](const Vector2 &p) { return ImVec2(imageMin.x + p.x * scale.x, imageMin.y + p.y * scale.y); };
+    ImDrawList *drawList = ImGui::GetWindowDrawList();
+
+    // 掴んでいる間
+    if (draggingId_ != 0)
+    {
+        ActiveBubble *bubble = Find(draggingId_);
+        if (!bubble || !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        {
+            draggingId_ = 0;
+            return true;
+        }
+        const Vector2 moved = dragStartPosition_ + (cursor - dragStartMouse_);
+        const Vector2 position = {std::round(moved.x), std::round(moved.y)};
+        Vector2 &shown = DragPosition(bubble->instance);
+        if (shown.x != position.x || shown.y != position.y)
+        {
+            shown = position;
+            BubbleInstance *saved = GetLibrary().FindInstance(bubble->instance.name);
+            if (saved && saved->targetKind == bubble->instance.targetKind)
+            {
+                DragPosition(*saved) = position;
+                MarkDirty();
+            }
+        }
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+        if (bubble->hasRect)
+        {
+            drawList->AddRect(toImage(bubble->bodyMin), toImage(bubble->bodyMax), kSceneOutlineColor, 0.0f, 0, 2.0f);
+        }
+        return true;
+    }
+    if (!sceneHovered)
+    {
+        return false;
+    }
+
+    // 上に描かれている物（後から出した物）から探す
+    ActiveBubble *hovered = nullptr;
+    for (auto it = bubbles_.rbegin(); it != bubbles_.rend(); ++it)
+    {
+        if (!it->closing && it->hasRect && cursor.x >= it->bodyMin.x && cursor.x <= it->bodyMax.x &&
+            cursor.y >= it->bodyMin.y && cursor.y <= it->bodyMax.y)
+        {
+            hovered = &*it;
+            break;
+        }
+    }
+    if (!hovered)
+    {
+        return false;
+    }
+    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    const ImVec2 rectMin = toImage(hovered->bodyMin);
+    drawList->AddRect(rectMin, toImage(hovered->bodyMax), kSceneOutlineColor, 0.0f, 0, 1.0f);
+    const ImVec2 labelSize = ImGui::CalcTextSize(hovered->instance.name.c_str());
+    const ImVec2 labelMin = ImVec2(rectMin.x, rectMin.y - labelSize.y - 4.0f);
+    drawList->AddRectFilled(labelMin, ImVec2(labelMin.x + labelSize.x + 8.0f, rectMin.y), IM_COL32(20, 20, 24, 200));
+    drawList->AddText(ImVec2(labelMin.x + 4.0f, labelMin.y + 2.0f), kSceneOutlineColor, hovered->instance.name.c_str());
+    if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    {
+        return false;
+    }
+
+    // 掴み始め。窓の一覧でもその出し方を選ぶ
+    draggingId_ = hovered->id;
+    dragStartMouse_ = cursor;
+    dragStartPosition_ = DragPosition(hovered->instance);
+    const std::vector<BubbleInstance> &instances = GetLibrary().instances;
+    for (size_t i = 0; i < instances.size(); ++i)
+    {
+        if (instances[i].name == hovered->instance.name)
+        {
+            selectedInstance_ = static_cast<int>(i);
+            break;
+        }
+    }
+    return true;
+#else
+    static_cast<void>(imageMin);
+    static_cast<void>(imageSize);
+    static_cast<void>(sceneHovered);
+    return false;
 #endif // USE_IMGUI
 }
 
@@ -579,6 +689,29 @@ void BubbleManager::DrawInstanceDetails(BubbleInstance &instance)
     if (changed)
     {
         MarkDirty();
+        SyncShown(instance);
+    }
+}
+
+void BubbleManager::SyncShown(const BubbleInstance &instance)
+{
+    for (ActiveBubble &bubble : bubbles_)
+    {
+        if (bubble.closing || bubble.instance.name != instance.name)
+        {
+            continue;
+        }
+        BubbleInstance &shown = bubble.instance;
+        shown.targetKind = instance.targetKind;
+        shown.target = instance.target;
+        shown.worldOffset = instance.worldOffset;
+        shown.screenPosition = instance.screenPosition;
+        shown.offset = instance.offset;
+        shown.pivot = instance.pivot;
+        shown.showTail = instance.showTail;
+        shown.tailPosition = instance.tailPosition;
+        shown.tailFlip = instance.tailFlip;
+        shown.motion = instance.motion;
     }
 }
 

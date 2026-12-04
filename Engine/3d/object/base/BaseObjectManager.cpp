@@ -403,7 +403,10 @@ void BaseObjectManager::Draw(const ViewProjection &viewProjection)
     instancing->Begin();
     for (auto &[name, obj] : objects_)
     {
-        obj->Draw(viewProjection);
+        if (obj->IsDrawnInCurrentView())
+        {
+            obj->Draw(viewProjection);
+        }
     }
     instancing->Flush(viewProjection);
 
@@ -2316,6 +2319,7 @@ nlohmann::json BaseObjectManager::CaptureObjectState(BaseObject *obj) const
     s["shouldSave"] = obj->GetShouldSave();
     s["isModelDraw"] = obj->GetIsModelDraw();
     s["isLighting"] = obj->GetLighting();
+    s["hiddenCameras"] = obj->GetHiddenCameras();
     s["prefabSource"] = obj->GetPrefabSource();
 
     // マテリアルごとのテクスチャと色
@@ -2444,6 +2448,10 @@ void BaseObjectManager::ApplyObjectState(BaseObject *obj, const nlohmann::json &
     if (s.contains("isLighting"))
     {
         obj->GetLighting() = s["isLighting"].get<bool>();
+    }
+    if (s.contains("hiddenCameras") && s["hiddenCameras"].is_array())
+    {
+        obj->SetHiddenCameras(s["hiddenCameras"].get<std::vector<std::string>>());
     }
     if (s.contains("prefabSource"))
     {

@@ -1719,6 +1719,14 @@ void ImGuiManager::ShowSceneWindow(OffScreen *offScreen, const std::string &scen
     // 他の ImGui ウィンドウがシーンウィンドウの上に重なっているとき、その上でのクリックで
     // シーンのオブジェクト選択を誤発火させないよう、シーンウィンドウのホバー状態を渡す。
     bool sceneHovered = ImGui::IsWindowHovered();
+    // 吹き出しの窓を開いている間は、表示中の吹き出しを掴んで動かせる（ギズモの上は除く。掴んだクリックで奥の物は選ばない）
+    if (showBubbleView_) {
+        const bool overGizmo = !pImGuizmoManager_->GetSelectedNames().empty() && (ImGuizmo::IsOver() || ImGuizmo::IsUsing());
+        if (BubbleManager::GetInstance()->UpdateSceneDrag({actualScenePos_.x, actualScenePos_.y},
+                                                          {sceneTextureSize_.x, sceneTextureSize_.y}, sceneHovered && !overGizmo)) {
+            sceneHovered = false;
+        }
+    }
     // ライト・カメラ等のアイコンのクリックは、ギズモのクリック選択より先に処理する（押したら奥の物は選ばない）
     UpdateSceneIcons(actualScenePos_, sceneTextureSize_, sceneHovered);
     pImGuizmoManager_->Update(actualScenePos_, sceneTextureSize_, sceneHovered);

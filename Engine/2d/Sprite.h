@@ -5,10 +5,12 @@
 #include "wrl.h"
 #include <WinApp.h>
 #include <graphics/srv/SrvManager.h>
+#include <memory>
 #include <resource/FrameUploadBuffer.h>
 
 namespace Hagine {
 class SpriteCommon;
+class SpriteEffect;
 enum class BlendMode;
 
 /// <summary>
@@ -29,7 +31,7 @@ class Sprite
 
     // SRVインデックスを持つので、コピーすると同じ番号を二重に返すことになる。
     // 実際どこでも unique_ptr でしか持っていないが、間違って増やせないようにしておく
-    Sprite() = default;
+    Sprite();
     Sprite(const Sprite &) = delete;
     Sprite &operator=(const Sprite &) = delete;
 
@@ -64,7 +66,8 @@ class Sprite
     const Vector2 &GetTexLeftTop() const { return textureLeftTop_; }
     const Vector2 &GetTexSize() const { return textureSize_; }
     uint32_t &GetInstanceCount() { return instanceCount_; }
-    Matrix4x4 GetUVTransform() { return pMaterialData_->uvTransform; }
+    const std::string &GetTexturePath() const { return fullpath_; }
+    Matrix4x4 GetUVTransform() const;
     Vector2 GetUVPosition() { return uvPosition_; }
     Vector2 GetUVSize() { return uvSize_; }
     float GetUVRotate() { return uvRotate_; }
@@ -125,6 +128,26 @@ class Sprite
         hasBlendMode_ = true;
     }
 
+    /// ===================================================
+    /// ポストエフェクト
+    /// ===================================================
+
+    /// <summary>
+    /// ポストエフェクトを掛けられるようにする（既にあればそれを返す）
+    /// </summary>
+    /// <returns>SpriteEffect*: GetOffScreen()->AddEffect でエフェクトを足す</returns>
+    SpriteEffect *EnableEffect();
+
+    /// <summary>
+    /// ポストエフェクトを外す
+    /// </summary>
+    void DisableEffect();
+
+    /// <summary>
+    /// ポストエフェクト（掛けていなければ nullptr）
+    /// </summary>
+    SpriteEffect *GetEffect() const { return effect_.get(); }
+
   private:
     /// <summary>
     /// 描く先の幅
@@ -144,7 +167,8 @@ class Sprite
     /// 更新処理
     /// </summary>
     /// <param name="isbackmost_">背面フラグ</param>
-    void Update(bool isbackmost_);
+    /// <param name="useEffect">ポストエフェクトの結果を貼るか</param>
+    void Update(bool isbackmost_, bool useEffect);
 
     /// <summary>
     /// 頂点データを作成
@@ -212,5 +236,7 @@ class Sprite
     float uvRotate_ = 0.0f;             // UV回転角度
     Vector2 uvSize_ = {1.0f, 1.0f};     // UVサイズ
     Vector2 uvPosition_ = {0.0f, 0.0f}; // UV座標
+
+    std::unique_ptr<SpriteEffect> effect_; // ポストエフェクト（掛けていなければ null）
 };
 } // namespace Hagine

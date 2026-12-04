@@ -282,6 +282,11 @@ class SpriteManager
     /// <summary>詳細の「UV」</summary>
     void DrawSpriteUV(SpriteData *spriteData);
 
+    /// <summary>
+    /// 詳細の「エフェクト」（ポストエフェクトの有無・解像度・一覧）
+    /// </summary>
+    void DrawSpriteEffect(SpriteData *spriteData);
+
     /// <summary>保存・読み込み（全シーン共通の保存先）</summary>
     void DrawSpriteFileSection();
 

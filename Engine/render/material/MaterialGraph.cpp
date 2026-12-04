@@ -22,6 +22,7 @@ const std::vector<MaterialNodeDesc> &Table()
     static const std::vector<MaterialNodeDesc> table = {
         {T::Output, "Output", "出力", "出力", {"ベースカラー", "アルファ", "自己発光"}, {kOne, kOne, kZero}, {K::Value, K::Value, K::Value}, {}},
         {T::UV, "UV", "UV", "入力", {}, {}, {}, {"UV"}},
+        {T::ScreenUV, "ScreenUV", "画面のUV", "入力", {}, {}, {}, {"UV"}},
         {T::WorldPosition, "WorldPosition", "ワールド座標", "入力", {}, {}, {}, {"座標"}},
         {T::Normal, "Normal", "法線", "入力", {}, {}, {}, {"法線"}},
         {T::ViewDirection, "ViewDirection", "視線の向き", "入力", {}, {}, {}, {"向き"}},
@@ -117,6 +118,13 @@ ConstantBuffer<MaterialGraphParams> gGraph : register(b7);
 float4 GraphBroadcast(float v)
 {
     return float4(v, v, v, v);
+}
+
+// 今描いているカメラの画面上の位置（左上 0、右下 1）
+float2 GraphScreenUV(float3 worldPosition)
+{
+    const float4 clip = mul(float4(worldPosition, 1.0f), gCamera.viewProjection);
+    return clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
 }
 
 float GraphHash21(float2 p)
@@ -468,6 +476,9 @@ bool MaterialGraph::GenerateHlsl(std::string &outSource, MaterialGraphLayout &ou
             break;
         case MaterialNodeType::UV:
             emit("uv0");
+            break;
+        case MaterialNodeType::ScreenUV:
+            emit("float4(GraphScreenUV(input.worldPosition), 0.0f, 0.0f)");
             break;
         case MaterialNodeType::WorldPosition:
             emit("float4(input.worldPosition, 1.0f)");

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <camera/CameraManager.h>
 #include <format>
+#include <object/base/BaseObjectManager.h>
+#include <utility/scene/SceneSerializer.h>
 #include <icon/IconsFontAwesome5.h>
 #include <imgui.h>
 #include <imgui_stdlib.h>
@@ -86,6 +88,11 @@ void RenderTextureManager::DrawList()
         }
         ImGui::EndPopup();
     }
+    if (NeutralButton("保存##rtSave", ImVec2(-1.0f, 0.0f)))
+    {
+        SceneSerializer::GetInstance()->SaveRenderTextures(SceneSerializer::CurrentSceneName());
+    }
+    ImGui::SetItemTooltip("今のシーンファイルに書く（Ctrl+S でも入る）");
 
     ImGui::Separator();
     for (const auto &target : targets_)
@@ -141,11 +148,13 @@ void RenderTextureManager::DrawDetails(RenderTexture &target)
     }
     ImGui::SetItemTooltip("テクスチャ名をコピー");
 
-    if (editSize_[0] == 0)
+    const bool screenSized = settings.followScreen && settings.fitObject.empty();
+    if (editSize_[0] == 0 || screenSized)
     {
         editSize_[0] = static_cast<int>(settings.width);
         editSize_[1] = static_cast<int>(settings.height);
     }
+    ImGui::BeginDisabled(screenSized);
     ImGui::SetNextItemWidth(200.0f);
     ImGui::InputInt2("大きさ", editSize_);
     ImGui::SameLine();
@@ -156,6 +165,7 @@ void RenderTextureManager::DrawDetails(RenderTexture &target)
         target.Resize(static_cast<uint32_t>((std::max)(editSize_[0], 1)), static_cast<uint32_t>((std::max)(editSize_[1], 1)));
         editSize_[0] = 0;
     }
+    ImGui::EndDisabled();
     ImGui::EndDisabled();
 
     // 背景色はマウスを離したときに反映（描画先を作り直す）
@@ -181,31 +191,74 @@ void RenderTextureManager::DrawDetails(RenderTexture &target)
     ImGui::SeparatorText("カメラ");
     CameraManager *pCameraManager = CameraManager::GetInstance();
     const bool missing = !settings.cameraName.empty() && !pCameraManager->Find(settings.cameraName);
-    const std::string preview = settings.cameraName.empty() ? std::string("(なし)") : settings.cameraName + (missing ? " (見つかりません)" : "");
+    std::string preview = settings.cameraName.empty() ? std::string("(なし)") : settings.cameraName + (missing ? " (見つかりません)" : "");
+    if (settings.followScreen)
+    {
+        preview = "(メイン画面)";
+    }
     ImGui::SetNextItemWidth(200.0f);
     if (ImGui::BeginCombo("##rtCamera", preview.c_str()))
     {
-        if (ImGui::Selectable("(なし)", settings.cameraName.empty()))
+        if (ImGui::Selectable("(なし)", !settings.followScreen && settings.cameraName.empty()))
         {
+            settings.followScreen = false;
             settings.cameraName.clear();
         }
+        if (ImGui::Selectable("(メイン画面)", settings.followScreen))
+        {
+            settings.followScreen = true;
+            settings.cameraName.clear();
+        }
+        ImGui::SetItemTooltip("メイン画面と同じ視点");
         for (const std::string &name : pCameraManager->GetCameraNames())
         {
-            if (ImGui::Selectable(name.c_str(), name == settings.cameraName))
+            if (ImGui::Selectable(name.c_str(), !settings.followScreen && name == settings.cameraName))
             {
+                settings.followScreen = false;
                 settings.cameraName = name;
             }
         }
         ImGui::EndCombo();
     }
-    ImGui::BeginDisabled(settings.cameraName.empty());
+    ImGui::BeginDisabled(!settings.followScreen && settings.cameraName.empty());
     ImGui::SameLine();
     ImGui::Checkbox("空", &settings.drawSky);
     ImGui::SameLine();
     ImGui::Checkbox("物", &settings.drawObjects);
     ImGui::SameLine();
     ImGui::Checkbox("粒", &settings.drawParticles);
+    ImGui::SameLine();
+    ImGui::Checkbox("貼り先を除く", &settings.hideUsers);
+    ImGui::SetItemTooltip("この描画テクスチャを貼った物を映さない");
     ImGui::EndDisabled();
+
+    // メイン画面の視点で合わせる板
+    if (settings.followScreen)
+    {
+        BaseObjectManager *pObjectManager = BaseObjectManager::GetInstance();
+        const bool boardMissing = !settings.fitObject.empty() && !pObjectManager->GetObjectByName(settings.fitObject);
+        const std::string boardPreview =
+            settings.fitObject.empty() ? std::string("(画面全体)") : settings.fitObject + (boardMissing ? " (見つかりません)" : "");
+        ImGui::SetNextItemWidth(200.0f);
+        if (ImGui::BeginCombo("板", boardPreview.c_str()))
+        {
+            if (ImGui::Selectable("(画面全体)", settings.fitObject.empty()))
+            {
+                settings.fitObject.clear();
+            }
+            std::vector<std::string> objectNames = pObjectManager->GetObjectNames();
+            std::sort(objectNames.begin(), objectNames.end());
+            for (const std::string &name : objectNames)
+            {
+                if (ImGui::Selectable(name.c_str(), name == settings.fitObject))
+                {
+                    settings.fitObject = name;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("この板の UV に合わせて映す");
+    }
 
     // ---- スプライト ----
     ImGui::SeparatorText("スプライト");

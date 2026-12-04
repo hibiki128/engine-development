@@ -6,6 +6,7 @@
 #include <format>
 #include <graphics/texture/TextureManager.h>
 #include <icon/IconsFontAwesome5.h>
+#include <render/target/SpriteEffect.h>
 #include <utility/debug/imgui/ImGuiNotification.h>
 #ifdef USE_IMGUI
 #include "utility/debug/imgui/ImGuizmoManager.h"
@@ -780,6 +781,11 @@ void SpriteManager::DrawSpriteDetails(SpriteData *sprite)
             DrawSpriteUV(sprite);
             ImGui::EndTabItem();
         }
+        if (ImGui::BeginTabItem("エフェクト"))
+        {
+            DrawSpriteEffect(sprite);
+            ImGui::EndTabItem();
+        }
         ImGui::EndTabBar();
     }
     ImGui::PopID();
@@ -1095,6 +1101,53 @@ void SpriteManager::DrawSpriteUV(SpriteData *sprite)
         body->SetUVPosition({0.0f, 0.0f});
         body->SetUVRotate(0.0f);
     }
+}
+
+void SpriteManager::DrawSpriteEffect(SpriteData *sprite)
+{
+    Sprite *body = sprite->sprite.get();
+    SpriteEffect *pEffect = body->GetEffect();
+
+    bool enabled = pEffect != nullptr;
+    if (ImGui::Checkbox("ポストエフェクトを掛ける##spriteEffect", &enabled))
+    {
+        if (enabled)
+        {
+            pEffect = body->EnableEffect();
+        }
+        else
+        {
+            body->DisableEffect();
+            pEffect = nullptr;
+        }
+    }
+    if (!pEffect)
+    {
+        return;
+    }
+
+    // 解像度（元の画像の大きさに掛ける倍率）
+    static constexpr float kScales[] = {0.5f, 1.0f, 2.0f, 4.0f};
+    static constexpr const char *kScaleNames[] = {"x0.5", "x1", "x2", "x4"};
+    int scaleIndex = 1;
+    for (int i = 0; i < IM_ARRAYSIZE(kScales); ++i)
+    {
+        if (pEffect->GetResolutionScale() == kScales[i])
+        {
+            scaleIndex = i;
+        }
+    }
+    RowLabel("解像度");
+    ImGui::SetNextItemWidth(120.0f);
+    if (ImGui::Combo("##effectScale", &scaleIndex, kScaleNames, IM_ARRAYSIZE(kScaleNames)))
+    {
+        pEffect->SetResolutionScale(kScales[scaleIndex]);
+    }
+
+    ImGui::Spacing();
+    ImGui::PushID("spriteEffects");
+    pEffect->GetOffScreen()->DrawEffectList();
+    ImGui::PopID();
 }
 
 void SpriteManager::DrawSpriteFileSection()

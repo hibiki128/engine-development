@@ -38,9 +38,12 @@ struct RenderTextureSettings
     Vector4 clearColor = {0.0f, 0.0f, 0.0f, 1.0f}; // 背景色
     bool active = true;                            // 毎フレーム描き直すか
     std::string cameraName;                        // 3D を映すカメラ（空なら映さない）
+    bool followScreen = false;                     // メイン画面と同じ視点・大きさで映すか（カメラより優先）
+    std::string fitObject;                         // メイン画面の視点で、この板の UV 0〜1 を全体に映す（空なら画面全体）
     bool drawSky = true;                           // 空を描くか
     bool drawObjects = true;                       // オブジェクトを描くか
     bool drawParticles = true;                     // パーティクルを描くか
+    bool hideUsers = true;                         // この描画テクスチャを貼った物を映さないか
     bool toneMap = false;                          // トーンマップを掛けるか
 };
 
@@ -60,6 +63,14 @@ class RenderTexture
     /// <param name="width">幅</param>
     /// <param name="height">高さ</param>
     RenderTexture(const std::string &name, uint32_t width, uint32_t height);
+
+    /// <summary>
+    /// コンストラクタ（テクスチャ名を登録しない内部用）
+    /// </summary>
+    /// <param name="width">幅</param>
+    /// <param name="height">高さ</param>
+    /// <param name="clearColor">背景色</param>
+    RenderTexture(uint32_t width, uint32_t height, const Vector4 &clearColor);
 
     /// <summary>
     /// デストラクタ（GPU のリソースは数フレーム預けてから解放）
@@ -166,6 +177,18 @@ class RenderTexture
     void SetCamera(const std::string &cameraName) { settings_.cameraName = cameraName; }
 
     /// <summary>
+    /// メイン画面と同じ視点・大きさで映すかを設定（画面の UV で貼る用）
+    /// </summary>
+    /// <param name="follow">合わせるなら true</param>
+    void SetFollowScreen(bool follow) { settings_.followScreen = follow; }
+
+    /// <summary>
+    /// メイン画面の視点で、板の UV 0〜1 を全体に映すようにする（空で画面全体）
+    /// </summary>
+    /// <param name="objectName">板にするオブジェクトの名前</param>
+    void SetFitObject(const std::string &objectName) { settings_.fitObject = objectName; }
+
+    /// <summary>
     /// 毎フレーム描き直すか（止めると最後の絵のまま）
     /// </summary>
     void SetActive(bool active) { settings_.active = active; }
@@ -195,6 +218,11 @@ class RenderTexture
     /// 描いた結果の GPU ハンドル（ImGui 表示用）
     /// </summary>
     D3D12_GPU_DESCRIPTOR_HANDLE GetResultHandle() const;
+
+    /// <summary>
+    /// 描いた結果の SRV 番号
+    /// </summary>
+    uint32_t GetResultSrvIndex() const;
 
     /// <summary>
     /// 一度でも描いたか
@@ -244,6 +272,14 @@ class RenderTexture
     void BuildCameraViewProjection(const ViewProjection &source);
 
     /// <summary>
+    /// 目の位置から板を窓にして見るビュー射影を作る（板の UV 0〜1 が描画テクスチャ全体になる）
+    /// </summary>
+    /// <param name="eye">目になるカメラ</param>
+    /// <param name="boardName">板にするオブジェクトの名前</param>
+    /// <returns>作れたか（板が無い・裏から見ている・つぶれているときは false）</returns>
+    bool BuildBoardViewProjection(const ViewProjection &eye, const std::string &boardName);
+
+    /// <summary>
     /// リソースの状態を変える
     /// </summary>
     static void Transition(ID3D12GraphicsCommandList *pCommandList, ID3D12Resource *pResource,
@@ -251,6 +287,7 @@ class RenderTexture
 
     std::string name_;              // 名前
     RenderTextureSettings settings_; // 設定
+    bool bindTexture_ = true;       // テクスチャ名で引けるようにするか
 
     std::vector<std::unique_ptr<RenderTextureSprite>> sprites_;                            // スプライト（描画順）
     std::vector<std::pair<std::string, std::function<void(const ViewProjection &)>>> draws_; // コードからの描画

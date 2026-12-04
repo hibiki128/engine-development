@@ -5,6 +5,7 @@
 #include <vector>
 
 namespace Hagine {
+class SpriteEffect;
 
 /// <summary>
 /// 描画テクスチャの一覧と毎フレームの描画をまとめる
@@ -64,24 +65,36 @@ class RenderTextureManager
     void RenderAll(const ViewProjection &mainViewProjection);
 
     /// <summary>
-    /// GPU が使い終わるまで預かる
+    /// スプライトのポストエフェクトを毎フレームの描画に加える（SpriteEffect から呼ぶ）
+    /// </summary>
+    /// <param name="pEffect">対象</param>
+    void AddSpriteEffect(SpriteEffect *pEffect);
+
+    /// <summary>
+    /// スプライトのポストエフェクトを毎フレームの描画から外す（SpriteEffect から呼ぶ）
+    /// </summary>
+    /// <param name="pEffect">対象</param>
+    void RemoveSpriteEffect(SpriteEffect *pEffect);
+
+    /// <summary>
+    /// GPU が使い終わるまで預かる（終了処理の後はすぐ手放す）
     /// </summary>
     template <typename T>
     void Retire(std::unique_ptr<T> object)
     {
-        if (object)
+        if (object && !finalized_)
         {
             retired_.push_back({std::shared_ptr<void>(std::move(object)), kRetireFrames});
         }
     }
 
     /// <summary>
-    /// GPU が使い終わるまで預かる
+    /// GPU が使い終わるまで預かる（終了処理の後はすぐ手放す）
     /// </summary>
     template <typename T>
     void Retire(Microsoft::WRL::ComPtr<T> object)
     {
-        if (object)
+        if (object && !finalized_)
         {
             T *pRaw = object.Detach();
             retired_.push_back({std::shared_ptr<void>(pRaw, [](void *p) { static_cast<T *>(p)->Release(); }), kRetireFrames});
@@ -143,7 +156,9 @@ class RenderTextureManager
 
     std::vector<RetiredEntry> retired_;                    // 預かり物（描画テクスチャより後に破棄されるよう先に置く）
     std::vector<std::unique_ptr<RenderTexture>> targets_; // 描画テクスチャ（作った順）
+    std::vector<SpriteEffect *> spriteEffects_;            // スプライトのポストエフェクト（所有はスプライト）
     bool warnedViewShortage_ = false;                      // カメラの枠が足りない旨を出したか
+    bool finalized_ = false;                               // 終了処理を済ませたか
 
 #ifdef USE_IMGUI
     std::string selected_;               // 選択中の描画テクスチャ

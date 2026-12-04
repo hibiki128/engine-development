@@ -1,4 +1,5 @@
 #include "RenderTextureManager.h"
+#include "SpriteEffect.h"
 #include <algorithm>
 #include <debug/log/Logger.h>
 #include <particle/ParticleEmitter.h>
@@ -107,7 +108,7 @@ void RenderTextureManager::RenderAll(const ViewProjection &mainViewProjection)
             if (nextView < RenderView::kMaxViews)
             {
                 viewIndex = nextView++;
-                anyCamera = anyCamera || !target->GetSettings().cameraName.empty();
+                anyCamera = anyCamera || target->GetSettings().followScreen || !target->GetSettings().cameraName.empty();
             }
             else if (!warnedViewShortage_)
             {
@@ -123,6 +124,12 @@ void RenderTextureManager::RenderAll(const ViewProjection &mainViewProjection)
             SceneViewRenderer::GetInstance()->EnsureFarDepth();
         }
         target->Render(mainViewProjection, viewIndex);
+    }
+
+    // スプライトのポストエフェクト（描画テクスチャの後）
+    for (SpriteEffect *pEffect : spriteEffects_)
+    {
+        pEffect->Render(mainViewProjection);
     }
 
     // GPU パーティクルの間引きを止めるか（次のフレームの Compute で見る）
@@ -168,10 +175,25 @@ int RenderTextureManager::FromJson(const json &source)
     return count;
 }
 
+void RenderTextureManager::AddSpriteEffect(SpriteEffect *pEffect)
+{
+    if (pEffect && std::find(spriteEffects_.begin(), spriteEffects_.end(), pEffect) == spriteEffects_.end())
+    {
+        spriteEffects_.push_back(pEffect);
+    }
+}
+
+void RenderTextureManager::RemoveSpriteEffect(SpriteEffect *pEffect)
+{
+    std::erase(spriteEffects_, pEffect);
+}
+
 void RenderTextureManager::Finalize()
 {
     targets_.clear();
     retired_.clear();
+    spriteEffects_.clear();
+    finalized_ = true;
 }
 
 } // namespace Hagine

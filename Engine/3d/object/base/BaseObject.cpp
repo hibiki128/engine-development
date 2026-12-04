@@ -10,6 +10,7 @@
 #include "object/Object3dInstancing.h"
 #include "render/CameraFade.h"
 #include "render/RenderCulling.h"
+#include "render/RenderView.h"
 #include "render/material/MaterialGraphManager.h"
 #include "scene/SceneManager.h"
 #include "utility/debug/imgui/DebugUIHelper.h"
@@ -141,6 +142,11 @@ void BaseObject::SetMaterialGraphParam(const std::string &name, const Vector4 &v
 }
 
 void BaseObject::Draw(const ViewProjection &viewProjection) {
+    // 今のカメラに映さない物は描かない
+    if (!IsDrawnInCurrentView()) {
+        return;
+    }
+
     // 描画専用の位置オフセット・回転オフセットを一時的に適用する。
     // これらは描画時のみ反映し、ゲームプレイで参照する transform_ の値は描画後に元へ戻す
     Vector3 originalPosition;
@@ -188,6 +194,53 @@ void BaseObject::Draw(const ViewProjection &viewProjection) {
     if (applyRenderTransform) {
         RestoreRenderTransform(originalPosition, originalRotation);
     }
+}
+
+bool BaseObject::IsVisibleInCamera(const std::string &cameraName) const {
+    return std::find(hiddenCameras_.begin(), hiddenCameras_.end(), cameraName) == hiddenCameras_.end();
+}
+
+void BaseObject::SetVisibleInCamera(const std::string &cameraName, bool visible) {
+    if (cameraName.empty()) {
+        return;
+    }
+    if (visible) {
+        std::erase(hiddenCameras_, cameraName);
+    } else if (IsVisibleInCamera(cameraName)) {
+        hiddenCameras_.push_back(cameraName);
+    }
+}
+
+bool BaseObject::UsesTexture(const std::string &texturePath) const {
+    if (texturePath.empty() || !obj3d_) {
+        return false;
+    }
+    // マテリアルのテクスチャ
+    for (uint32_t i = 0; i < static_cast<uint32_t>(obj3d_->GetMaterialCount()); ++i) {
+        if (obj3d_->GetTextureFilePath(i) == texturePath) {
+            return true;
+        }
+    }
+    // マテリアルグラフのテクスチャノード
+    if (MaterialGraphInstance *pGraph = obj3d_->GetMaterialGraph()) {
+        if (const MaterialGraphManager::Entry *pEntry = MaterialGraphManager::GetInstance()->Get(pGraph->GetGraphName())) {
+            for (const MaterialNode &node : pEntry->graph.GetNodes()) {
+                if (node.type == MaterialNodeType::Texture && node.texture == texturePath) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool BaseObject::IsDrawnInCurrentView() const {
+    const std::string &cameraName = RenderView::CurrentCamera();
+    if (!cameraName.empty() && !hiddenCameras_.empty() && !IsVisibleInCamera(cameraName)) {
+        return false;
+    }
+    const std::string &excludedTexture = RenderView::ExcludedTexture();
+    return excludedTexture.empty() || !UsesTexture(excludedTexture);
 }
 
 void BaseObject::CopyPropertiesFrom(const BaseObject &source) {

@@ -786,6 +786,9 @@
     <ClCompile Include="Engine\render\target\RenderTextureManagerImGui.cpp">
       <Filter>Engine\render\target</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\render\target\SpriteEffect.cpp">
+      <Filter>Engine\render\target</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\render\material\MaterialGraph.cpp">
       <Filter>Engine\render\material</Filter>
     </ClCompile>
@@ -1518,6 +1521,9 @@
       <Filter>Engine\render\target</Filter>
     </ClInclude>
     <ClInclude Include="Engine\render\target\RenderTextureManager.h">
+      <Filter>Engine\render\target</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\render\target\SpriteEffect.h">
       <Filter>Engine\render\target</Filter>
     </ClInclude>
     <ClInclude Include="Engine\render\material\MaterialGraph.h">

@@ -12,6 +12,7 @@
 #include <utility/debug/imgui/ImGuiNotification.h>
 #include <browser/ShowFolder.h>
 #include "render/DrawGroupManager.h"
+#include <render/target/SpriteEffect.h>
 #include <filesystem>
 #include <algorithm>
 #include <icon/IconsFontAwesome5.h>
@@ -427,6 +428,10 @@ SpriteData *SpriteManager::DuplicateSprite(const std::string &name)
     copy->isVisible = source->isVisible;
     copy->drawGroup = source->drawGroup;
     copy->instanceData = source->instanceData;
+    if (SpriteEffect *pEffect = source->sprite->GetEffect())
+    {
+        copy->sprite->EnableEffect()->FromJson(pEffect->ToJson());
+    }
     // 元と完全に重ねると掴めないので少しずらす
     for (InstanceSRT &instance : copy->instanceData)
     {
@@ -717,6 +722,10 @@ void SpriteManager::SaveAllSprites()
         // 描画グループを保存
         data->Save("drawGroup", spriteData->drawGroup);
 
+        // ポストエフェクト（掛けていなければ null）
+        const SpriteEffect *pEffect = spriteData->sprite->GetEffect();
+        data->Save("effect", pEffect ? pEffect->ToJson() : nlohmann::json());
+
         // インスタンスデータを保存する
         int instCount = static_cast<int>(spriteData->instanceData.size());
         data->Save("instanceCount", instCount);
@@ -821,6 +830,13 @@ void SpriteManager::LoadAllSprites()
             sprite->drawGroup = drawGroup;
             DrawGroupManager::GetInstance()->RegisterGroup(drawGroup);
 
+            // ポストエフェクト
+            const nlohmann::json effect = data->Load<nlohmann::json>("effect", nlohmann::json());
+            if (effect.is_object())
+            {
+                sprite->sprite->EnableEffect()->FromJson(effect);
+            }
+
             // 保存されたインスタンスデータを反映する
             for (int idx = 0; idx < savedInstCount && idx < static_cast<int>(sprite->instanceData.size()); ++idx)
             {
@@ -875,6 +891,8 @@ nlohmann::json SpriteManager::CaptureUndoState()
         s["drawGroup"] = sp->drawGroup;
         s["isVisible"] = sp->isVisible;
         s["isBackMost"] = sp->isBackMost;
+        const SpriteEffect *pEffect = sp->sprite->GetEffect();
+        s["effect"] = pEffect ? pEffect->ToJson() : json();
 
         json instances = json::array();
         for (const auto &inst : sp->instanceData)
@@ -1000,6 +1018,17 @@ void SpriteManager::RestoreUndoState(const nlohmann::json &state)
         if (s.contains("isBackMost"))
         {
             sp->isBackMost = s["isBackMost"].get<bool>();
+        }
+        if (s.contains("effect"))
+        {
+            if (s["effect"].is_object())
+            {
+                sp->sprite->EnableEffect()->FromJson(s["effect"]);
+            }
+            else
+            {
+                sp->sprite->DisableEffect();
+            }
         }
 
         // インスタンスデータの復元

@@ -14,6 +14,7 @@ enum class MaterialNodeType
 {
     Output,        // 出力
     UV,            // メッシュのUV
+    ScreenUV,      // 画面のUV
     WorldPosition, // ワールド座標
     Normal,        // 法線
     ViewDirection, // 視線の向き

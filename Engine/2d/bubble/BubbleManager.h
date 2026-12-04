@@ -113,6 +113,15 @@ class BubbleManager
     /// </summary>
     void DrawEditor();
 
+    /// <summary>
+    /// シーンの絵の上で表示中の吹き出しを掴んで動かす（同じ名前の出し方にも書く）
+    /// </summary>
+    /// <param name="imageMin">シーンの絵の左上（ImGui の座標）</param>
+    /// <param name="imageSize">シーンの絵の大きさ</param>
+    /// <param name="sceneHovered">シーンの窓にマウスが乗っているか</param>
+    /// <returns>bool: このフレームのクリックを使ったら true（奥の物を選ばない）</returns>
+    bool UpdateSceneDrag(const Vector2 &imageMin, const Vector2 &imageSize, bool sceneHovered);
+
   private:
     BubbleManager() = default;
     ~BubbleManager() = default;
@@ -258,6 +267,11 @@ class BubbleManager
     bool DrawTailPivotEditor(BubbleStyle &style);
 
     /// <summary>
+    /// 表示中の同じ名前の吹き出しへ位置・しっぽ・動きを反映
+    /// </summary>
+    void SyncShown(const BubbleInstance &instance);
+
+    /// <summary>
     /// 変更済みの印を付ける
     /// </summary>
     void MarkDirty() { dirty_ = true; }
@@ -291,6 +305,9 @@ class BubbleManager
     bool draggingTail_ = false;   // プレビューでしっぽを掴んでいるか
     int sliceDragLine_ = -1;      // 9スライスの編集で掴んでいる線（-1 で無し）
     BubbleId lastShownId_ = 0;    // エディタからゲームに出した吹き出し
+    BubbleId draggingId_ = 0;     // シーンの絵で掴んでいる吹き出し
+    Vector2 dragStartMouse_ = {};    // 掴んだときのマウスの位置 [px]
+    Vector2 dragStartPosition_ = {}; // 掴んだときの吹き出しの位置 [px]
     bool showOtherScenes_ = false; // 出し方の一覧に他のシーンの物も出すか
     std::vector<std::string> fontFiles_; // フォントの一覧
     bool fontListLoaded_ = false; // フォントの一覧を読み込み済みか

@@ -5,8 +5,11 @@
 #include <graphics/pipeline/PipelineManager.h>
 #include <graphics/texture/TextureManager.h>
 #include <MyMath.h>
+#include <render/target/SpriteEffect.h>
 
 namespace Hagine {
+Sprite::Sprite() = default;
+
 Sprite::~Sprite()
 {
     // 確保したのは変換行列用の1つ。**渡すのは予約番号なので -1 する**（+1規約）。
@@ -85,7 +88,7 @@ void Sprite::SetInstanceTransform(uint32_t index, const TransformationMatrix &tr
     }
 }
 
-void Sprite::Update(bool isBackMost)
+void Sprite::Update(bool isBackMost, bool useEffect)
 {
     // スプライトのアンカーポイントに基づいた頂点座標の範囲を計算する
     float left = 0.0f - anchorPoint_.x;
@@ -103,12 +106,19 @@ void Sprite::Update(bool isBackMost)
         std::swap(top, bottom);
     }
 
-    // テクスチャの正規化UV座標を計算する
-    const DirectX::TexMetadata &metadata = TextureManager::GetInstance()->GetMetaData(fullpath_);
-    float tex_left = textureLeftTop_.x / metadata.width;
-    float tex_right = (textureLeftTop_.x + textureSize_.x) / metadata.width;
-    float tex_top = textureLeftTop_.y / metadata.height;
-    float tex_bottom = (textureLeftTop_.y + textureSize_.y) / metadata.height;
+    // テクスチャの正規化UV座標を計算する（ポストエフェクトの結果は全体）
+    float tex_left = 0.0f;
+    float tex_right = 1.0f;
+    float tex_top = 0.0f;
+    float tex_bottom = 1.0f;
+    if (!useEffect)
+    {
+        const DirectX::TexMetadata &metadata = TextureManager::GetInstance()->GetMetaData(fullpath_);
+        tex_left = textureLeftTop_.x / metadata.width;
+        tex_right = (textureLeftTop_.x + textureSize_.x) / metadata.width;
+        tex_top = textureLeftTop_.y / metadata.height;
+        tex_bottom = (textureLeftTop_.y + textureSize_.y) / metadata.height;
+    }
 
     // 座標とUVデータを書き込む
     pVertexData_[0] = {{left, bottom, 0.0f, 1.0f}, {tex_left, tex_bottom}};
@@ -138,11 +148,30 @@ void Sprite::Update(bool isBackMost)
         pTransformationMatrixData_[0].World = world;
     }
 
-    // UV変換用の行列を作成してマテリアルデータに適用する
-    Vector3 pos = {uvPosition_.x, uvPosition_.y, 0.0f};
-    Vector3 scale = {uvSize_.x, uvSize_.y, 1.0f};
-    Vector3 rotate = {0.0f, 0.0f, uvRotate_};
-    pMaterialData_->uvTransform = MakeAffineMatrix(scale, rotate, pos);
+    // UV変換用の行列を作成してマテリアルデータに適用する（ポストエフェクトの結果は単位行列）
+    pMaterialData_->uvTransform = useEffect ? MakeIdentity4x4() : GetUVTransform();
+}
+
+Matrix4x4 Sprite::GetUVTransform() const
+{
+    const Vector3 scale = {uvSize_.x, uvSize_.y, 1.0f};
+    const Vector3 rotate = {0.0f, 0.0f, uvRotate_};
+    const Vector3 translate = {uvPosition_.x, uvPosition_.y, 0.0f};
+    return MakeAffineMatrix(scale, rotate, translate);
+}
+
+SpriteEffect *Sprite::EnableEffect()
+{
+    if (!effect_)
+    {
+        effect_ = std::make_unique<SpriteEffect>(this);
+    }
+    return effect_.get();
+}
+
+void Sprite::DisableEffect()
+{
+    effect_.reset();
 }
 
 void Sprite::Draw(bool isBackMost)
@@ -157,7 +186,14 @@ void Sprite::Draw(bool isBackMost)
         pSpriteCommon_->DrawCommonSetting();
     }
 
-    Update(isBackMost);
+    // ポストエフェクトの結果があればそれを貼る
+    const bool useEffect = effect_ && effect_->HasResult();
+    if (effect_)
+    {
+        effect_->MarkUsed();
+    }
+
+    Update(isBackMost, useEffect);
 
     // 今フレームのバッファへ転送
     vertexBufferView_.BufferLocation = vertexResource_.Commit();
@@ -176,8 +212,9 @@ void Sprite::Draw(bool isBackMost)
         rootSignature->GetCbvIndex(0), materialAddress);
 
     pSrvManager_->SetGraphicsRootDescriptorTable(rootSignature->GetSrvIndex(0), transformationMatrixSrvIndex_[frame]);
-    pSrvManager_->SetGraphicsRootDescriptorTable(rootSignature->GetSrvIndex(1),
-                                                 TextureManager::GetInstance()->GetTextureIndexByFilePath(fullpath_));
+    const uint32_t textureSrvIndex = useEffect ? effect_->GetResultSrvIndex()
+                                               : TextureManager::GetInstance()->GetTextureIndexByFilePath(fullpath_);
+    pSrvManager_->SetGraphicsRootDescriptorTable(rootSignature->GetSrvIndex(1), textureSrvIndex);
 
     // インデックス描画を実行する
     pSpriteCommon_->GetDxCommon()->GetCommandList()->DrawIndexedInstanced(6, instanceCount_, 0, 0, 0);

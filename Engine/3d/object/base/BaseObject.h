@@ -51,6 +51,7 @@ class BaseObject {
     // ライティング
     bool isLighting_ = true;
     bool cameraFadeEnabled_ = true; // カメラに近いと透ける（CameraFade）
+    std::vector<std::string> hiddenCameras_{}; // 映さないカメラ
     // isLoop_ は後方互換のために残しているが、ループ制御は
     // AddAnimation(path, loop) で登録したアニメーションごとのフラグが優先される
     bool skeletonDraw_ = false;
@@ -381,6 +382,36 @@ class BaseObject {
     /// <summary>カメラに近いと透けるか（地形など、透けさせたくない物は外す）</summary>
     bool GetCameraFadeEnabled() const { return cameraFadeEnabled_; }
     void SetCameraFadeEnabled(bool enabled) { cameraFadeEnabled_ = enabled; }
+
+    /// <summary>
+    /// 指定カメラに映すか
+    /// </summary>
+    /// <param name="cameraName">カメラ名</param>
+    bool IsVisibleInCamera(const std::string &cameraName) const;
+
+    /// <summary>
+    /// 指定カメラに映すかを設定
+    /// </summary>
+    /// <param name="cameraName">カメラ名</param>
+    /// <param name="visible">映すなら true</param>
+    void SetVisibleInCamera(const std::string &cameraName, bool visible);
+
+    /// <summary>
+    /// 映さないカメラの一覧
+    /// </summary>
+    const std::vector<std::string> &GetHiddenCameras() const { return hiddenCameras_; }
+    void SetHiddenCameras(const std::vector<std::string> &cameraNames) { hiddenCameras_ = cameraNames; }
+
+    /// <summary>
+    /// 指定テクスチャを使っているか（マテリアルとマテリアルグラフのテクスチャを見る）
+    /// </summary>
+    /// <param name="texturePath">テクスチャ名</param>
+    bool UsesTexture(const std::string &texturePath) const;
+
+    /// <summary>
+    /// 今描いているビューに映すか（カメラごとの設定と描画テクスチャの除外で判定）
+    /// </summary>
+    bool IsDrawnInCurrentView() const;
     bool GetShouldSave() const { return shouldSave_; }
     bool IsPrimitive() const { return isPrimitive_; }
     const Vector4 GetColor(int index = 0) { return obj3d_->GetColor(index); }

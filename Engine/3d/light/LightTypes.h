@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <type/Matrix4x4.h>
 #include <type/Vector3.h>
 #include <type/Vector4.h>
 
@@ -101,7 +102,9 @@ struct SpotLightsCB
 /// </summary>
 struct CameraForGPU
 {
-    Vector3 worldPosition; // ワールド座標
+    Vector3 worldPosition;     // ワールド座標
+    float padding = 0.0f;      // 16 バイト境界合わせ
+    Matrix4x4 viewProjection{}; // ビュー × プロジェクション（画面の UV を求める）
 };
 
 /// <summary>

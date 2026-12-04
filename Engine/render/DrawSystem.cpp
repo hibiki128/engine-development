@@ -19,6 +19,8 @@
 #include "SceneViewRenderer.h"
 #include "render/target/RenderTextureManager.h"
 #include "render/material/MaterialGraphManager.h"
+#include "render/RenderView.h"
+#include "camera/CameraManager.h"
 #include "particle/ParticleEditor.h"
 #include "render/RenderCulling.h"
 #include "particle/gpu/ParticleCSEmitter.h"
@@ -266,6 +268,12 @@ void DrawSystem::Draw(const ViewProjection &vp)
     }
 
     OffScreen *lastOffScreen = nullptr;
+
+    // メインのカメラに映さない物を除く（ここから先の描画すべて）
+    CameraManager *pCameraManager = CameraManager::GetInstance();
+    Camera *pMainCamera = pCameraManager->GetActive();
+    const bool isMainCameraView = pMainCamera && pCameraManager->GetActiveViewProjection() == &vp;
+    RenderView::CameraFilterScope mainCameraFilter(isMainCameraView ? pMainCamera->GetName() : std::string());
 
     // ステージループ（本描画の記録＋ポストエフェクト）を計測。
     // lastOffScreen は後段で使うのでブロック外で宣言している。

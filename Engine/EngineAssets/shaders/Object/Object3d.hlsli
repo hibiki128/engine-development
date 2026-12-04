@@ -85,6 +85,7 @@ struct PixelShaderOutput
 struct Camera
 {
     float3 worldPosition;
+    float4x4 viewProjection; // ビュー × プロジェクション（画面の UV を求める）
 };
 
 // ポイントライトの構造体

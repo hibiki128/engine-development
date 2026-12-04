@@ -87,10 +87,12 @@ void LightGroup::Update(const ViewProjection &viewProjection)
             pViewCameraData_[view] = viewCameraResources_[view].GetData<CameraForGPU>();
         }
         pViewCameraData_[view]->worldPosition = viewProjection.translation_;
+        pViewCameraData_[view]->viewProjection = viewProjection.matView_ * viewProjection.matProjection_;
         return;
     }
 
     pCameraForGPUData_->worldPosition = viewProjection.translation_;
+    pCameraForGPUData_->viewProjection = viewProjection.matView_ * viewProjection.matProjection_;
     cameraPosition_ = viewProjection.translation_;
 
     directionalLight_.Update();

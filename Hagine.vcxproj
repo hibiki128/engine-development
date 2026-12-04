@@ -274,6 +274,7 @@
     <ClCompile Include="Engine\render\target\RenderTexture.cpp" />
     <ClCompile Include="Engine\render\target\RenderTextureManager.cpp" />
     <ClCompile Include="Engine\render\target\RenderTextureManagerImGui.cpp" />
+    <ClCompile Include="Engine\render\target\SpriteEffect.cpp" />
     <ClCompile Include="Engine\render\material\MaterialGraph.cpp" />
     <ClCompile Include="Engine\render\material\MaterialGraphEditor.cpp" />
     <ClCompile Include="Engine\render\material\MaterialGraphManager.cpp" />
@@ -1133,6 +1134,7 @@
     <ClInclude Include="Engine\render\SceneViewRenderer.h" />
     <ClInclude Include="Engine\render\target\RenderTexture.h" />
     <ClInclude Include="Engine\render\target\RenderTextureManager.h" />
+    <ClInclude Include="Engine\render\target\SpriteEffect.h" />
     <ClInclude Include="Engine\render\material\MaterialGraph.h" />
     <ClInclude Include="Engine\render\material\MaterialGraphEditor.h" />
     <ClInclude Include="Engine\render\material\MaterialGraphManager.h" />

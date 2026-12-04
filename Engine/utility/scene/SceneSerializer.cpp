@@ -252,17 +252,17 @@ bool SceneSerializer::Save(const std::string &sceneName)
     return true;
 }
 
-bool SceneSerializer::SaveCameras(const std::string &sceneName)
+bool SceneSerializer::SavePart(const std::string &sceneName, const std::string &key, const json &value, const std::string &label)
 {
     const std::string name = SanitizeSceneName(sceneName);
     if (name.empty())
     {
-        Logger::Error("[Scene] シーン名が空なのでカメラを保存できません");
-        ImGuiNotification::Post("シーン名が空なのでカメラを保存できません", kErrorColor);
+        Logger::Error("[Scene] シーン名が空なので" + label + "を保存できません");
+        ImGuiNotification::Post("シーン名が空なので" + label + "を保存できません", kErrorColor);
         return false;
     }
 
-    // 既存のファイルはカメラ以外をそのまま残す
+    // 既存のファイルは指定の項目以外をそのまま残す
     const std::string filePath = FilePath(name);
     json document = json::object();
     std::string error;
@@ -271,8 +271,8 @@ bool SceneSerializer::SaveCameras(const std::string &sceneName)
         std::optional<json> existing = ReadJsonFile(ToPath(filePath), error);
         if (!existing)
         {
-            Logger::Error("[Scene] カメラの保存に失敗しました: " + filePath + " " + error);
-            ImGuiNotification::Post("カメラを保存できませんでした: " + error, kErrorColor);
+            Logger::Error("[Scene] " + label + "の保存に失敗しました: " + filePath + " " + error);
+            ImGuiNotification::Post(label + "を保存できませんでした: " + error, kErrorColor);
             return false;
         }
         document = std::move(*existing);
@@ -284,7 +284,7 @@ bool SceneSerializer::SaveCameras(const std::string &sceneName)
         document["scene"] = name;
         document["objects"] = json::array();
     }
-    document["cameras"] = CameraManager::GetInstance()->ToJson();
+    document[key] = value;
 
     std::string text;
     try
@@ -294,20 +294,45 @@ bool SceneSerializer::SaveCameras(const std::string &sceneName)
     catch (const json::exception &e)
     {
         Logger::Error(std::string("[Scene] JSON にできませんでした: ") + e.what());
-        ImGuiNotification::Post("カメラを保存できませんでした（ログを確認してください）", kErrorColor);
+        ImGuiNotification::Post(label + "を保存できませんでした（ログを確認してください）", kErrorColor);
         return false;
     }
 
     if (!WriteFileAtomically(ToPath(filePath), text, error))
     {
-        Logger::Error("[Scene] カメラの保存に失敗しました: " + filePath + " " + error);
-        ImGuiNotification::Post("カメラを保存できませんでした: " + error, kErrorColor);
+        Logger::Error("[Scene] " + label + "の保存に失敗しました: " + filePath + " " + error);
+        ImGuiNotification::Post(label + "を保存できませんでした: " + error, kErrorColor);
+        return false;
+    }
+    return true;
+}
+
+bool SceneSerializer::SaveCameras(const std::string &sceneName)
+{
+    const json cameras = CameraManager::GetInstance()->ToJson();
+    if (!SavePart(sceneName, "cameras", cameras, "カメラ"))
+    {
         return false;
     }
 
-    const size_t cameraCount = document["cameras"]["list"].size();
-    Logger::Info("[Scene] カメラを保存しました: " + filePath + " (カメラ " + std::to_string(cameraCount) + " 台)");
+    const std::string name = SanitizeSceneName(sceneName);
+    const size_t cameraCount = cameras.contains("list") ? cameras["list"].size() : 0;
+    Logger::Info("[Scene] カメラを保存しました: " + FilePath(name) + " (カメラ " + std::to_string(cameraCount) + " 台)");
     ImGuiNotification::Post(std::format("シーン「{}」にカメラを保存しました（{} 台）", name, cameraCount), kSuccessColor);
+    return true;
+}
+
+bool SceneSerializer::SaveRenderTextures(const std::string &sceneName)
+{
+    const json renderTextures = RenderTextureManager::GetInstance()->ToJson();
+    if (!SavePart(sceneName, "renderTextures", renderTextures, "描画テクスチャ"))
+    {
+        return false;
+    }
+
+    const std::string name = SanitizeSceneName(sceneName);
+    Logger::Info("[Scene] 描画テクスチャを保存しました: " + FilePath(name) + " (" + std::to_string(renderTextures.size()) + " 個)");
+    ImGuiNotification::Post(std::format("シーン「{}」に描画テクスチャを保存しました（{} 個）", name, renderTextures.size()), kSuccessColor);
     return true;
 }
 

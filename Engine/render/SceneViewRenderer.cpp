@@ -264,7 +264,11 @@ void SceneViewRenderer::RenderOne(int index)
     {
         SkyBox::GetInstance()->Draw(vp);
     }
-    BaseObjectManager::GetInstance()->Draw(vp);
+    {
+        // このカメラに映さない物を除く
+        RenderView::CameraFilterScope cameraFilter(pCamera->GetName());
+        BaseObjectManager::GetInstance()->Draw(vp);
+    }
     if (view.drawParticles)
     {
         // GPU パーティクル（シーンに出ているもの）と CPU パーティクル（前のフレームにメインで描かれたもの）
