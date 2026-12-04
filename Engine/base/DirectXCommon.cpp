@@ -679,9 +679,9 @@ Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCommon::CreateBufferResource(size_
     return resourceFactory_->CreateBufferResource(sizeInBytes, isUAV);
 }
 
-Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCommon::CreateTextureResource(const DirectX::TexMetadata &metadata)
+Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCommon::CreateTextureResource(const DirectX::TexMetadata &metadata, D3D12_RESOURCE_STATES resourceState)
 {
-    return resourceFactory_->CreateTextureResource(metadata);
+    return resourceFactory_->CreateTextureResource(metadata, resourceState);
 }
 
 Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCommon::CreateRenderTextureResource(uint32_t width, uint32_t height, DXGI_FORMAT format, D3D12_CLEAR_VALUE color, bool allowUAV)
