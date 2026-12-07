@@ -97,7 +97,7 @@ void GizmoTarget::ApplyTranslationDelta(const Vector3 &delta)
     case Type::BaseObject:
         if (baseObject)
         {
-            baseObject->GetLocalPosition() = baseObject->GetLocalPosition() + delta;
+            baseObject->SetLocalPosition(baseObject->GetLocalPosition() + delta);
             WorldTransform *wt = baseObject->GetWorldTransform();
             if (wt)
             {

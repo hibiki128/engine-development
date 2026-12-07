@@ -228,9 +228,9 @@ std::unique_ptr<BaseObject> LevelData::CreateBaseObject(const ObjectData &object
     baseObject->CreateModel(modelPath);
 
     // トランスフォームを設定
-    baseObject->GetLocalPosition() = objectData.transform.translation;
-    baseObject->GetLocalRotation() = Quaternion::FromEulerAngles(objectData.transform.rotation);
-    baseObject->GetLocalScale() = objectData.transform.scaling;
+    baseObject->SetLocalPosition(objectData.transform.translation);
+    baseObject->SetLocalRotation(Quaternion::FromEulerAngles(objectData.transform.rotation));
+    baseObject->SetLocalScale(objectData.transform.scaling);
 
     // コライダーを追加（OBBを使用）
     if (objectData.hasCollider)

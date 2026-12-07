@@ -493,7 +493,7 @@ ObjectGroup *ObjectGroupManager::Spawn(const std::string &fileName, const Vector
         }
         else
         {
-            obj->GetLocalPosition() += offset;
+            obj->SetLocalPosition(obj->GetLocalPosition() + offset);
         }
         obj->GetWorldTransform()->UpdateMatrix();
     }

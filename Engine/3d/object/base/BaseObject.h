@@ -88,11 +88,11 @@ class BaseObject {
     /// public method
     /// ===================================================
 
-    // 初期化、更新、描画
-    // 名前が他のオブジェクトと重なったら "_0", "_1" … を付けて区別する（実際の名前は GetName で取る）
+    // 初期化（名前が他と重なると "_0", "_1" … を付けて区別。実際の名前は GetName で取得）
     virtual void Init(const std::string &objectName);
-    // エディタの一時停止・停止中は呼ばれず、代わりに基底の BaseObject::Update だけが呼ばれる（UpdateHierarchy が切り替える）
+    // 更新（エディタの一時停止・停止中は基底の BaseObject::Update のみ呼び出し。切り替えは UpdateHierarchy）
     virtual void Update();
+    // 描画
     virtual void Draw(const ViewProjection &viewProjection);
     void UpdateWorldTransformHierarchy();
     void UpdateHierarchy();
@@ -101,107 +101,92 @@ class BaseObject {
     virtual void CreatePrimitiveModel(const PrimitiveType &type);
 
     /// <summary>
-    /// 位置・コライダー・物理などを残したまま、見た目を指定したモデルへ差し替え（追加済みのアニメーションは外れる）
+    /// 位置・コライダー・物理などを残したまま、見た目を指定モデルへ差し替え（追加済みのアニメーションは解除）
     /// </summary>
     /// <param name="modelPath">models ルートからの相対パス</param>
     /// <returns>bool: 差し替えた、または既に同じモデルなら true（ファイルが無ければ false で今のまま）</returns>
     bool ChangeModel(const std::string &modelPath);
 
     /// <summary>
-    /// メタボールとして作り、自分のモデルは描かずに同じグループのメタボールと融合した表面として描かれるようにする
+    /// メタボールとして生成（自分のモデルは描かず、同じグループのメタボールと融合した表面として描画）
     /// </summary>
-    /// <param name="groupName">融合するグループ名（空なら名前なしの物すべてとくっつく）</param>
+    /// <param name="groupName">融合するグループ名（空なら名前なしの物すべてと融合）</param>
     void CreateMetaBallModel(const std::string &groupName = "");
 
     /// <summary>
-    /// メタボールとして作られているか
-    /// </summary>
-    bool IsMetaBall() const { return metaBall_ != nullptr; }
-
-    /// <summary>
-    /// メタボールの要素・グループの操作（メタボールでなければ nullptr。使う側は metaball/MetaBallSource.h を include）
-    /// </summary>
-    MetaBallSource *GetMetaBall() { return metaBall_.get(); }
-    const MetaBallSource *GetMetaBall() const { return metaBall_.get(); }
-
-    /// <summary>
-    /// モデルのファイルが書き換わったときに読み直す（BaseObjectManager::ReloadModelFile から呼ぶ）。
-    /// 位置・色・テクスチャの差し替え・コライダーなどはそのまま。メッシュコライダーは新しい形で作り直し、
-    /// 骨の数が変わったときは IK・揺れ物の骨を拾い直す
+    /// モデルのファイルを読み直す（位置・色・テクスチャ・コライダーは維持、メッシュコライダーと IK・揺れ物の骨は再取得）
     /// </summary>
     /// <returns>bool: 読み直せたら true</returns>
     bool ReloadModel();
 
+    /// <summary>
+    /// アニメーションを追加登録
+    /// </summary>
+    /// <param name="filePath">アニメーションファイルパス</param>
+    /// <param name="loop">ループ再生するか（既定 true、攻撃系は false）</param>
+    void AddAnimation(const std::string &filePath, bool loop = true) { obj3d_->AddAnimation(filePath, loop); }
+
+    /// <summary>
+    /// ローカル軸まわりに指定角度（度）だけ回転
+    /// </summary>
+    void RotateDegrees(const Vector3 &degrees) {
+        transform_->SetRotationQuaternion(transform_->GetRotationQuaternion() * Quaternion::FromEulerDegrees(degrees));
+    }
+
     virtual void DrawImGui();
 
     /// <summary>
-    /// 派生クラスが独自セクションをインスペクタに足すためのフック。
-    /// DebugObject() の中から呼ばれるので、他のセクションと同じ枠・同じ見た目・
-    /// 同じスクロール領域に収まる。DrawImGui() を丸ごと override すると
-    /// タブや保存バーの外にはみ出して扱いづらくなるので、こちらを使うこと。
+    /// 派生クラス独自のインスペクタ項目を描画（DebugObject から呼び出し、DrawImGui の override より優先）
     /// </summary>
     virtual void DrawImGuiExtension() {}
 
     /// <summary>
-    /// 独自セクションを出すタブの名前。nullptr を返すとタブ自体が出ない。
-    /// DrawImGuiExtension() を実装する派生クラスはこれも返すこと
-    /// （例: "プレイヤー"）。専用タブになるので、
-    /// DrawImGuiExtension() の側で折りたたみヘッダーを作る必要はない。
+    /// 独自項目を出すタブの名前（nullptr ならタブなし、DrawImGuiExtension を実装したクラスは返す）
     /// </summary>
     /// <returns>const char*: タブ名（不要なら nullptr）</returns>
     virtual const char *GetImGuiExtensionName() const { return nullptr; }
 
     /// <summary>
-    /// インスペクタの「見た目」タブに素のマテリアル欄を出すか（メタボールは obj3d_ が選択用のダミーなので出さない）
+    /// インスペクタの「見た目」タブにマテリアル欄を出すか（メタボールは非表示）
     /// </summary>
     virtual bool HasInspectorMaterial() const { return metaBall_ == nullptr; }
 
     /// <summary>
-    /// 複製元の設定をこのオブジェクトへ写す。
-    /// 派生クラスは基底を呼んでから独自データを足すこと。
+    /// レイトレーシングの加速構造へ積むか（既定はモデル描画中またはメタボール）
+    /// </summary>
+    virtual bool IsRaytracingVisible() const { return isModelDraw_ || metaBall_ != nullptr; }
+
+    /// <summary>
+    /// 複製元の設定をこのオブジェクトへ反映（派生クラスは基底を呼んでから独自データを追加）
     /// </summary>
     /// <param name="source">複製元</param>
     virtual void CopyPropertiesFrom(const BaseObject &source);
+
+    /// <summary>
+    /// 名前を付け替え、コライダー・子・ステートマシン側の名前も更新（BaseObjectManager::RenameObject から呼び出し）
+    /// </summary>
+    /// <param name="newName">新しい名前（一意であること）</param>
+    void ApplyRename(const std::string &newName);
 
     SphereCollider *AddSphereCollider(const std::string &name = "");
     AABBCollider *AddAABBCollider(const std::string &name = "");
     OBBCollider *AddOBBCollider(const std::string &name = "");
     CylinderCollider *AddCylinderCollider(const std::string &name = "");
-    // 自身のモデル形状から三角形メッシュコライダーを生成する（静的な複雑形状向け）
+    // 自身のモデル形状から三角形メッシュコライダーを生成（静的な複雑形状向け）
     MeshCollider *AddMeshCollider(const std::string &name = "");
 
     /// <summary>
-    /// エディタから形を選んでコライダーを足す。保存済みの設定が無ければ、
-    /// タグ（Environment）・当たる相手（ゲーム側の既定）・大きさの既定値を入れる
+    /// エディタで選んだ形のコライダーを追加（保存済みの設定が無ければタグ・当たる相手・大きさに既定値）
     /// </summary>
     /// <param name="type">形</param>
     /// <returns>ColliderBase*: 足したコライダー</returns>
     ColliderBase *AddColliderForEditor(ColliderType type);
 
-    /// <summary>コライダーを外して破棄する（持っていなければ何もしない）</summary>
+    /// <summary>
+    /// コライダーを外して破棄（持っていなければ何もしない）
+    /// </summary>
     /// <returns>bool: 外したら true</returns>
     bool RemoveCollider(const ColliderBase *pCollider);
-
-    // 中心座標取得
-    WorldTransform *GetWorldTransform() { return transform_.get(); }
-
-    /// <summary>
-    /// 実際に描かれる位置のワールド行列を取得する（描画専用オフセット込み）。
-    /// レイトレーシングの加速構造のように「絵と同じ位置」が要る所で使う。
-    /// transform_ は呼び出しの前後で変わらない
-    /// </summary>
-    /// <returns>Matrix4x4: 描画に使われるワールド行列</returns>
-    Matrix4x4 GetRenderWorldMatrix();
-
-    ModelAnimation *GetModelAnimation() { return obj3d_->GetCurrentModelAnimation(); }
-
-    /// <summary>
-    /// スキンモデルのジョイント（ボーン）のワールド座標を取得する
-    /// 描画オフセット(offSet_)込みで計算するため、描画中のモデル上の位置と一致する
-    /// </summary>
-    /// <param name="jointName">ジョイント名（例: "mixamorig:RightHand"）</param>
-    /// <returns>std::optional&lt;Vector3&gt;: ワールド座標（ジョイントが無ければ nullopt）</returns>
-    std::optional<Vector3> GetJointWorldPosition(const std::string &jointName);
 
     /// =================================================
     /// 親子付け
@@ -310,23 +295,65 @@ class BaseObject {
     void SaveParentChildRelationship();
     void LoadParentChildRelationship();
 
-    /// ===================================================
-    /// getter
-    /// ===================================================
+    /// =================================
+    /// Getter
+    /// =================================
+
+    WorldTransform *GetWorldTransform() { return transform_.get(); }
     const WorldTransform &GetTransform() { return *transform_; }
-    std::string &GetName() { return objectName_; }
-    const std::string &GetName() const { return objectName_; }
-    // 保存・読み込みに使う名前（連番を付ける前の名前。重複していなければ GetName と同じ）
-    const std::string &GetDataName() const { return dataName_; }
+    const Vector3 &GetLocalPosition() const { return transform_->translation_; }
+    const Quaternion &GetLocalRotation() const { return transform_->quaternionRotation_; }
+    const Vector3 &GetLocalScale() const { return transform_->scale_; }
 
     /// <summary>
-    /// 名前を付け替え、コライダー・子・ステートマシンが持つこのオブジェクトの名前も合わせる（BaseObjectManager::RenameObject から呼び出し）
+    /// ローカル回転をオイラー角（度, XYZ）で取得
     /// </summary>
-    /// <param name="newName">新しい名前（一意であること）</param>
-    void ApplyRename(const std::string &newName);
+    Vector3 GetRotationDegrees() const { return transform_->GetRotationQuaternion().ToEulerDegrees(); }
+
+    Vector3 GetWorldPosition();
+    Quaternion GetWorldRotation();
+    Vector3 GetWorldScale();
+    Matrix4x4 GetWorldMatrix() { return transform_->matWorld_; }
+
+    /// <summary>
+    /// 描画専用オフセット込みのワールド行列を取得（transform_ は呼び出し前後で不変）
+    /// </summary>
+    /// <returns>Matrix4x4: 描画に使われるワールド行列</returns>
+    Matrix4x4 GetRenderWorldMatrix();
+
+    /// <summary>
+    /// スキンモデルのジョイント（ボーン）のワールド座標を取得（描画オフセット込み）
+    /// </summary>
+    /// <param name="jointName">ジョイント名（例: "mixamorig:RightHand"）</param>
+    /// <returns>std::optional&lt;Vector3&gt;: ワールド座標（ジョイントが無ければ nullopt）</returns>
+    std::optional<Vector3> GetJointWorldPosition(const std::string &jointName);
+
+    /// <summary>
+    /// モデルのローカル空間AABBを取得（モデル未設定なら単位サイズのボックス）
+    /// </summary>
+    /// <returns>AABB: ローカル空間の境界ボックス</returns>
+    AABB GetLocalBounds() const;
+
+    std::string &GetName() { return objectName_; }
+    const std::string &GetName() const { return objectName_; }
+    // 保存・読み込みに使う名前（連番を付ける前の名前、重複が無ければ GetName と同じ）
+    const std::string &GetDataName() const { return dataName_; }
+    std::string GetParentName() const;
+    std::vector<std::string> GetChildrenNames() const;
+
+    /// <summary>
+    /// 置いたときのプレハブ名（プレハブの根のみ保持、空ならプレハブと無関係）
+    /// </summary>
+    const std::string &GetPrefabSource() const { return prefabSource_; }
+
+    Object3d *GetObject3d() { return obj3d_.get(); }
     std::string &GetModelPath() { return modelPath_; }
-    bool &GetIsModelDraw() { return isModelDraw_; }
-    // 範囲外を引かれても落ちないよう、足りなければ伸ばしてから返す
+    PrimitiveType GetPrimitiveType() { return type_; }
+    bool IsPrimitive() const { return isPrimitive_; }
+
+    /// <summary>
+    /// テクスチャパスを取得（範囲外の番号は配列を伸ばしてから返却）
+    /// </summary>
     std::string &GetTexturePath(int index = 0) {
         if (index < 0) {
             index = 0;
@@ -336,52 +363,39 @@ class BaseObject {
         }
         return texturePaths_[index];
     }
-    std::string GetParentName() const;
 
-    /// <summary>どのプレハブから置いた物か（プレハブの根だけが持つ。空ならプレハブとは無関係）</summary>
-    const std::string &GetPrefabSource() const { return prefabSource_; }
-    void SetPrefabSource(const std::string &prefabName) { prefabSource_ = prefabName; }
-    std::vector<std::string> GetChildrenNames() const;
-    Object3d *GetObject3d() { return obj3d_.get(); }
-    PrimitiveType GetPrimitiveType() { return type_; }
-    Vector3 &GetLocalPosition() { return transform_->translation_; }
-    Quaternion &GetLocalRotation() { return transform_->quaternionRotation_; }
-    Vector3 &GetLocalScale() { return transform_->scale_; }
+    ModelAnimation *GetModelAnimation() { return obj3d_->GetCurrentModelAnimation(); }
+    bool AnimaIsFinish() { return obj3d_->IsFinish(); }
 
     /// <summary>
-    /// ローカル回転をオイラー角（度, XYZ）で設定
+    /// メタボールとして生成されているか
     /// </summary>
-    void SetRotationDegrees(const Vector3 &degrees) { transform_->SetRotationQuaternion(Quaternion::FromEulerDegrees(degrees)); }
+    bool IsMetaBall() const { return metaBall_ != nullptr; }
 
     /// <summary>
-    /// ローカル回転をオイラー角（度, XYZ）で取得
+    /// メタボールの要素・グループ（メタボールでなければ nullptr、使う側は metaball/MetaBallSource.h を include）
     /// </summary>
-    Vector3 GetRotationDegrees() const { return transform_->GetRotationQuaternion().ToEulerDegrees(); }
+    MetaBallSource *GetMetaBall() { return metaBall_.get(); }
+    const MetaBallSource *GetMetaBall() const { return metaBall_.get(); }
 
-    /// <summary>
-    /// ローカル軸まわりに指定角度（度）だけ回転
-    /// </summary>
-    void RotateDegrees(const Vector3 &degrees) {
-        transform_->SetRotationQuaternion(transform_->GetRotationQuaternion() * Quaternion::FromEulerDegrees(degrees));
+    const Vector4 GetColor(int index = 0) { return obj3d_->GetColor(index); }
+    Material *GetMaterial(uint32_t index = 0) {
+        return obj3d_->GetMaterial(index);
     }
 
-    Vector3 GetWorldPosition();
-    Quaternion GetWorldRotation();
-    Vector3 GetWorldScale();
-    Matrix4x4 GetWorldMatrix() { return transform_->matWorld_; }
+    /// <summary>
+    /// 指定テクスチャを使っているか（マテリアルとマテリアルグラフのテクスチャを確認）
+    /// </summary>
+    /// <param name="texturePath">テクスチャ名</param>
+    bool UsesTexture(const std::string &texturePath) const;
+
+    bool &GetIsModelDraw() { return isModelDraw_; }
+    bool &GetLighting() { return isLighting_; }
 
     /// <summary>
-    /// モデルのローカル空間AABBを取得する（ワールド行列を掛ける前の実際の広がり）
-    /// モデル未設定のときは単位サイズのボックスを返す
+    /// カメラに近いと透けるか
     /// </summary>
-    /// <returns>AABB: ローカル空間の境界ボックス</returns>
-    AABB GetLocalBounds() const;
-
-    bool AnimaIsFinish() { return obj3d_->IsFinish(); }
-    bool &GetLighting() { return isLighting_; }
-    /// <summary>カメラに近いと透けるか（地形など、透けさせたくない物は外す）</summary>
     bool GetCameraFadeEnabled() const { return cameraFadeEnabled_; }
-    void SetCameraFadeEnabled(bool enabled) { cameraFadeEnabled_ = enabled; }
 
     /// <summary>
     /// 指定カメラに映すか
@@ -390,60 +404,95 @@ class BaseObject {
     bool IsVisibleInCamera(const std::string &cameraName) const;
 
     /// <summary>
-    /// 指定カメラに映すかを設定
-    /// </summary>
-    /// <param name="cameraName">カメラ名</param>
-    /// <param name="visible">映すなら true</param>
-    void SetVisibleInCamera(const std::string &cameraName, bool visible);
-
-    /// <summary>
     /// 映さないカメラの一覧
     /// </summary>
     const std::vector<std::string> &GetHiddenCameras() const { return hiddenCameras_; }
-    void SetHiddenCameras(const std::vector<std::string> &cameraNames) { hiddenCameras_ = cameraNames; }
-
-    /// <summary>
-    /// 指定テクスチャを使っているか（マテリアルとマテリアルグラフのテクスチャを見る）
-    /// </summary>
-    /// <param name="texturePath">テクスチャ名</param>
-    bool UsesTexture(const std::string &texturePath) const;
 
     /// <summary>
     /// 今描いているビューに映すか（カメラごとの設定と描画テクスチャの除外で判定）
     /// </summary>
     bool IsDrawnInCurrentView() const;
+
     bool GetShouldSave() const { return shouldSave_; }
-    bool IsPrimitive() const { return isPrimitive_; }
-    const Vector4 GetColor(int index = 0) { return obj3d_->GetColor(index); }
     bool IsGizmoSelectable() const { return isGizmoSelectable_; }
     bool GetIsAlive() const { return isAlive_; }
-    Material *GetMaterial(uint32_t index = 0) {
-        return obj3d_->GetMaterial(index);
-    }
     std::vector<std::unique_ptr<ColliderBase>> &GetColliders() { return colliders_; }
 
-    /// ===================================================
-    /// setter
-    /// ===================================================
+    /// =================================
+    /// Setter
+    /// =================================
+
+    /// <summary>
+    /// ローカル位置を設定
+    /// </summary>
+    void SetLocalPosition(const Vector3 &position) { transform_->translation_ = position; }
+
+    /// <summary>
+    /// ローカル回転を設定（正規化して保持）
+    /// </summary>
+    void SetLocalRotation(const Quaternion &rotation) { transform_->SetRotationQuaternion(rotation); }
+
+    /// <summary>
+    /// ローカルスケールを設定
+    /// </summary>
+    void SetLocalScale(const Vector3 &scale) { transform_->scale_ = scale; }
+
+    /// <summary>
+    /// ローカル回転をオイラー角（度, XYZ）で設定
+    /// </summary>
+    void SetRotationDegrees(const Vector3 &degrees) { transform_->SetRotationQuaternion(Quaternion::FromEulerDegrees(degrees)); }
+
+    void SetOffset(const Vector3 &offset) { offSet_ = offset; }
+
+    /// <summary>
+    /// 描画専用の回転オフセットを設定（ゲームプレイ用の向きは不変、ローカル空間の回転として現在の向きへ合成）
+    /// </summary>
+    /// <param name="offset">ローカル空間の回転オフセット</param>
+    /// <param name="pivot">回転中心（ローカル軸・ワールド単位、原点からのオフセット）</param>
+    void SetRenderRotationOffset(const Quaternion &offset, const Vector3 &pivot = {0.0f, 0.0f, 0.0f}) {
+        renderRotationOffset_ = offset;
+        renderRotationPivot_ = pivot;
+        applyRenderRotationOffset_ = true;
+    }
+
+    /// <summary>
+    /// 描画専用の回転オフセットを解除
+    /// </summary>
+    void ClearRenderRotationOffset() {
+        renderRotationOffset_ = Quaternion::IdentityQuaternion();
+        renderRotationPivot_ = {0.0f, 0.0f, 0.0f};
+        applyRenderRotationOffset_ = false;
+    }
+
+    void SetPrefabSource(const std::string &prefabName) { prefabSource_ = prefabName; }
+
+    void SetModel(std::unique_ptr<Object3d> obj) {
+        obj3d_ = std::move(obj);
+    }
+    void SetModel(const std::string &filePath) { obj3d_->SetModel(filePath); }
     void SetTexture(const std::string &filePath, uint32_t index = 0) {
+        // 空のパスは無視
         if (filePath.empty()) {
-            return; // ファイルパスが空なら何もしない
+            return;
         }
         obj3d_->SetTexture(filePath, index);
-        // マテリアル数より texturePaths_ が短いモデルもあるので、足りなければ伸ばしてから書く
+        // 足りなければ配列を伸ばす
         if (texturePaths_.size() <= index) {
             texturePaths_.resize(static_cast<size_t>(index) + 1);
         }
         texturePaths_[index] = filePath;
     }
-    void SetModel(std::unique_ptr<Object3d> obj) {
-        obj3d_ = std::move(obj);
-    }
-    void SetModel(const std::string &filePath) { obj3d_->SetModel(filePath); }
     void SetAnima(const std::string &filePath) { obj3d_->SetAnimation(filePath); }
     void SetBlendMode(BlendMode blendMode) { obj3d_->SetBlendMode(blendMode); }
-    void SetReflect(bool reflect) { reflect_ = reflect; }
     void SetColor(const Vector4 &color, int index = 0) { obj3d_->SetColor(color, index); }
+    void SetAlpha(const float &alpha, int index = 0) {
+        Vector4 color;
+        color.x = obj3d_->GetColor().x;
+        color.y = obj3d_->GetColor().y;
+        color.z = obj3d_->GetColor().z;
+        color.w = alpha;
+        obj3d_->SetColor(color, index);
+    }
 
     /// <summary>
     /// マテリアルグラフで描く（空で外す）
@@ -464,64 +513,32 @@ class BaseObject {
     /// <param name="name">パラメータ名</param>
     /// <param name="value">値（色パラメータは xyzw = RGBA）</param>
     void SetMaterialGraphParam(const std::string &name, const Vector4 &value);
-    void SetAlpha(const float &alpha, int index = 0) {
-        Vector4 color;
-        color.x = obj3d_->GetColor().x;
-        color.y = obj3d_->GetColor().y;
-        color.z = obj3d_->GetColor().z;
-        color.w = alpha;
-        obj3d_->SetColor(color, index);
-    }
-    void SetShouldSave(bool shouldSave) { shouldSave_ = shouldSave; }
-    void SetPrimitive(bool isPrimitive) { isPrimitive_ = isPrimitive; }
-    /// <summary>
-    /// モデル生成時にオブジェクト単体の保存（jsons/ObjectDatas/名前.json）を読むか。
-    /// CreateModel / CreatePrimitiveModel より前に設定すること
-    /// </summary>
-    void SetLoadObjectDataFile(bool load) { loadObjectDataFile_ = load; }
-    void SetGizmoSelectable(bool selectable) { isGizmoSelectable_ = selectable; }
-    void SetIsAlive(bool flag) { isAlive_ = flag; }
-    void SetIsModelDraw(bool isModelDraw) { isModelDraw_ = isModelDraw; }
-
-    /// <summary>
-    /// レイトレーシングの加速構造へ積むか。既定はモデルを描いているときとメタボールのとき。
-    /// 自分は描かずに別の形で見せるものは必要に応じて上書きする
-    /// </summary>
-    virtual bool IsRaytracingVisible() const { return isModelDraw_ || metaBall_ != nullptr; }
-    void SetOffset(const Vector3 &offset) { offSet_ = offset; }
-
-    /// <summary>
-    /// 描画専用の回転オフセットを設定する
-    /// ゲームプレイ用の向き（transform_ の回転）は変えず、描画時のみモデルを傾ける用途。
-    /// ローカル空間の回転として現在の向きへ合成される（例：進行方向への体の傾け表現）
-    /// </summary>
-    /// <param name="offset">ローカル空間の回転オフセット</param>
-    /// <param name="pivot">回転中心（ローカル軸・ワールド単位、原点からのオフセット）。
-    /// モデルの中心が原点にない場合に、回転で位置がずれないよう補正するために使う</param>
-    void SetRenderRotationOffset(const Quaternion &offset, const Vector3 &pivot = {0.0f, 0.0f, 0.0f}) {
-        renderRotationOffset_ = offset;
-        renderRotationPivot_ = pivot;
-        applyRenderRotationOffset_ = true;
-    }
-
-    /// <summary>
-    /// 描画専用の回転オフセットを解除する
-    /// </summary>
-    void ClearRenderRotationOffset() {
-        renderRotationOffset_ = Quaternion::IdentityQuaternion();
-        renderRotationPivot_ = {0.0f, 0.0f, 0.0f};
-        applyRenderRotationOffset_ = false;
-    }
 
     void SetAnimationSpeed(float speed) { obj3d_->SetAnimationSpeed(speed); }
     void SetAnimationBlendDuration(float duration) { obj3d_->SetAnimationBlendDuration(duration); }
 
+    void SetIsModelDraw(bool isModelDraw) { isModelDraw_ = isModelDraw; }
+    void SetReflect(bool reflect) { reflect_ = reflect; }
+    void SetCameraFadeEnabled(bool enabled) { cameraFadeEnabled_ = enabled; }
+
     /// <summary>
-    /// アニメーションを追加登録する
+    /// 指定カメラに映すかを設定
     /// </summary>
-    /// <param name="filePath">アニメーションファイルパス</param>
-    /// <param name="loop">ループ再生するか（デフォルト true）。攻撃系は false を渡すこと</param>
-    void AddAnimation(const std::string &filePath, bool loop = true) { obj3d_->AddAnimation(filePath, loop); }
+    /// <param name="cameraName">カメラ名</param>
+    /// <param name="visible">映すなら true</param>
+    void SetVisibleInCamera(const std::string &cameraName, bool visible);
+
+    void SetHiddenCameras(const std::vector<std::string> &cameraNames) { hiddenCameras_ = cameraNames; }
+
+    void SetShouldSave(bool shouldSave) { shouldSave_ = shouldSave; }
+    void SetPrimitive(bool isPrimitive) { isPrimitive_ = isPrimitive; }
+
+    /// <summary>
+    /// モデル生成時にオブジェクト単体の保存（jsons/ObjectDatas/名前.json）を読むか（CreateModel / CreatePrimitiveModel より前に設定）
+    /// </summary>
+    void SetLoadObjectDataFile(bool load) { loadObjectDataFile_ = load; }
+    void SetGizmoSelectable(bool selectable) { isGizmoSelectable_ = selectable; }
+    void SetIsAlive(bool flag) { isAlive_ = flag; }
 
     /// ===================================================
     /// 物理（リジッドボディ）

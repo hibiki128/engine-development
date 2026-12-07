@@ -462,20 +462,20 @@ void MotionEditor::ApplyPose(Motion &motion, float t)
     if (motion.useCatmullRom && motion.controlPoints.size() >= 4)
     {
         Vector3 localOffset = CatmullRomInterpolation(motion.controlPoints, t);
-        motion.pTarget->GetLocalPosition() = motion.basePos + localOffset;
+        motion.pTarget->SetLocalPosition(motion.basePos + localOffset);
     }
     else
     {
         float easedT = ApplyMotionEasing(motion.easingType, t, 1.0f);
         Vector3 actualStartPos = motion.basePos + motion.startPosOffset;
         Vector3 actualEndPos = motion.basePos + motion.endPosOffset;
-        motion.pTarget->GetLocalPosition() = Lerp(actualStartPos, actualEndPos, easedT);
+        motion.pTarget->SetLocalPosition(Lerp(actualStartPos, actualEndPos, easedT));
     }
 
     float easedT = ApplyMotionEasing(motion.easingType, t, 1.0f);
     Quaternion interpolatedRot = Slerp(motion.actualStartRot, motion.actualEndRot, easedT);
     motion.pTarget->GetWorldTransform()->quaternionRotation_ = interpolatedRot;
-    motion.pTarget->GetLocalScale() = Lerp(motion.actualStartScale, motion.actualEndScale, easedT);
+    motion.pTarget->SetLocalScale(Lerp(motion.actualStartScale, motion.actualEndScale, easedT));
 }
 
 void MotionEditor::PrepareBase(Motion &motion)
@@ -587,9 +587,9 @@ void MotionEditor::ReturnToComboStart(BaseObject *pTarget)
         scaleIt != comboStartScales_.end())
     {
 
-        pTarget->GetLocalPosition() = posIt->second;
-        pTarget->GetLocalRotation() = Quaternion::FromEulerAngles(rotIt->second);
-        pTarget->GetLocalScale() = scaleIt->second;
+        pTarget->SetLocalPosition(posIt->second);
+        pTarget->SetLocalRotation(Quaternion::FromEulerAngles(rotIt->second));
+        pTarget->SetLocalScale(scaleIt->second);
     }
 }
 
@@ -622,9 +622,9 @@ void MotionEditor::Stop(const std::string &objectName)
         // 初期状態に戻す
         if (motion.hasInitialTransform && motion.pTarget)
         {
-            motion.pTarget->GetLocalPosition() = motion.initialPos;
-            motion.pTarget->GetLocalRotation() = Quaternion::FromEulerAngles(motion.initialRot);
-            motion.pTarget->GetLocalScale() = motion.initialScale;
+            motion.pTarget->SetLocalPosition(motion.initialPos);
+            motion.pTarget->SetLocalRotation(Quaternion::FromEulerAngles(motion.initialRot));
+            motion.pTarget->SetLocalScale(motion.initialScale);
         }
         if (motion.isTemporary)
         {
@@ -644,9 +644,9 @@ void MotionEditor::StopAll()
 
         if (motion.hasInitialTransform && motion.pTarget)
         {
-            motion.pTarget->GetLocalPosition() = motion.initialPos;
-            motion.pTarget->GetLocalRotation() = Quaternion::FromEulerAngles(motion.initialRot);
-            motion.pTarget->GetLocalScale() = motion.initialScale;
+            motion.pTarget->SetLocalPosition(motion.initialPos);
+            motion.pTarget->SetLocalRotation(Quaternion::FromEulerAngles(motion.initialRot));
+            motion.pTarget->SetLocalScale(motion.initialScale);
         }
 
         if (motion.isTemporary)
@@ -988,9 +988,9 @@ void MotionEditor::DrawImGui()
                 // 前の再生やつまみで動かした姿勢から始めないよう、基準の姿勢に戻してから再生する
                 if (m.hasInitialTransform && m.pTarget)
                 {
-                    m.pTarget->GetLocalPosition() = m.initialPos;
-                    m.pTarget->GetLocalRotation() = Quaternion::FromEulerAngles(m.initialRot);
-                    m.pTarget->GetLocalScale() = m.initialScale;
+                    m.pTarget->SetLocalPosition(m.initialPos);
+                    m.pTarget->SetLocalRotation(Quaternion::FromEulerAngles(m.initialRot));
+                    m.pTarget->SetLocalScale(m.initialScale);
                 }
                 Play(selectedName_);
             }
@@ -1288,9 +1288,9 @@ void MotionEditor::PreviewAt(Motion &m, float time)
         return;
     if (!m.hasInitialTransform)
         ResetInitialPosition(m.objectName);
-    m.pTarget->GetLocalPosition() = m.initialPos;
-    m.pTarget->GetLocalRotation() = Quaternion::FromEulerAngles(m.initialRot);
-    m.pTarget->GetLocalScale() = m.initialScale;
+    m.pTarget->SetLocalPosition(m.initialPos);
+    m.pTarget->SetLocalRotation(Quaternion::FromEulerAngles(m.initialRot));
+    m.pTarget->SetLocalScale(m.initialScale);
     PrepareBase(m);
     m.currentTime = std::clamp(time, 0.0f, m.totalTime);
     ApplyPose(m, (m.totalTime > 0.0f) ? m.currentTime / m.totalTime : 0.0f);

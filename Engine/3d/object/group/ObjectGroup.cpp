@@ -102,7 +102,7 @@ void ObjectGroup::Translate(const Vector3 &delta)
         {
             localDelta = TransformNormal(delta, Inverse(parent->GetWorldMatrix()));
         }
-        obj->GetLocalPosition() += localDelta;
+        obj->SetLocalPosition(obj->GetLocalPosition() + localDelta);
         obj->GetWorldTransform()->UpdateMatrix();
     }
 }

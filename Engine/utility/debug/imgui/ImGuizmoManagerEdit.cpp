@@ -536,7 +536,7 @@ std::string ImGuizmoManager::PlacePrimitive(PrimitiveType type, const std::strin
         if (BaseObject *created = BaseObjectManager::GetInstance()->CreatePrimitiveObject(type, baseName))
         {
             createdName = created->GetName();
-            created->GetLocalPosition() = position;
+            created->SetLocalPosition(position);
             created->GetWorldTransform()->UpdateMatrix();
         }
     });

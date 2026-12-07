@@ -669,7 +669,7 @@ void BaseObjectManager::CreateObject(std::string objectName, std::string modelPa
     }
 #ifdef USE_IMGUI
     // 原点に出すと毎回カメラを原点まで戻す羽目になるので、今見ている場所の前に出す
-    newObject->GetLocalPosition() = ImGuizmoManager::GetInstance()->GetSpawnPosition();
+    newObject->SetLocalPosition(ImGuizmoManager::GetInstance()->GetSpawnPosition());
 #endif // USE_IMGUI
     this->AddOwnedObject(std::move(newObject));
     ImGuiNotification::Post("オブジェクトを作成しました: " + objectName, {0.2f, 0.8f, 0.2f, 1.0f});
@@ -690,7 +690,7 @@ BaseObject *BaseObjectManager::CreateObjectFromModel(const std::string &modelPat
     newObject->SetLoadObjectDataFile(false);
     newObject->Init(name);
     newObject->CreateModel(modelPath);
-    newObject->GetLocalPosition() = position;
+    newObject->SetLocalPosition(position);
 
     this->AddOwnedObject(std::move(newObject));
     ImGuiNotification::Post("オブジェクトを配置しました: " + name, {0.2f, 0.8f, 0.2f, 1.0f});
@@ -708,7 +708,7 @@ BaseObject *BaseObjectManager::CreatePrimitiveObject(PrimitiveType type, const s
     newObject->CreatePrimitiveModel(type);
 #ifdef USE_IMGUI
     // 原点ではなく今見ている場所の前に出す
-    newObject->GetLocalPosition() = ImGuizmoManager::GetInstance()->GetSpawnPosition();
+    newObject->SetLocalPosition(ImGuizmoManager::GetInstance()->GetSpawnPosition());
 #endif // USE_IMGUI
 
     this->AddOwnedObject(std::move(newObject));
@@ -726,7 +726,7 @@ BaseObject *BaseObjectManager::CreateMetaBallObject(const std::string &baseName)
     newObject->CreateMetaBallModel(name);
 #ifdef USE_IMGUI
     // 原点ではなく今見ている場所の前に出す
-    newObject->GetLocalPosition() = ImGuizmoManager::GetInstance()->GetSpawnPosition();
+    newObject->SetLocalPosition(ImGuizmoManager::GetInstance()->GetSpawnPosition());
 #endif // USE_IMGUI
 
     this->AddOwnedObject(std::move(newObject));
@@ -784,7 +784,7 @@ BaseObject *BaseObjectManager::CloneObject(BaseObject *pSource, const Vector3 &o
     newObject->CopyPropertiesFrom(*pSource);
     newObject->SetShouldSave(pSource->GetShouldSave());
 
-    newObject->GetLocalPosition() += offset;
+    newObject->SetLocalPosition(newObject->GetLocalPosition() + offset);
 
     BaseObject *result = newObject.get();
     this->AddOwnedObject(std::move(newObject));
