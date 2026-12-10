@@ -205,7 +205,7 @@ class CollisionManager
     }
 
     /// <summary>
-    /// コライダー窓（イベント・一覧・追加・詳細の編集）を描画
+    /// コライダー窓（一覧・追加・詳細の編集）を描画
     /// </summary>
     void ImGuiColliderInspector();
 

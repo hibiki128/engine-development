@@ -18,8 +18,29 @@ constexpr float kRadToDeg = 180.0f / std::numbers::pi_v<float>; // ラジアン�
 constexpr const char *kDefaultName = "Event";                   // 追加したイベントの名前
 constexpr float kListHeight = 140.0f;                           // 一覧の高さ
 constexpr int kTagsPerRow = 3;                                  // 反応するタグを1行に並べる数
+constexpr float kWindowWidth = 420.0f;                          // 初めて開くときの窓の幅
+constexpr float kWindowHeight = 560.0f;                         // 初めて開くときの窓の高さ
+constexpr float kWindowMargin = 80.0f;                          // 初めて開くときのメイン画面の端からの距離
 
 } // namespace
+
+void EventManager::DrawWindow()
+{
+    if (!isWindowOpen_)
+    {
+        return;
+    }
+
+    // 初めて開くときはメイン画面の中に配置
+    const ImGuiViewport *pViewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(pViewport->WorkPos.x + kWindowMargin, pViewport->WorkPos.y + kWindowMargin), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(kWindowWidth, kWindowHeight), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("イベント", &isWindowOpen_))
+    {
+        DrawImGui();
+    }
+    ImGui::End();
+}
 
 void EventManager::DrawImGui()
 {

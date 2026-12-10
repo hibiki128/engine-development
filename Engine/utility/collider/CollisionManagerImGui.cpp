@@ -5,7 +5,6 @@
 #include "utility/debug/imgui/gizmo/ImGuizmoManager.h"
 #include <algorithm>
 #include <cmath>
-#include <event/EventManager.h>
 #include <format>
 #include <icon/IconsFontAwesome5.h>
 #include <imgui.h>
@@ -601,13 +600,6 @@ void CollisionManager::DrawAddColliderPopup()
 
 void CollisionManager::ImGuiColliderInspector()
 {
-    // ── イベントの範囲 ──
-    if (ImGui::CollapsingHeader("イベント"))
-    {
-        EventManager::GetInstance()->DrawImGui();
-        ImGui::Separator();
-    }
-
     // ── 全体操作 ──
     ImGui::PushStyleColor(ImGuiCol_CheckMark, DebugTheme::kAccentCyan);
     ImGui::Checkbox("コライダーを表示", &isVisible_);

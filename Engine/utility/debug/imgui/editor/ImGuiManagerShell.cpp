@@ -1,11 +1,7 @@
 #include "ImGuiManager.h"
 #include <object/base/BaseObject.h>
 #ifdef USE_IMGUI
-// エディタの「枠組み」部分。個々の窓の中身ではなく、窓を探す・切り替える・状態を見るための部品をまとめる。
-//   ・ウィンドウ一覧（メニュー・コマンドパレット・ワークスペースが共通で使う）
-//   ・ワークスペース（作業ごとの窓の組み合わせを一発で切り替える）
-//   ・ステータスバー（シーン・再生状態・選択・最新の通知・FPS を常に見せる）
-//   ・通知の履歴窓 / 外観の設定窓 / コマンドパレット（Ctrl+K）
+// エディタの枠組み（ウィンドウ一覧・ワークスペース・ステータスバー・通知・外観・コマンドパレット）
 #include "../widget/DebugUIHelper.h"
 #include "../widget/ImGuiNotification.h"
 #include "../gizmo/ImGuizmoManager.h"
@@ -13,6 +9,7 @@
 #include <debug/capture/CaptureManager.h>
 #include <edit/play/PlayModeManager.h>
 #include <edit/undo/UndoRedoManager.h>
+#include <event/EventManager.h>
 #include <format>
 #include <icon/IconsFontAwesome5.h>
 #include <render/SceneViewRenderer.h>
@@ -26,7 +23,7 @@ namespace Hagine {
 
 void ImGuiManager::BuildWindowRegistry()
 {
-    // 並び順がそのままメニューの並びになる（見出しが変わるところで区切り線が入る）
+    // 並び順はメニューの並び（分類が変わる所で区切り線）
     windowRegistry_ = {
         {"scene", ICON_FA_BOOK_OPEN, "シーン設定", "シーン・オブジェクト", "シーン全体の設定（カメラ・背景など）を編集します", &showSceneView_},
         {"transition", ICON_FA_DOOR_OPEN, "シーン遷移", "シーン・オブジェクト", "シーンを切り替えるときの演出（フェード・ワイプ・アイリス・六角形…）を作り、その場で試し、どの切り替えにどれを使うか決めます", &showTransitionView_},
@@ -39,6 +36,7 @@ void ImGuiManager::BuildWindowRegistry()
         {"placement", ICON_FA_TH, "配置ツール", "シーン・オブジェクト", "選択中のオブジェクトを直線・格子・円・ばらまきで並べて複製します（置く場所を下描きしてから作れる）", &showPlacementToolView_},
         {"objectGroup", ICON_FA_OBJECT_GROUP, "オブジェクトグループ", "シーン・オブジェクト", "オブジェクトをグループにまとめて保存・呼び出し", &showObjectGroupView_},
         {"collider", ICON_FA_SHAPES, "コライダー", "シーン・オブジェクト", "当たり判定の確認・調整とタグ管理", &showColliderTagManagerView_},
+        {"event", ICON_FA_FLAG, "イベント", "シーン・オブジェクト", "触れたら発動する範囲の配置と設定", EventManager::GetInstance()->GetWindowOpenFlag()},
 
         {"assets", ICON_FA_IMAGES, "アセットブラウザ", "アセット・UI", "画像・モデル・プレハブ・サウンド・JSON を探して、ドラッグで割り当て・配置します", &showAssetBrowserView_},
         {"sprites", ICON_FA_SQUARE, "スプライトマネージャ", "アセット・UI", "2Dスプライトの一覧・編集と、文字スプライトの作成", &showSpriteManagerView_},
@@ -81,7 +79,7 @@ void ImGuiManager::BuildWindowRegistry()
 
 void ImGuiManager::BuildWorkspaces()
 {
-    // シーンのクリック対象の既定（作業に関係ない種類を掴まないように絞る）
+    // シーンのクリック対象の既定（作業ごとの種類に限定）
     constexpr uint32_t kPickObject = 1u << static_cast<uint32_t>(GizmoCategory::Object);
     constexpr uint32_t kPickSprite = 1u << static_cast<uint32_t>(GizmoCategory::Sprite);
     constexpr uint32_t kPickParticle = 1u << static_cast<uint32_t>(GizmoCategory::Particle);
@@ -90,7 +88,7 @@ void ImGuiManager::BuildWorkspaces()
 
     workspaces_ = {
         {"シーン編集", ICON_FA_CUBES, "オブジェクトを置いて整える。階層・インスペクタ・ギズモ・アセット・ライト",
-         {"scene", "selection", "hierarchy", "gizmo", "assets", "light", "camera"}, kPickObject | kPickLight},
+         {"scene", "selection", "hierarchy", "gizmo", "assets", "light", "camera", "event"}, kPickObject | kPickLight},
         {"エフェクト", ICON_FA_FIRE, "パーティクルとポストエフェクトを作る",
          {"particle", "particlePreview", "postEffect", "hierarchy", "selection", "gameParam"}, kPickParticle},
         {"演出", ICON_FA_FILM, "カメラワークとモーションで見せ場を作る",
@@ -113,7 +111,7 @@ void ImGuiManager::BuildWorkspaces()
 }
 
 namespace {
-// 表示メニューの分類の並びとアイコン（ウィンドウ表の分類名と同じにする）
+// 表示メニューの分類の並びとアイコン（ウィンドウ表の分類名と一致）
 struct WindowCategoryInfo
 {
     const char *name;
@@ -130,7 +128,7 @@ constexpr WindowCategoryInfo kWindowCategories[] = {
     {"エディタ", ICON_FA_COG},
 };
 
-// 大文字小文字を気にせず含まれるか（日本語はそのまま比べる）
+// 大文字小文字を区別しない部分一致（日本語はそのまま比較）
 bool ContainsText(const std::string &text, const std::string &needle)
 {
     auto lower = [](std::string v) {
@@ -143,7 +141,7 @@ bool ContainsText(const std::string &text, const std::string &needle)
 
 void ImGuiManager::DrawWindowToggle(const EditorWindowEntry &entry, bool showCategory)
 {
-    // チェック付きのトグル行。クリックしてもメニューは閉じない（続けて何枚も開ける）
+    // チェック付きのトグル行（クリックしてもメニューは閉じない）
     const std::string label = std::string(entry.icon) + " " + entry.label;
     ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
     if (ImGui::MenuItem(label.c_str(), showCategory ? entry.category : nullptr, *entry.flag))
@@ -159,7 +157,7 @@ void ImGuiManager::DrawWindowToggle(const EditorWindowEntry &entry, bool showCat
 
 void ImGuiManager::DrawWindowMenuItems()
 {
-    // 分類ごとのサブメニュー。見出しに「開いている数 / 全部」を出して、どこに何が開いているか分かるようにする
+    // 分類ごとのサブメニュー（見出しに「開いている数 / 全部」を表示）
     for (const WindowCategoryInfo &category : kWindowCategories)
     {
         int total = 0;
@@ -174,7 +172,7 @@ void ImGuiManager::DrawWindowMenuItems()
         if (total == 0)
             continue;
 
-        // 数が変わってもサブメニューが閉じないよう、ID は分類名で固定する
+        // サブメニューの ID は分類名で固定
         const std::string label = std::format("{} {}   {}/{}###viewCat_{}", category.icon, category.name, open, total, category.name);
         ImGui::PushStyleColor(ImGuiCol_Text, open > 0 ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : DebugTheme::kTextReadOnly);
         const bool menuOpen = ImGui::BeginMenu(label.c_str());
@@ -215,7 +213,7 @@ void ImGuiManager::DrawViewMenu()
     ImGui::InputTextWithHint("##viewSearch", ICON_FA_SEARCH " 窓を探す（名前・説明）", &viewMenuSearch_);
     if (!viewMenuSearch_.empty())
     {
-        // 探しているときは分類をまたいで一覧にする（右に分類）
+        // 検索中は分類をまたいで一覧表示（右に分類）
         ImGui::Separator();
         int hits = 0;
         for (const EditorWindowEntry &entry : windowRegistry_)
@@ -241,7 +239,7 @@ void ImGuiManager::DrawViewMenu()
     const std::string openLabel = std::format("{} 開いている窓 ({})", ICON_FA_WINDOW_RESTORE, openCount);
     if (ImGui::BeginMenu(openLabel.c_str(), openCount > 0))
     {
-        // 押すとその窓を閉じる
+        // 押した窓を閉じる
         for (const EditorWindowEntry &entry : windowRegistry_)
         {
             if (*entry.flag)
@@ -302,7 +300,7 @@ void ImGuiManager::ApplyWorkspace(int index)
         *entry.flag = open;
     }
 
-    // シーンのクリック対象: 今の状態を元のワークスペースに覚えさせてから、切り替え先のものにする
+    // 今のクリック対象を元のワークスペースに記録してから切り替え先へ変更
     ImGuizmoManager *gizmo = ImGuizmoManager::GetInstance();
     if (currentWorkspace_ >= 0 && currentWorkspace_ < static_cast<int>(workspacePickMasks_.size()))
     {
@@ -370,7 +368,7 @@ void ImGuiManager::DrawStatusBar()
                 }
                 else
                 {
-                    // 表示は名前順の先頭（毎フレーム入れ替わらないように）
+                    // 表示は名前順の先頭
                     std::string first = *std::min_element(selected.begin(), selected.end());
                     if (selected.size() > 1)
                     {
@@ -430,7 +428,7 @@ void ImGuiManager::DrawStatusBar()
             const float rightStart = ImGui::GetWindowWidth() - paletteWidth - frameWidth - kSparkWidth - style.WindowPadding.x - 48.0f;
             const float cursorX = ImGui::GetCursorPosX();
 
-            // 通知は左の項目と右の項目の間に入るだけ出す（はみ出す分は切る）
+            // 通知は左右の項目の間に収まる分だけ表示
             if (!latest.empty() && rightStart - cursorX > 120.0f)
             {
                 ImGui::SameLine(0.0f, 20.0f);
@@ -457,7 +455,7 @@ void ImGuiManager::DrawStatusBar()
 
             ImGui::SameLine(std::max(rightStart, ImGui::GetCursorPosX() + 10.0f));
 
-            // ---- フレーム時間の小さなグラフ（直近120フレーム。16.7ms の線より上に出たら重いフレーム）----
+            // ---- フレーム時間の小さなグラフ（直近120フレーム、16.7ms の線）----
             {
                 constexpr int kSamples = 120;
                 static float frameTimes[kSamples] = {};
@@ -472,7 +470,7 @@ void ImGuiManager::DrawStatusBar()
                 ImDrawList *drawList = ImGui::GetWindowDrawList();
                 drawList->AddRectFilled(origin, ImVec2(origin.x + kSparkWidth, origin.y + height), IM_COL32(255, 255, 255, 12), 2.0f);
 
-                // 縦軸は 0〜33.3ms（30fps）固定。それ以上は上端で切る
+                // 縦軸は 0〜33.3ms で固定（超えた分は上端で切り捨て）
                 constexpr float kMaxMs = 33.3f;
                 auto toY = [&](float ms) { return origin.y + height - std::min(ms / kMaxMs, 1.0f) * height; };
                 const float targetY = toY(1000.0f / 60.0f);
@@ -601,7 +599,7 @@ void ImGuiManager::ApplyAppearanceIfDirty()
         return;
     }
     appearanceDirty_ = false;
-    // 倍率を掛け重ねないよう、いったん既定へ戻してから組み直す
+    // 既定へ戻してから倍率を掛け直し
     ImGui::GetStyle() = ImGuiStyle();
     SetupTheme();
     appearance_->ApplyTo(ImGui::GetStyle());
@@ -613,7 +611,7 @@ void ImGuiManager::ShowCommandPalette()
     {
         return;
     }
-    // どの窓にフォーカスがあっても効くように、ルートをグローバルにする
+    // ルートをグローバルにして全窓で有効化
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_K, ImGuiInputFlags_RouteGlobal))
     {
         commandPalette_->Toggle();
@@ -812,7 +810,7 @@ void ImGuiManager::BuildPaletteCommands(std::vector<EditorCommand> &out)
         add(Kind::Window, entry.icon, entry.label, std::string(entry.tip) + " " + entry.category, "", [flag] { *flag = !*flag; }, *flag);
     }
 
-    // ---- アセット（何か打つか、先頭に $ を付けたときだけ一覧に出る）----
+    // ---- アセット（入力ありか先頭が $ のときだけ表示）----
     if (assetBrowser_)
     {
         for (const EditorAssetBrowser::Entry &entry : assetBrowser_->GetEntries())
@@ -834,7 +832,7 @@ void ImGuiManager::BuildPaletteCommands(std::vector<EditorCommand> &out)
                 icon = ICON_FA_IMAGE;
                 break;
             default:
-                break; // プレハブは「プレハブを置く」、JSON は出さない
+                break; // プレハブは「プレハブを置く」、JSON は除外
             }
             if (!verb)
             {

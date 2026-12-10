@@ -117,6 +117,16 @@ class EventManager
     /// イベントの一覧と詳細の編集 UI
     /// </summary>
     void DrawImGui();
+
+    /// <summary>
+    /// イベント窓を描画（閉じている間は何もしない）
+    /// </summary>
+    void DrawWindow();
+
+    /// <summary>
+    /// イベント窓の表示フラグを取得（表示メニューと結び付け）
+    /// </summary>
+    bool *GetWindowOpenFlag() { return &isWindowOpen_; }
 #endif // USE_IMGUI
 
   private:
@@ -205,6 +215,7 @@ class EventManager
     std::unordered_map<std::string, Callback> onExit_;    // 出たときに呼ぶ処理（イベント名ごと）
 
 #ifdef USE_IMGUI
+    bool isWindowOpen_ = false;                                        // イベント窓を開いているか
     bool isVisible_ = true;                                            // 範囲の線を表示するか
     EventTrigger *pSelected_ = nullptr;                                // 一覧で選んでいるイベント
     EventTrigger *pPendingDelete_ = nullptr;                           // 次に消すイベント

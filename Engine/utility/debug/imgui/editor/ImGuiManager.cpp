@@ -42,6 +42,7 @@
 #include <debug/profiler/CpuProfiler.h>
 #include <debug/profiler/GpuProfiler.h>
 #include <edit/undo/UndoRedoManager.h>
+#include <event/EventManager.h>
 #include <filesystem>
 #include <format>
 #include <frame/Frame.h>
@@ -67,8 +68,7 @@ namespace Hagine {
 #ifdef USE_IMGUI
 
 namespace {
-// ImGui DX12 バックエンド（マルチビューポート対応の新API）がSRVデスクリプタを
-// 動的に確保/解放するためのコールバック。SrvManager の共有ヒープから割り当てる。
+// ImGui DX12 バックエンドの SRV デスクリプタの確保・解放（SrvManager の共有ヒープから割り当て）
 std::map<SIZE_T, uint32_t> gImGuiSrvIndices; // ImGui に渡した CPU ハンドル → 番号
 void ImGuiSrvAlloc(ImGui_ImplDX12_InitInfo * /*info*/,
                    D3D12_CPU_DESCRIPTOR_HANDLE *outCpu, D3D12_GPU_DESCRIPTOR_HANDLE *outGpu) {
@@ -80,7 +80,7 @@ void ImGuiSrvAlloc(ImGui_ImplDX12_InitInfo * /*info*/,
 }
 void ImGuiSrvFree(ImGui_ImplDX12_InitInfo * /*info*/,
                   D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE /*gpu*/) {
-    // 前のフレームの描画がまだ読んでいるかもしれないので、数フレーム後に返す
+    // 前のフレームの描画が読み終わるまで数フレーム遅らせて返却
     auto it = gImGuiSrvIndices.find(cpu.ptr);
     if (it == gImGuiSrvIndices.end()) {
         return;
@@ -97,7 +97,7 @@ void ImGuiManager::Initialize(WinApp *winApp, ImGuizmoManager *imguizmoManager) 
     pBaseObjectManager_ = BaseObjectManager::GetInstance();
     pSpriteManager_ = SpriteManager::GetInstance();
     pAudio_ = Audio::GetInstance();
-    // ウィンドウ一覧は表示フラグのアドレスを覚えるだけなので、読み込みより先に作ってよい
+    // ウィンドウ一覧を作成（表示フラグのアドレスのみ保持）
     BuildWindowRegistry();
     BuildWorkspaces();
     LoadFlag();
@@ -119,20 +119,16 @@ void ImGuiManager::Initialize(WinApp *winApp, ImGuizmoManager *imguizmoManager) 
     multiViewport_ = (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
 
     // パフォーマンス関連の設定
-    io.ConfigMemoryCompactTimer = 300.0f; // メモリ圧縮の間隔を長く
-    io.IniFilename = nullptr;             // 設定ファイルの保存場所
-                                          // 設定ファイルの保存場所
+    io.ConfigMemoryCompactTimer = 300.0f; // メモリ圧縮の間隔（秒）
+    io.IniFilename = nullptr;             // ini の自動保存を無効化
     LoadLayoutForCurrentMode();
 
     io.Fonts->Clear(); // 既存のフォントをクリア
 
-    // 本文とアイコンで同じ大きさを使う。
-    // 以前は本文 14px・アイコン 16px と食い違っており、アイコン付きの
-    // メニュー項目やボタンでアイコンだけ大きく／文字とベースラインがずれて見えていた。
+    // 本文とアイコンの文字の大きさ
     const float fontSize = 15.0f;
 
-    // フォント読み込み。ファイルが見つからないと ImGui は assert で強制終了してしまうため、
-    // ImFontFlags_NoLoadError を立てて戻り値で成否を判定し、失敗はログに残して起動を続行する。
+    // フォント読み込み（失敗時はログに残して起動を続行）
     auto loadFont = [](const std::string &path, float sizePixels, ImFontConfig config, const ImWchar *ranges) -> ImFont * {
         config.Flags |= ImFontFlags_NoLoadError;
         ImFont *font = ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), sizePixels, &config, ranges);
@@ -143,32 +139,25 @@ void ImGuiManager::Initialize(WinApp *winApp, ImGuizmoManager *imguizmoManager) 
         return font;
     };
 
-    // 日本語対応の基本フォント。読み込めなければ ImGui 内蔵フォントで代替する
-    // (この後のアイコンフォントはマージ指定なので、土台になるフォントが必ず要る)。
+    // 日本語対応の基本フォント（読み込めなければ内蔵フォントで代替）
     if (loadFont(AssetPath::Font("NotoSansJP-Medium.ttf"), fontSize, ImFontConfig(), io.Fonts->GetGlyphRangesJapanese()) == nullptr)
     {
         io.Fonts->AddFontDefault();
     }
 
-    // アイコンフォント読み込み（FontAwesomeなど）
-    // 本文へマージするので、大きさは本文と同じにする。
-    // GlyphMinAdvanceX を本文サイズにそろえると、アイコン幅が一定になり
-    // 「アイコン + 文字」のメニュー項目で文字の開始位置がそろう。
+    // アイコンフォントを本文へマージ（大きさと最小幅は本文と同じ）
     static const ImWchar icon_ranges[] = {ICON_MIN_FA, ICON_MAX_FA, 0};
     ImFontConfig icons_config;
     icons_config.MergeMode = true;
     icons_config.PixelSnapH = true;
     icons_config.GlyphMinAdvanceX = fontSize;
-    // アイコンは本文より少し上に付きがちなので、1px 下げて文字とベースラインを合わせる
+    // アイコンを 1px 下げて文字とベースラインを揃える
     icons_config.GlyphOffset = ImVec2(0.0f, 1.0f);
     loadFont(AssetPath::Font("fa-solid-900.ttf"), fontSize, icons_config, icon_ranges);
 
-    // ImGui 1.92 の新DX12バックエンド（ImGui_ImplDX12_InitInfo）は
-    // ImGuiBackendFlags_RendererHasTextures を立て、フォントアトラスを動的管理する。
-    // その場合 ImFontAtlas::Build()（= GetTexDataAsRGBA32）を手動で呼ぶとアサートになるため呼ばない。
-    // フォントテクスチャは必要時にバックエンドが自動でラスタライズ／アップロードする。
+    // フォントアトラスはバックエンドが動的に管理（ImFontAtlas::Build は呼ばない）
 
-    // カスタムテーマを設定し、その上に保存済みの外観（配色・大きさ）を重ねる
+    // カスタムテーマと保存済みの外観を適用
     SetupTheme();
     appearance_ = std::make_unique<EditorAppearance>();
     appearance_->Load();
@@ -182,18 +171,12 @@ void ImGuiManager::Initialize(WinApp *winApp, ImGuizmoManager *imguizmoManager) 
     // SRVを割り当てる管理クラスを取得
     pSrvManager_ = SrvManager::GetInstance();
 
-    // マルチビューポート対応のため、新APIの InitInfo で初期化する。
-    // SRVデスクリプタの確保/解放はコールバック経由で SrvManager に委譲し、
-    // 副ウィンドウのフォント/テクスチャ用に追加SRVを動的確保できるようにする。
+    // マルチビューポート対応の InitInfo で初期化（SRV の確保・解放は SrvManager に委譲）
     ImGui_ImplDX12_InitInfo initInfo{};
     initInfo.Device = pDxCommon_->GetDevice().Get();
     initInfo.CommandQueue = pDxCommon_->GetCommandQueue();
     initInfo.NumFramesInFlight = 2;
-    // メインビューポートの ImGui はバックバッファの sRGB RTV に描画されるため、
-    // ImGui の PSO も sRGB にしないと #613(RENDER_TARGET_FORMAT_MISMATCH) になる。
-    // 副ビューポートのフリップモデル・スワップチェインは sRGB 不可だが、
-    // imgui_impl_dx12.cpp 側を patch 済み（swapchain は非sRGB・RTV は明示sRGB）なので
-    // ここは sRGB を渡してよい（メイン／副ともに sRGB-correct で一致する）。
+    // RTV は sRGB（メイン・副ビューポート共通）
     initInfo.RTVFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
     initInfo.DSVFormat = DXGI_FORMAT_UNKNOWN;
     initInfo.SrvDescriptorHeap = pSrvManager_->GetDescriptorHeap();
@@ -203,7 +186,7 @@ void ImGuiManager::Initialize(WinApp *winApp, ImGuizmoManager *imguizmoManager) 
 
     pImGuizmoManager_ = imguizmoManager;
 
-    // 持ち主側の表示スイッチを「デバッグ線」窓と結び付ける（窓で入れると、元の窓で切っていた物も出る）
+    // 持ち主側の表示スイッチを「デバッグ線」窓と結び付け
     LineRenderer *pLines = LineRenderer::GetInstance();
     pLines->BindCategoryFlag(LineCategory::Grid, &showGrid_);
     pLines->BindCategoryFlag(LineCategory::Collider, CollisionManager::GetInstance()->GetVisibleFlag());
@@ -213,23 +196,10 @@ void ImGuiManager::Initialize(WinApp *winApp, ImGuizmoManager *imguizmoManager) 
 }
 
 void ImGuiManager::SetupTheme() {
-    // ------------------------------------------------------------------
-    // near-black ダークテーマ
-    //
-    // 色は「sRGB でそのまま見える値」を書く。バックバッファが *_UNORM_SRGB の
-    // ため、imgui_impl_dx12.cpp の頂点シェーダで sRGB → リニアへ戻してから
-    // GPU の再変換に渡している（詳細はそちらのコメント）。
-    //
-    // 明度は段階で組む。ここを崩すと「どれが窓でどれが入力欄か」が読めなくなる:
-    //   Base0: 台座（タイトルバー・ポップアップ・ドック余白）  一番暗い
-    //   Base1: 窓の地（WindowBg）
-    //   Base2: タブ・テーブル見出し
-    //   Base3: 入力欄・ボタン
-    //   Base4/5: ホバー・押下                                  一番明るい
-    // ------------------------------------------------------------------
+    // near-black ダークテーマ（色は sRGB で見える値、明度は Base0 が最暗・Base5 が最明）
     ImGuiStyle &style = ImGui::GetStyle();
 
-    // 無彩色の段階（わずかに青寄り。完全な無彩色より画面が締まる）
+    // 無彩色の段階（わずかに青寄り）
     const ImVec4 kBase0 = ImVec4(0.027f, 0.027f, 0.035f, 1.00f); // #070709
     const ImVec4 kBase1 = ImVec4(0.047f, 0.047f, 0.055f, 1.00f); // #0C0C0E  窓の地
     const ImVec4 kBase2 = ImVec4(0.078f, 0.082f, 0.094f, 1.00f); // #141518
@@ -237,26 +207,24 @@ void ImGuiManager::SetupTheme() {
     const ImVec4 kBase4 = ImVec4(0.153f, 0.161f, 0.184f, 1.00f); // #27292F  ホバー
     const ImVec4 kBase5 = ImVec4(0.204f, 0.212f, 0.239f, 1.00f); // #34363D  押下・つまみ
 
-    // アクセントカラー（淡いスチールブルー）。色味はこの3段階に統一する
+    // アクセントカラー（淡いスチールブルー、3段階）
     const ImVec4 accentDim = ImVec4(0.369f, 0.471f, 0.580f, 1.00f);    // 通常
     const ImVec4 accent = ImVec4(0.435f, 0.541f, 0.659f, 1.00f);       // ホバー
     const ImVec4 accentBright = ImVec4(0.533f, 0.635f, 0.745f, 1.00f); // アクティブ
 
-    // アクセントの濃さ違いを作るヘルパー（同じ色をあちこちで書き写さない）
+    // アクセントの濃さ違いを作るヘルパー
     auto withAlpha = [](const ImVec4 &c, float a) { return ImVec4(c.x, c.y, c.z, a); };
 
     // カラースキーム
     ImVec4 *colors = style.Colors;
 
-    // テキスト（純白を避けたやわらかいオフホワイト）
+    // テキスト（やわらかいオフホワイト）
     colors[ImGuiCol_Text] = ImVec4(0.871f, 0.878f, 0.894f, 1.00f);
     colors[ImGuiCol_TextDisabled] = ImVec4(0.376f, 0.388f, 0.412f, 1.00f);
 
     // 背景・枠
     colors[ImGuiCol_WindowBg] = kBase1;
-    // 子領域は窓の地よりわずかに暗くして「一段落ち込んだ枠」に見せる。
-    // 一覧（ライト一覧・ヒエラルキー等）が窓の中で region として読めるようになる。
-    // 差は 4/255 程度で、枠なしの単なるレイアウト用 BeginChild では目立たない。
+    // 子領域は窓の地よりわずかに暗く設定
     colors[ImGuiCol_ChildBg] = ImVec4(0.031f, 0.031f, 0.039f, 1.00f);
     colors[ImGuiCol_PopupBg] = ImVec4(kBase0.x, kBase0.y, kBase0.z, 0.98f);
     colors[ImGuiCol_Border] = ImVec4(0.196f, 0.204f, 0.231f, 0.65f);
@@ -308,8 +276,7 @@ void ImGuiManager::SetupTheme() {
     // テキスト入力のキャレット
     colors[ImGuiCol_InputTextCursor] = accentBright;
 
-    // タブ（選択タブは上の細線＝Overline で示す。ここを未設定にすると
-    //       ImGui 既定の鮮やかな青が1本だけ残って浮くので必ず埋める）
+    // タブ（選択タブは上の細線 Overline で表示）
     colors[ImGuiCol_Tab] = ImVec4(0.063f, 0.067f, 0.078f, 1.00f);
     colors[ImGuiCol_TabHovered] = withAlpha(accent, 0.45f);
     colors[ImGuiCol_TabSelected] = ImVec4(0.129f, 0.161f, 0.204f, 1.00f);
@@ -328,7 +295,7 @@ void ImGuiManager::SetupTheme() {
     colors[ImGuiCol_PlotHistogram] = accent;
     colors[ImGuiCol_PlotHistogramHovered] = accentBright;
 
-    // テーブル（未設定だと ImGui 既定の明るい青灰が出てテーマから浮く）
+    // テーブル
     colors[ImGuiCol_TableHeaderBg] = kBase2;
     colors[ImGuiCol_TableBorderStrong] = ImVec4(0.196f, 0.204f, 0.231f, 1.00f);
     colors[ImGuiCol_TableBorderLight] = ImVec4(0.125f, 0.129f, 0.149f, 1.00f);
@@ -349,11 +316,7 @@ void ImGuiManager::SetupTheme() {
     colors[ImGuiCol_NavWindowingDimBg] = ImVec4(0.020f, 0.020f, 0.027f, 0.65f);
     colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.008f, 0.008f, 0.016f, 0.70f);
 
-    // ------------------------------------------------------------------
-    // 余白・寸法
-    // 「ボタンがずれて見える」の多くは、行の高さ（FramePadding.y から決まる）と
-    // 行間（ItemSpacing.y）が噛み合っていないせい。ここを一箇所で決めておく。
-    // ------------------------------------------------------------------
+    // 余白・寸法（行の高さと行間）
     style.WindowPadding = ImVec2(10, 10);
     style.FramePadding = ImVec2(8, 5);
     style.CellPadding = ImVec2(8, 4);
@@ -365,8 +328,7 @@ void ImGuiManager::SetupTheme() {
     style.GrabMinSize = 11;
     style.ColumnsMinSpacing = 8;
 
-    // 文字の置き方。既定では Selectable の文字が枠の上端寄りに付き、
-    // 同じ行のボタンとベースラインがずれて見えるので、縦は中央に揃える。
+    // 文字の置き方（Selectable の文字を縦中央に揃える）
     style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
     style.ButtonTextAlign = ImVec2(0.5f, 0.5f);
     style.SelectableTextAlign = ImVec2(0.0f, 0.5f);
@@ -376,23 +338,20 @@ void ImGuiManager::SetupTheme() {
     style.SeparatorTextAlign = ImVec2(0.0f, 0.5f);
     style.SeparatorTextPadding = ImVec2(18, 5);
 
-    // 無効化した項目は薄くしすぎない（押せないのか読めないのか分からなくなる）
+    // 無効化した項目の薄さ
     style.DisabledAlpha = 0.45f;
 
-    // タイトルバー左の折りたたみ矢印を出さない。
-    // 出していると窓名の開始位置が窓ごとに変わってタブが不揃いに見える。
+    // タイトルバー左の折りたたみ矢印を非表示
     style.WindowMenuButtonPosition = ImGuiDir_None;
 
-    // ドック分割のつまみ。細すぎると掴めず、太いと線に見えるのでこの辺り
+    // ドック分割のつまみの太さ
     style.DockingSeparatorSize = 2.0f;
 
-    // タブ。ドックが狭いと「描画シ…」のように名前がすぐ切れるので、
-    // 非選択タブの ✕ はホバー時だけ出して、その幅を名前に回す。
+    // 非選択タブの ✕ はホバー時だけ表示
     style.TabCloseButtonMinWidthUnselected = 0.0f;
     style.TabBarOverlineSize = 2.0f;
 
-    // ツリー（ヒエラルキー）に親子の接続線を出す。
-    // 入れ子が深いとインデントだけでは親子関係が追えない。
+    // ツリーに親子の接続線を表示
     style.TreeLinesFlags = ImGuiTreeNodeFlags_DrawLinesToNodes;
     style.TreeLinesSize = 1.0f;
 
@@ -423,14 +382,13 @@ void ImGuiManager::SetupTheme() {
 }
 
 void ImGuiManager::SetupPlotTheme() {
-    // ImPlot は ImGui とは別のスタイルを持っているので、こちらも合わせておく。
-    // 揃えておかないと統計窓のグラフだけ地色・軸色が既定のままで浮く。
+    // ImPlot の配色を ImGui に統一
     ImPlotStyle &plot = ImPlot::GetStyle();
     ImVec4 *pc = plot.Colors;
 
     const ImVec4 accent = ImVec4(0.435f, 0.541f, 0.659f, 1.00f);
 
-    pc[ImPlotCol_FrameBg] = ImVec4(0.000f, 0.000f, 0.000f, 0.00f); // 窓の地に溶かす
+    pc[ImPlotCol_FrameBg] = ImVec4(0.000f, 0.000f, 0.000f, 0.00f); // 透明
     pc[ImPlotCol_PlotBg] = ImVec4(0.027f, 0.027f, 0.035f, 1.00f);
     pc[ImPlotCol_PlotBorder] = ImVec4(0.196f, 0.204f, 0.231f, 0.65f);
     pc[ImPlotCol_LegendBg] = ImVec4(0.027f, 0.027f, 0.035f, 0.94f);
@@ -486,12 +444,12 @@ void ImGuiManager::CreateDescriptorHeap() {
 }
 
 void ImGuiManager::Finalize() {
-    // 自分が持っているスイッチの結び付けを外す（この後に線の窓が描かれることは無いが、残しておかない）
+    // デバッグ線の表示スイッチの結び付けを解除
     LineRenderer::GetInstance()->BindCategoryFlag(LineCategory::Grid, nullptr);
     SaveCurrentLayout();
 // 後始末
 #ifdef USE_IMGUI
-    standaloneBtEditor_.reset(); // ノードエディタは ImGui より先に片付ける
+    standaloneBtEditor_.reset(); // ノードエディタを ImGui より先に破棄
     ImGui_ImplDX12_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImPlot3D::DestroyContext();
@@ -506,7 +464,7 @@ void ImGuiManager::Finalize() {
 }
 
 void ImGuiManager::Begin() {
-    // 外観の変更はフレームの外で反映する（フレームの途中で文字の大きさを変えると描画が崩れる）
+    // 外観の変更をフレームの外で反映
     ApplyAppearanceIfDirty();
     // ImGuiフレーム開始
     ImGui_ImplDX12_NewFrame();
@@ -524,10 +482,7 @@ void ImGuiManager::End() {
 void ImGuiManager::Draw() {
     ID3D12GraphicsCommandList *pCommandList = pDxCommon_->GetCommandList().Get();
 
-    //// デスクリプタヒープの配列をセットするコマンド
-    // ID3D12DescriptorHeap *ppHeaps[] = {srvHeap_.Get()};
-    // pCommandList->SetDescriptorHeaps(_countof(ppHeaps), ppHeaps);
-    //  描画コマンドを発行
+    // 描画コマンドを発行
     ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), pCommandList);
 }
 
@@ -535,9 +490,7 @@ void ImGuiManager::RenderMultiViewport() {
     if (!multiViewport_) {
         return;
     }
-    // メインビューポートの描画・Present が済んだ後に、ドックから切り離した
-    // ImGuiウィンドウ群を独立OSウィンドウとして更新・描画する。
-    // DX12 バックエンドが各ウィンドウのスワップチェイン生成/描画/Present を内部で処理する。
+    // 切り離した ImGui ウィンドウを独立 OS ウィンドウとして更新・描画
     ImGui::UpdatePlatformWindows();
     ImGui::RenderPlatformWindowsDefault();
 }
@@ -550,7 +503,7 @@ void ImGuiManager::RebuildGridBatchIfNeeded() {
         return;
     }
 
-    // Y=0のローカル座標で格子を作る（既定は分割1000＝2002本。毎フレーム積み直すと重い）
+    // Y=0 のローカル座標で格子を作成（バッチとして一度だけ構築）
     const float interval = (gridSize_ * 2.0f) / static_cast<float>(gridDivision_);
     constexpr uint32_t kWhite = 0xFFFFFFFFu;
 
@@ -580,7 +533,7 @@ void ImGuiManager::UpdateIni() {
     if (showGrid_) {
         RebuildGridBatchIfNeeded();
         if (gridBatch_ != kInvalidLineBatch) {
-            // バッチはY=0のローカル座標。Y位置はワールド行列、色はtintで差し替える
+            // バッチは Y=0 のローカル座標（Y 位置はワールド行列、色は tint で指定）
             LineCategoryScope lineScope(LineCategory::Grid);
             LineRenderer::GetInstance()->SubmitBatch(gridBatch_, MakeTranslateMatrix({0.0f, gridY_, 0.0f}), gridColor_);
         }
@@ -678,8 +631,7 @@ void ImGuiManager::ShowMainMenu() {
 
             // 3Dオブジェクト
             if (ImGui::BeginMenu(ICON_FA_CUBE " 3Dオブジェクト")) {
-                // 生成の中身（名前の一意化・カメラ前方への配置）は BaseObjectManager 側に持たせ、
-                // ここは「どの形状をどのラベルで出すか」の表だけにしておく
+                // 形状とラベルの表（生成処理は BaseObjectManager 側）
                 struct PrimitiveMenuEntry {
                     const char *label;
                     PrimitiveType type;
@@ -699,7 +651,7 @@ void ImGuiManager::ShowMainMenu() {
                 for (const PrimitiveMenuEntry &entry : kPrimitiveEntries) {
                     if (ImGui::MenuItem(entry.label)) {
                         BaseObject *created = pBaseObjectManager_->CreatePrimitiveObject(entry.type, entry.baseName);
-                        // 出した直後に触れるよう、生成したものを選択状態にする
+                        // 生成した物を選択
                         if (created) {
                             pImGuizmoManager_->SelectOnly(created->GetName());
                         }
@@ -708,7 +660,7 @@ void ImGuiManager::ShowMainMenu() {
 
                 ImGui::Separator();
 
-                // メタボールは形が固定でないのでプリミティブ表とは別扱い
+                // メタボールはプリミティブ表とは別扱い
                 if (ImGui::MenuItem(ICON_FA_CIRCLE " メタボール")) {
                     BaseObject *created = pBaseObjectManager_->CreateMetaBallObject("metaball");
                     if (created) {
@@ -718,9 +670,7 @@ void ImGuiManager::ShowMainMenu() {
                 ImGui::SetItemTooltip("球やカプセルを並べて融合させる。インスペクタの「メタボール」から要素を編集する");
 
                 if (ImGui::MenuItem(ICON_FA_TRASH_ALT " オブジェクト全削除")) {
-                    // RemoveAllObjects が自分の登録だけを解除する。
-                    // ここで DeleteTarget()（＝全操作対象を消す）を呼ぶと、スプライト・ライト・
-                    // パーティクルのギズモ登録まで巻き添えで消えてしまう。
+                    // 自分の登録だけを解除（全操作対象を消す DeleteTarget は不使用）
                     pBaseObjectManager_->RemoveAllObjects();
                     ImGuiNotification::Post("全オブジェクトを削除しました", {0.9f, 0.7f, 0.2f, 1.0f});
                 }
@@ -734,7 +684,7 @@ void ImGuiManager::ShowMainMenu() {
                     pSpriteManager_->ShowSpriteCreationModal();
                 }
                 if (ImGui::MenuItem(ICON_FA_FONT " 文字スプライト作成")) {
-                    // 文字スプライトの作成UIはスプライトマネージャ窓の「文字から作る」タブにある
+                    // 文字スプライトの作成UIはスプライトマネージャ窓の「文字から作る」タブ
                     showSpriteManagerView_ = true;
                     focusTextSpriteTab_ = true;
                 }
@@ -755,13 +705,13 @@ void ImGuiManager::ShowMainMenu() {
         }
 
         // シーンメニュー（SceneRegistry に自己登録された全シーンを列挙する）
-        if (ImGui::BeginMenu(ICON_FA_GLOBE " シーン選択")) { // 地球アイコン（意味：全体メニュー）
+        if (ImGui::BeginMenu(ICON_FA_GLOBE " シーン選択")) { // 全体メニュー
 
             const std::vector<std::string> sceneNames = SceneRegistry::GetInstance()->GetSceneNames();
             for (size_t i = 0; i < sceneNames.size(); ++i) {
                 const std::string &sceneName = sceneNames[i];
                 const std::string label = std::string(ICON_FA_GAMEPAD " ") + sceneName;
-                // Framework::RegisterShortcutKey と同じ名前順で Ctrl+数字 が割り当てられている
+                // Framework::RegisterShortcutKey と同じ名前順で Ctrl+数字 を割り当て
                 const std::string shortcut = (i < 9) ? "Ctrl+" + std::to_string(i + 1) : "";
                 if (ImGui::MenuItem(label.c_str(), shortcut.empty() ? nullptr : shortcut.c_str())) {
                     SceneManager::GetInstance()->SceneChange(sceneName);
@@ -772,7 +722,7 @@ void ImGuiManager::ShowMainMenu() {
             ImGui::EndMenu();
         }
 
-        // 再生 / 一時停止 / コマ送り / 停止。常に見える位置に置きたいのでメニューバーの右側へ。
+        // 再生 / 一時停止 / コマ送り / 停止（メニューバーの右側）
         ImGui::SameLine(0.0f, 24.0f);
         PlayModeManager::GetInstance()->DrawToolbar();
 
@@ -786,7 +736,7 @@ void ImGuiManager::ShowMainMenu() {
         ImGui::EndMainMenuBar();
     }
 
-    // ステータスバーはドックより先に作る（先に作った分だけドックの作業領域が狭まる）
+    // ステータスバーはドックより先に作成（ドックの作業領域を確保）
     if (isShowMainUI_) {
         DrawStatusBar();
     }
@@ -832,15 +782,14 @@ void ImGuiManager::ShowParticleSettingWindow() {
 
     ParticleCSFieldManager::GetInstance()->DrawImGui();
 
-    // json を選んでシーンへ実行時配置する UI（エディタのエミッターはプレビュー窓にしか
-    // 出ないので、ゲーム画面で確認したいときはこちらから出す）
+    // json を選んでシーンへ実行時配置する UI
     ParticleCSSpawner::GetInstance()->DrawImGui();
 
     ImGui::End();
 }
 
 void ImGuiManager::ShowParticlePreviewWindow() {
-    // 表示メニューの「パーティクルプレビュー」でON/OFF。ウィンドウのXボタンとフラグを同期させる。
+    // 表示メニューの「パーティクルプレビュー」で ON/OFF（窓の × ボタンとフラグを同期）
     if (!showParticlePreviewView_)
         return;
     ParticleCSEditor::GetInstance()->ShowPreviewWindow(&showParticlePreviewView_);
@@ -1072,8 +1021,7 @@ void ImGuiManager::DrawScreenMenuItems() {
         pWinApp_->ToggleFullScreen();
     }
 
-    // 画面解像度（ウィンドウサイズ）の変更
-    // 内部レンダリングは仮想解像度固定のまま、ウィンドウと最終合成だけが変わる
+    // 画面解像度（ウィンドウサイズ）の変更（内部は仮想解像度のまま）
     if (ImGui::BeginMenu(ICON_FA_DESKTOP " 画面解像度")) {
         struct Resolution {
             int32_t width;
@@ -1113,10 +1061,9 @@ void ImGuiManager::ShowBehaviorTreeWindow() {
     if (!showBehaviorTreeView_)
         return; // 表示しない場合は早期リターン
 
-    // 初めて開くとき（ini に位置が残っていないとき）は、ノードを広く見られるようシーンの下を割って入れる。
-    // 何もしないとメイン画面の外に置かれて別の OS ウィンドウになってしまう
+    // 初めて開くときはシーンの下を割って配置
     static const char *kBehaviorTreeId = "###BehaviorTreeEditor";
-    // 窓ができた後は ini へ書かれるまで設定が見つからないので、窓そのものがあるかも見る（毎フレーム割らない）
+    // 窓そのものと ini の設定のどちらも無いときだけ配置
     if (!ImGui::FindWindowByID(ImHashStr(kBehaviorTreeId)) && !ImGui::FindWindowSettingsByID(ImHashStr(kBehaviorTreeId))) {
         bool docked = false;
         if (dockspaceId_ != 0) {
@@ -1141,7 +1088,7 @@ void ImGuiManager::ShowBehaviorTreeWindow() {
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoFocusOnAppearing;
     ImGui::Begin(ICON_FA_SITEMAP " ビヘイビアツリーエディタ###BehaviorTreeEditor", &showBehaviorTreeView_, flags);
 
-    // シーンが持っているエディタ（敵AIなど）を集める。ファイル編集だけのエディタは除く
+    // シーンが持つエディタ（敵AIなど）を収集（ファイル編集だけのエディタは除外）
     std::vector<BehaviorTreeEditor *> sceneEditors;
     for (BehaviorTreeEditor *pEditor : BehaviorTreeEditor::GetInstances()) {
         if (pEditor != standaloneBtEditor_.get()) {
@@ -1150,7 +1097,7 @@ void ImGuiManager::ShowBehaviorTreeWindow() {
     }
 
     if (sceneEditors.empty()) {
-        // 動かす相手がいないシーンでも、ツリーのファイルは開いて直せるようにする
+        // 動かす相手がいないシーンでもツリーのファイルは編集可能
         if (!standaloneBtEditor_) {
             standaloneBtEditor_ = std::make_shared<BehaviorTreeEditor>();
             standaloneBtEditor_->SetDisplayName("ファイルの編集");
@@ -1160,7 +1107,7 @@ void ImGuiManager::ShowBehaviorTreeWindow() {
     } else if (sceneEditors.size() == 1) {
         sceneEditors.front()->OnImGuiRender();
     } else if (ImGui::BeginTabBar("##btEditors")) {
-        // 複数のキャラがツリーを持っていれば、名前のタブで切り替える
+        // 複数のキャラがツリーを持つときは名前のタブで切り替え
         for (size_t i = 0; i < sceneEditors.size(); ++i) {
             const std::string label = sceneEditors[i]->GetDisplayName() + "##bt" + std::to_string(i);
             if (ImGui::BeginTabItem(label.c_str())) {
@@ -1175,14 +1122,14 @@ void ImGuiManager::ShowBehaviorTreeWindow() {
 }
 
 void ImGuiManager::ShowAnimStateMachineWindow() {
-    // インスペクタの「エディタで開く」から頼まれたら窓ごと開く
+    // インスペクタの「エディタで開く」の依頼で窓を開く
     if (AnimationStateMachineEditor::HasOpenRequest()) {
         showAnimStateMachineView_ = true;
     }
     if (!showAnimStateMachineView_)
         return;
 
-    // 初めて開くときはビヘイビアツリーと同じく下側へ入れる（別の OS ウィンドウにしない）
+    // 初めて開くときはビヘイビアツリーと同じく下側へ配置
     static const char *kWindowId = "###AnimStateMachineEditor";
     if (!ImGui::FindWindowByID(ImHashStr(kWindowId)) && !ImGui::FindWindowSettingsByID(ImHashStr(kWindowId))) {
         const ImGuiViewport *viewport = ImGui::GetMainViewport();
@@ -1211,8 +1158,7 @@ void ImGuiManager::ShowSpriteManagerWindow() {
 
     ImGui::Begin("スプライトマネージャ", &showSpriteManagerView_, flags);
 
-    // 文字からスプライトを作るツールは同じ窓のタブにまとめる。
-    // 以前は別窓（テキストレンダラー）がこの窓とぴったり重なって開き、どちらが手前かで迷っていた
+    // 文字からスプライトを作るツールは同じ窓のタブ
     if (ImGui::BeginTabBar("##spriteManagerTabs")) {
         if (ImGui::BeginTabItem(ICON_FA_IMAGE " 画像のスプライト")) {
             pSpriteManager_->DrawSpriteManager();
@@ -1239,7 +1185,7 @@ void ImGuiManager::ShowUIEditorWindow() {
 }
 
 void ImGuiManager::ShowColliderTagManagerWindow() {
-    // インスペクタの「コライダー窓で開く」から頼まれたら、窓を開いて前へ出す
+    // インスペクタの「コライダー窓で開く」の依頼で窓を開いて前面へ
     const bool openRequested = CollisionManager::GetInstance()->ConsumeEditorOpenRequest();
     if (openRequested) {
         showColliderTagManagerView_ = true;
@@ -1250,12 +1196,12 @@ void ImGuiManager::ShowColliderTagManagerWindow() {
 
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoFocusOnAppearing;
 
-    // 一覧と詳細を左右に並べるので、初めて開くときは広めにする
+    // 初めて開くときの大きさ（一覧と詳細を左右に並べる幅）
     ImGui::SetNextWindowSize(ImVec2(820.0f, 560.0f), ImGuiCond_FirstUseEver);
     ImGui::Begin("コライダー", &showColliderTagManagerView_, flags);
 
     if (ImGui::BeginTabBar("##ColliderTabs")) {
-        // コライダーの一覧・追加・削除・形・タグ・当たる相手の編集（ここだけで完結する）
+        // コライダーの一覧・追加・削除・形・タグ・当たる相手の編集
         if (ImGui::BeginTabItem("コライダー設定", nullptr, openRequested ? ImGuiTabItemFlags_SetSelected : 0)) {
             CollisionManager::GetInstance()->ImGuiColliderInspector();
             ImGui::EndTabItem();
@@ -1300,8 +1246,7 @@ void ImGuiManager::ShowTimelineWindow() {
 }
 
 void ImGuiManager::ShowMusicEditorWindow() {
-    // ウィンドウの生成・閉じるボタンは MusicEditor 側に委譲する
-    // （閉じている間にPCキーボードをゲームへ返す後始末も向こうで行う）
+    // ウィンドウの生成・閉じるボタン・後始末は MusicEditor 側に委譲
     MusicEditor::GetInstance()->Draw(&showMusicEditorView_);
 }
 
@@ -1320,11 +1265,11 @@ void ImGuiManager::ShowCameraWindow() {
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoFocusOnAppearing;
     ImGui::Begin("カメラ", &showCameraView_, flags);
 
-    // エディタの視点（デバッグカメラ）の状態。ゲームのカメラと一緒に見られるよう頭に置く
+    // エディタの視点（デバッグカメラ）の状態
     DrawDebugCameraSummary();
     ImGui::Separator();
 
-    // カメラを置くときの2大操作: 「今シーンで見ている視点をこのカメラへ写す」「このカメラの視点からシーンを見る」
+    // 「今の視点をこのカメラへ写す」「このカメラの視点から見る」の操作
     CameraManager *cameraManager = CameraManager::GetInstance();
     Camera *selectedCamera = cameraManager->Find(cameraManager->GetSelectedName());
     DebugCamera *debugCamera = pCurrentScene_ ? pCurrentScene_->GetDebugCamera() : nullptr;
@@ -1505,8 +1450,7 @@ void ImGuiManager::ShowInspectorWindow() {
     if (!showInspectorView_)
         return;
 
-    // 初めて開くとき（ini に位置が残っていないとき）は、シーンの上に浮かせて操作部品を隠さないよう、
-    // 既存のオブジェクト系の窓と同じドックへ入れる。どれも無ければ画面の右端へ置く
+    // 初めて開くときはオブジェクト系の窓と同じドックへ配置（無ければ画面の右端）
     static const char *kInspectorId = "###Inspector";
     if (!ImGui::FindWindowSettingsByID(ImHashStr(kInspectorId))) {
         static const char *kDockBuddies[] = {"オブジェクトマネージャ", "トランスフォームマネージャ", "オブジェクト設定"};
@@ -1519,7 +1463,7 @@ void ImGuiManager::ShowInspectorWindow() {
                 break;
             }
         }
-        // 相手が無ければ、シーンのある中央のドックを右へ割って細い列を作り、そこへ入れる
+        // 相手が無ければ中央のドックを右へ割って細い列を作成
         if (!docked && dockspaceId_ != 0) {
             if (ImGuiDockNode *central = ImGui::DockBuilderGetCentralNode(dockspaceId_)) {
                 ImGuiID rightId = 0;
@@ -1564,23 +1508,20 @@ void ImGuiManager::FixAspectRatio() {
 }
 
 void ImGuiManager::ShowSceneWindow(OffScreen *offScreen, const std::string &sceneName) {
-    // ImGuiウィンドウ開始前にNextWindowSizeは設定しない（手動サイズ変更を許可）
+    // NextWindowSize は設定しない（手動でサイズ変更可能）
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar;
     // フォーカスされていない場合は描画を最適化
     if (!isShowMainUI_) {
         flags |= ImGuiWindowFlags_NoBringToFrontOnFocus;
     }
-    // ウィンドウの表示名は現在のシーン名にしつつ、"###Scene" で ImGui の内部IDを固定する。
-    // これにより docking レイアウトや imgui.ini の位置・サイズ設定を維持したまま、
-    // タブ／タイトルの表示だけがシーンごとに切り替わる（NoTitleBar でもドッキング時のタブに表示される）。
+    // 表示名はシーン名、"###Scene" で内部 ID を固定
     const std::string sceneWindowLabel = (sceneName.empty() ? std::string("Scene") : sceneName) + "###Scene";
     ImGui::Begin(sceneWindowLabel.c_str(), nullptr, flags);
-    // ウィンドウ内の位置を取得（ImGuizmoのためにシーンウィンドウの絶対位置を計算）
+    // ImGuizmo 用にシーンウィンドウの絶対位置を取得
     ImVec2 sceneWindowPos = ImGui::GetWindowPos();
     ImVec2 contentPos = ImGui::GetCursorScreenPos();
 
-    // 以下は既存の処理を最適化
-    // キャッシュされた値を使用し、毎フレーム計算しないようにする
+    // キャッシュした値を使用
     static ImVec2 lastContentRegion = ImVec2(0, 0);
     static ImVec2 lastSceneTextureSize = ImVec2(0, 0);
 
@@ -1596,7 +1537,7 @@ void ImGuiManager::ShowSceneWindow(OffScreen *offScreen, const std::string &scen
         // 高さベースで16:9にしたときの横幅
         float adjustedWidth = contentRegion.y * 16.0f / 9.0f;
 
-        // 画面内に収まるように調整
+        // 画面内に収まる大きさへ調整
         if (adjustedHeight <= contentRegion.y) {
             lastSceneTextureSize.x = contentRegion.x;
             lastSceneTextureSize.y = adjustedHeight;
@@ -1625,7 +1566,7 @@ void ImGuiManager::ShowSceneWindow(OffScreen *offScreen, const std::string &scen
         backgroundColor = lastBgColor;
     }
 
-    // シーンテクスチャの中央配置のための計算
+    // シーンテクスチャの中央配置を計算
     ImVec2 sceneOffset;
     sceneOffset.x = (contentRegion.x - sceneTextureSize_.x) * 0.5f;
     sceneOffset.y = (contentRegion.y - sceneTextureSize_.y) * 0.5f;
@@ -1649,12 +1590,11 @@ void ImGuiManager::ShowSceneWindow(OffScreen *offScreen, const std::string &scen
         sceneTextureSize_, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f),
         backgroundColor);
 
-    // アセットブラウザからモデルをドラッグしてきたら、カーソルの指す位置に配置する。
-    // 「生成モーダルで名前とパスを入力 → 原点に出る → 探しに行く」の往復を省くための導線。
+    // アセットブラウザからドラッグしたモデルをカーソルの指す位置に配置
     {
         std::string droppedModelPath;
         if (AssetDragDrop::ModelTarget(droppedModelPath)) {
-            // 置いた直後にそのまま動かせるよう選択状態にする（Undo 履歴にも積まれる）
+            // 置いた物を選択（Undo 履歴にも記録）
             pImGuizmoManager_->PlaceModel(droppedModelPath, pImGuizmoManager_->GetSpawnPositionUnderCursor());
         }
         // プレハブも同じくカーソルの指す位置へ
@@ -1662,8 +1602,7 @@ void ImGuiManager::ShowSceneWindow(OffScreen *offScreen, const std::string &scen
         if (AssetDragDrop::PrefabTarget(droppedPrefab)) {
             pImGuizmoManager_->PlacePrefab(droppedPrefab, pImGuizmoManager_->GetSpawnPositionUnderCursor());
         }
-        // 画像はスプライトとして、落とした点を中心に置く。
-        // シーンの絵は画面全体（仮想解像度）をそのまま縮めて映しているので、比で座標を戻せる
+        // 画像はスプライトとして落とした点を中心に配置（シーンの絵の比で座標を変換）
         std::string droppedTexture;
         if (AssetDragDrop::TextureTarget(droppedTexture)) {
             const ImVec2 imageMin = ImGui::GetItemRectMin();
@@ -1675,16 +1614,12 @@ void ImGuiManager::ShowSceneWindow(OffScreen *offScreen, const std::string &scen
         }
     }
 
-    // ImGuizmo 用のシーン位置（ImGui 座標系）。マルチビューポート時はスクリーン全体座標になる。
+    // ImGuizmo 用のシーン位置（ImGui 座標系、マルチビューポート時はスクリーン全体座標）
     actualScenePos_ = ImVec2(
         contentPos.x + sceneOffset.x,
         contentPos.y + sceneOffset.y);
 
-    // レイ計算用のシーン矩形は、Mouse::GetMousePos()（仮想解像度座標）と同じ空間に合わせる。
-    // ViewportsEnable 時は ImGui 座標がスクリーン全体座標になるため、まずメインビューポート位置
-    // （=メインウィンドウのクライアント原点のスクリーン座標）を引いてクライアント座標へ戻し、
-    // さらにマウスと同じレターボックス逆変換でクライアント座標→仮想解像度座標へ変換する。
-    // これを怠ると、実ウィンドウサイズが仮想解像度と異なるときにレイの起点がずれる。
+    // レイ計算用のシーン矩形をマウスと同じ仮想解像度座標へ変換
     ImVec2 mainVpPos = ImGui::GetMainViewport()->Pos;
     ImVec2 sceneClientPos = ImVec2(actualScenePos_.x - mainVpPos.x, actualScenePos_.y - mainVpPos.y);
 
@@ -1695,10 +1630,9 @@ void ImGuiManager::ShowSceneWindow(OffScreen *offScreen, const std::string &scen
     scenePosForRay_ = ImVec2((sceneClientPos.x - viewX) * toVirtualX, (sceneClientPos.y - viewY) * toVirtualY);
     sceneSizeForRay_ = ImVec2(sceneTextureSize_.x * toVirtualX, sceneTextureSize_.y * toVirtualY);
 
-    // 他の ImGui ウィンドウがシーンウィンドウの上に重なっているとき、その上でのクリックで
-    // シーンのオブジェクト選択を誤発火させないよう、シーンウィンドウのホバー状態を渡す。
+    // シーン窓のホバー状態を渡して重なった窓の上のクリックを除外
     bool sceneHovered = ImGui::IsWindowHovered();
-    // 吹き出しの窓を開いている間は、表示中の吹き出しを掴んで動かせる（ギズモの上は除く。掴んだクリックで奥の物は選ばない）
+    // 吹き出しの窓を開いている間は表示中の吹き出しを掴んで移動（ギズモの上は除外）
     if (showBubbleView_) {
         const bool overGizmo = !pImGuizmoManager_->GetSelectedNames().empty() && (ImGuizmo::IsOver() || ImGuizmo::IsUsing());
         if (BubbleManager::GetInstance()->UpdateSceneDrag({actualScenePos_.x, actualScenePos_.y},
@@ -1706,16 +1640,16 @@ void ImGuiManager::ShowSceneWindow(OffScreen *offScreen, const std::string &scen
             sceneHovered = false;
         }
     }
-    // ライト・カメラ等のアイコンのクリックは、ギズモのクリック選択より先に処理する（押したら奥の物は選ばない）
+    // アイコンのクリックはギズモのクリック選択より先に処理
     UpdateSceneIcons(actualScenePos_, sceneTextureSize_, sceneHovered);
     pImGuizmoManager_->Update(actualScenePos_, sceneTextureSize_, sceneHovered);
-    // コライダー窓・インスペクタで選んだコライダーを、物に隠れても見えるよう上に重ねる
+    // 選んだコライダーを物に隠れても見える形で上に重ねて描画
     if (const ViewProjection *viewProjection = pImGuizmoManager_->GetViewProjection()) {
         CollisionManager::GetInstance()->DrawSelectedOverlay(ImGui::GetWindowDrawList(), *viewProjection, actualScenePos_, sceneTextureSize_);
     }
     DrawSceneIcons(actualScenePos_, sceneTextureSize_);
 
-    // ツールバー・軸の向き表示（子ウィンドウなので、上にマウスがある間はシーンの選択が発火しない）
+    // ツールバー・軸の向き表示（子ウィンドウ）
     overlaySceneName_ = sceneName;
     HandleCameraBookmarkKeys(sceneHovered);
     DrawSceneOverlay(actualScenePos_, sceneTextureSize_);
@@ -1726,11 +1660,11 @@ void ImGuiManager::ShowSceneWindow(OffScreen *offScreen, const std::string &scen
 
 void ImGuiManager::ShowMainUI(OffScreen *pOffScreen) {
 
-    // ヒエラルキーウィンドウ
+    // シーン設定窓を描画
     ShowSceneSettingWindow();
-    // インスペクターウィンドウ
+    // オブジェクト設定窓を描画
     ShowObjectSettingWindow();
-    // プロジェクトウィンドウを描画
+    // パーティクル設定窓を描画
     ShowParticleSettingWindow();
     // GPUパーティクル プレビュー窓を描画
     ShowParticlePreviewWindow();
@@ -1768,6 +1702,8 @@ void ImGuiManager::ShowMainUI(OffScreen *pOffScreen) {
     ShowUIEditorWindow();
     // コライダータグマネージャウィンドウを描画
     ShowColliderTagManagerWindow();
+    // イベント窓を描画
+    EventManager::GetInstance()->DrawWindow();
     // オーディオマネージャウィンドウを描画
     ShowAudioManagerWindow();
     // 音楽エディタウィンドウを描画
@@ -1802,20 +1738,19 @@ void ImGuiManager::ShowMainUI(OffScreen *pOffScreen) {
     // 通知の履歴・外観の設定窓
     ShowNotificationWindow();
     ShowAppearanceWindow();
-    // コマンドパレット（Ctrl+K）。ゲームモード中でも呼び出せる
+    // コマンドパレット（Ctrl+K、ゲームモード中も有効）
     ShowCommandPalette();
-    // プレハブ保存などのダイアログ（どの窓から開いても出るように毎フレーム）
+    // プレハブ保存などのダイアログ（毎フレーム）
     pImGuizmoManager_->DrawEditorModals();
     // 画像のホットリロード（アセットブラウザが閉じていても見張る）
     if (assetBrowser_) {
         assetBrowser_->PollFileChanges();
     }
     pBaseObjectManager_->UpdateImGui();
-    // シーンの保存・読み込みダイアログ（メニュー・ショートカット・コマンドパレットのどこから開いても出る）
+    // シーンの保存・読み込みダイアログ（毎フレーム）
     SceneSerializer::GetInstance()->DrawImGui();
     pSpriteManager_->UpdateImGui();
-    // 光源はライト設定ウィンドウを閉じていてもギズモで掴めるので、
-    // 追跡はウィンドウの表示状態と切り離してここで回す
+    // 光源の追跡（ライト設定窓の表示状態とは無関係）
     LightGroup::GetInstance()->UpdateImGui();
 }
 
@@ -1862,7 +1797,7 @@ void ImGuiManager::DisplayFPS() {
         static float fpsHistory[kHistSize] = {};
         static float frameTimeHistory[kHistSize] = {};
         static int offset = 0;
-        static float fpsMax = 70.0f; // Y軸上限（適宜調整）
+        static float fpsMax = 70.0f; // Y軸上限
 
         // 今フレームの値を記録
         float fps = Frame::GetFPS();
@@ -1877,16 +1812,13 @@ void ImGuiManager::DisplayFPS() {
             fps >= 59.0f ? ImVec4(0.0f, 1.0f, 0.0f, 1.0f) : fps >= 30.0f ? ImVec4(1.0f, 1.0f, 0.0f, 1.0f)
                                                                          : ImVec4(1.0f, 0.0f, 0.0f, 1.0f);
 
-        // 数値をコンパクトに横並び表示（列位置は文字サイズ基準。px 直書きだと
-        // フォントを変えたときに "FPS: 60.0" と重なる）
+        // 数値を横並びで表示（列位置は文字サイズ基準）
         const float fpsColX = ImGui::GetCursorPosX();
         ImGui::TextColored(color, "FPS: %.1f", fps);
         ImGui::SameLine(fpsColX + LabelColumnWidth());
         ImGui::TextColored(color, "Frame: %.2f ms", frameTime);
 
-        // -----------------------------------------------
         // FPS 折れ線グラフ
-        // -----------------------------------------------
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 0.85f, 1.0f, 1.0f));
         ImGui::TextUnformatted("FPS 履歴");
@@ -1929,9 +1861,7 @@ void ImGuiManager::DisplayFPS() {
 
         ImPlot::PopStyleColor(3);
 
-        // -----------------------------------------------
-        // フレームタイム 折れ線グラフ
-        // -----------------------------------------------
+        // フレームタイム折れ線グラフ
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 0.85f, 1.0f, 1.0f));
         ImGui::TextUnformatted("フレームタイム 履歴 (ms)");
@@ -2016,9 +1946,7 @@ void ImGuiManager::SwitchToGameMode() {
     }
 }
 
-// ゲームモードini用: [Docking]セクション全体と各[Window]のDockId行を除去する
-// F5でアンドックしたウィンドウのノードIDが次回起動時に存在せず
-// imgui.cpp の "node != 0" アサーションを引き起こすのを防ぐ
+// ゲームモード ini から [Docking] セクションと各 [Window] の DockId 行を除去
 #ifdef USE_IMGUI
 static std::string StripDockDataFromIni(const char *src, size_t srcSize) {
     std::string result;
@@ -2071,7 +1999,7 @@ void ImGuiManager::SaveCurrentLayout() {
     // 現在のモードに応じたファイルにレイアウトを保存
     const char *iniFilePath = isEditorMode_ ? editorIniFilePath_.c_str() : gameIniFilePath_.c_str();
 
-    // 保存先フォルダ(AssetPath::ConfigRoot())が無ければ作成する（fopen はディレクトリを作らないため）。
+    // 保存先フォルダが無ければ作成
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(iniFilePath).parent_path(), ec);
 
@@ -2126,7 +2054,7 @@ void ImGuiManager::LoadLayoutForCurrentMode() {
         }
         fclose(f);
     }
-    // ファイルが存在しない場合は新規に作成される
+    // ファイルが無ければ新規作成
 #endif // USE_IMGUI
 }
 
@@ -2237,8 +2165,7 @@ void ImGuiManager::ShowHelpWindow() {
                 ImGui::TableSetColumnIndex(1);
                 ImGui::Text("");
 
-                // シーン名を直書きすると増減のたびに実際の割り当てとずれるので、
-                // Framework::RegisterShortcutKey と同じ SceneRegistry の順番から生成する
+                // SceneRegistry の順番から生成（Framework::RegisterShortcutKey と同じ）
                 {
                     const std::vector<std::string> registeredScenes = SceneRegistry::GetInstance()->GetSceneNames();
                     for (size_t i = 0; i < registeredScenes.size() && i < 9; ++i) {
@@ -2395,6 +2322,9 @@ void ImGuiManager::SaveFlag() {
     data->Save("showAssetBrowserView", showAssetBrowserView_);
     data->Save("showGameParamView", showGameParamView_);
     data->Save("showColliderTagManagerView", showColliderTagManagerView_);
+#ifdef USE_IMGUI
+    data->Save("showEventView", *EventManager::GetInstance()->GetWindowOpenFlag());
+#endif // USE_IMGUI
     data->Save("showAudioManagerView", showAudioManagerView_);
     data->Save("showCameraView", showCameraView_);
     data->Save("showNotificationView", showNotificationView_);
@@ -2425,7 +2355,7 @@ void ImGuiManager::SaveFlag() {
 #ifdef USE_IMGUI
     data->Save("currentWorkspace", currentWorkspace_);
     {
-        // シーンのクリック対象（今のワークスペースのぶんは今の状態で上書きしてから保存）
+        // シーンのクリック対象（今のワークスペースの分は今の状態で上書き）
         ImGuizmoManager *gizmo = ImGuizmoManager::GetInstance();
         if (currentWorkspace_ >= 0 && currentWorkspace_ < static_cast<int>(workspacePickMasks_.size()))
         {
@@ -2474,6 +2404,9 @@ void ImGuiManager::LoadFlag() {
     showAssetBrowserView_ = data->Load("showAssetBrowserView", false);
     showGameParamView_ = data->Load("showGameParamView", true);
     showColliderTagManagerView_ = data->Load("showColliderTagManagerView", false);
+#ifdef USE_IMGUI
+    *EventManager::GetInstance()->GetWindowOpenFlag() = data->Load("showEventView", false);
+#endif // USE_IMGUI
     showAudioManagerView_ = data->Load("showAudioManagerView", false);
     showCameraView_ = data->Load("showCameraView", false);
     showNotificationView_ = data->Load("showNotificationView", false);
