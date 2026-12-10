@@ -9,6 +9,7 @@
 #include <chrono>
 #include <ctime>
 #include <debug/log/Logger.h>
+#include <event/EventManager.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -252,6 +253,7 @@ bool SceneSerializer::Save(const std::string &sceneName, bool keepStartPose)
     document["cameras"] = CameraManager::GetInstance()->ToJson();
     document["groups"] = ObjectGroupManager::GetInstance()->ToJson();
     document["renderTextures"] = RenderTextureManager::GetInstance()->ToJson();
+    document["events"] = EventManager::GetInstance()->ToJson();
     const size_t objectCount = document["objects"].size();
     const size_t particleCount = document["particles"].size();
 
@@ -459,6 +461,8 @@ bool SceneSerializer::LoadInternal(const std::string &sceneName, bool notify)
         {
             CameraManager::GetInstance()->FromJson((*document)["cameras"]);
         }
+        // イベントの範囲（項目が無くても作り直し）
+        EventManager::GetInstance()->FromJson(document->value("events", json::array()));
     }
 
     Logger::Info("[Scene] 読み込みました: " + filePath + " (オブジェクト " + std::to_string(createdCount) +

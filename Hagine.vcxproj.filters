@@ -340,6 +340,9 @@
     <Filter Include="Engine\utility\scene">
       <UniqueIdentifier>{FC31B910-F03B-1758-A2B5-0BF1853916B9}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Engine\utility\event">
+      <UniqueIdentifier>{6A1D4E82-3B7C-4F59-9E2A-C85D17B4F03E}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Engine\utility\scene\transition">
       <UniqueIdentifier>{20CDE631-C83A-AC13-ACAA-DA25B09752E7}</UniqueIdentifier>
     </Filter>
@@ -1044,6 +1047,18 @@
     <ClCompile Include="Engine\utility\scene\SceneManager.cpp">
       <Filter>Engine\utility\scene</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\utility\scene\SceneData.cpp">
+      <Filter>Engine\utility\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\utility\event\EventManager.cpp">
+      <Filter>Engine\utility\event</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\utility\event\EventManagerImGui.cpp">
+      <Filter>Engine\utility\event</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\utility\event\EventTrigger.cpp">
+      <Filter>Engine\utility\event</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\utility\scene\SceneSerializer.cpp">
       <Filter>Engine\utility\scene</Filter>
     </ClCompile>
@@ -1747,6 +1762,15 @@
     </ClInclude>
     <ClInclude Include="Engine\utility\scene\SceneManager.h">
       <Filter>Engine\utility\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\utility\scene\SceneData.h">
+      <Filter>Engine\utility\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\utility\event\EventManager.h">
+      <Filter>Engine\utility\event</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\utility\event\EventTrigger.h">
+      <Filter>Engine\utility\event</Filter>
     </ClInclude>
     <ClInclude Include="Engine\utility\scene\SceneRegistry.h">
       <Filter>Engine\utility\scene</Filter>

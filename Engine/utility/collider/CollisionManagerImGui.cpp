@@ -5,6 +5,7 @@
 #include "utility/debug/imgui/gizmo/ImGuizmoManager.h"
 #include <algorithm>
 #include <cmath>
+#include <event/EventManager.h>
 #include <format>
 #include <icon/IconsFontAwesome5.h>
 #include <imgui.h>
@@ -19,9 +20,7 @@
 #include "utility/debug/imgui/widget/EditWidgets.h"
 #include "utility/debug/imgui/widget/SceneProjector.h"
 
-// =======================================================================
-// CollisionManager: コライダー窓（一覧・追加・削除・詳細の編集。詳細はインスペクタと共通の DrawColliderEditor）
-// =======================================================================
+// コライダー窓（一覧・追加・削除・詳細の編集）
 
 namespace Hagine {
 namespace {
@@ -602,6 +601,13 @@ void CollisionManager::DrawAddColliderPopup()
 
 void CollisionManager::ImGuiColliderInspector()
 {
+    // ── イベントの範囲 ──
+    if (ImGui::CollapsingHeader("イベント"))
+    {
+        EventManager::GetInstance()->DrawImGui();
+        ImGui::Separator();
+    }
+
     // ── 全体操作 ──
     ImGui::PushStyleColor(ImGuiCol_CheckMark, DebugTheme::kAccentCyan);
     ImGui::Checkbox("コライダーを表示", &isVisible_);

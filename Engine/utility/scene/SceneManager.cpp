@@ -12,6 +12,7 @@
 #include <2d/bubble/BubbleManager.h>
 #include <2d/ui/UIAnimator.h>
 #include <camera/CameraManager.h>
+#include <event/EventManager.h>
 #include <object/group/ObjectGroupManager.h>
 #include <cassert>
 #include <particle/gpu/ParticleCSSpawner.h>
@@ -46,9 +47,13 @@ void SceneManager::Finalize() {
     nextScene_.reset();
     // 現在のシーンを解放
     scene_.reset();
+    // イベントの範囲を破棄
+    EventManager::GetInstance()->Clear();
 }
 
 void SceneManager::Update() {
+    bool isSceneReplaced = false; // このフレームでシーンを作り直したか
+
 #ifdef USE_IMGUI
     // 予約されたシーンの作り直し（フレーム先頭で実行）
     if (rebuildRequested_) {
@@ -58,6 +63,7 @@ void SceneManager::Update() {
             onSceneRebuilt_ = nullptr;
         } else {
             RebuildCurrentScene();
+            isSceneReplaced = true;
         }
     }
 #endif // USE_IMGUI
@@ -69,6 +75,7 @@ void SceneManager::Update() {
             firstChange_ = true;
         }
         SceneChange();
+        isSceneReplaced = true;
     }
 
     if (!pTransition_->IsEnd()) {
@@ -79,20 +86,30 @@ void SceneManager::Update() {
     }
 
     if (scene_) {
-        // 一時停止・停止中はゲームロジックを停止
 #ifdef USE_IMGUI
-        if (PlayModeManager::GetInstance()->ShouldUpdateGame()) {
+        const bool shouldUpdateGame = PlayModeManager::GetInstance()->ShouldUpdateGame();
+#else
+        const bool shouldUpdateGame = true;
+#endif // USE_IMGUI
+
+        // イベントの判定（シーンが変わったフレームは省略）
+        if (shouldUpdateGame && !isSceneReplaced) {
+            EventManager::GetInstance()->Update();
+        }
+
+        // 一時停止・停止中はゲームロジックを停止
+        if (shouldUpdateGame) {
             scene_->Update();
         } else {
             // 停止中もデバッグカメラは更新
             scene_->UpdateDebugCamera();
         }
-#else
-        scene_->Update();
-#endif // USE_IMGUI
 
         // 全カメラの更新と描画用出力の作り直し
         CameraManager::GetInstance()->Update();
+
+        // イベントの範囲の線
+        EventManager::GetInstance()->DebugDraw(*scene_->GetViewProjection());
     }
 }
 
@@ -178,6 +195,7 @@ void SceneManager::SceneChange() {
             // 旧シーンのカメラを破棄
             CameraManager::GetInstance()->Clear();
             ObjectGroupManager::GetInstance()->Clear();
+            EventManager::GetInstance()->Clear();
 #ifndef USE_IMGUI
             ParticleCSGroupManager::GetInstance()->ClearIndependentGroups();
 #endif // USE_IMGUI
@@ -281,6 +299,7 @@ void SceneManager::RebuildCurrentScene() {
     RenderTextureManager::GetInstance()->Clear();
     CameraManager::GetInstance()->Clear();
     ObjectGroupManager::GetInstance()->Clear();
+    EventManager::GetInstance()->Clear();
     // 旧シーンの描画エントリを全削除
     if (pDrawSystem_) {
         pDrawSystem_->Clear();

@@ -6,7 +6,7 @@
 namespace Hagine {
 
 /// <summary>
-/// シーンファイル（jsons/Scenes/シーン名.json）の保存と読み込み（オブジェクト・光源・親子付け・パーティクル・カメラ・グループ・描画テクスチャ）
+/// シーンファイル（jsons/Scenes/シーン名.json）の保存と読み込み（オブジェクト・光源・親子付け・パーティクル・カメラ・グループ・描画テクスチャ・イベント）
 /// </summary>
 class SceneSerializer
 {

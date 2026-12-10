@@ -109,6 +109,7 @@ class PlayModeManager
     nlohmann::json spriteBaseline_; // スプライト
     nlohmann::json lightBaseline_;  // 光源
     nlohmann::json groupBaseline_;  // オブジェクトグループ
+    nlohmann::json eventBaseline_;  // イベントの範囲
     bool hasBaseline_ = false;      // 控えたか
 };
 } // namespace Hagine

@@ -18,20 +18,26 @@
 namespace Hagine {
 namespace {
 
-/// <summary>UTF-8 の文字列から path を作る（日本語のフォルダ名でも化けない）</summary>
+/// <summary>
+/// UTF-8 の文字列から path を作成
+/// </summary>
 std::filesystem::path Utf8Path(const std::string &utf8)
 {
     return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
 }
 
-/// <summary>path を "/" 区切りの UTF-8 文字列にする</summary>
+/// <summary>
+/// path を "/" 区切りの UTF-8 文字列に変換
+/// </summary>
 std::string Utf8String(const std::filesystem::path &path)
 {
     const std::u8string utf8 = path.generic_u8string();
     return std::string(utf8.begin(), utf8.end());
 }
 
-/// <summary>"%20" のような URI のエスケープを戻す（glTF の uri は空白や日本語がエスケープされる）</summary>
+/// <summary>
+/// URI のエスケープ（"%20" など）を復元
+/// </summary>
 std::string DecodePercent(const std::string &text)
 {
     const auto hexValue = [](char c) -> int {
@@ -64,8 +70,7 @@ std::string DecodePercent(const std::string &text)
 }
 
 /// <summary>
-/// モデルに書かれたテクスチャのパスを images ルートからの相対パスにする。
-/// モデルと同じフォルダ基準で見つかれば "../models/..."、見つからなければ images ルート基準として扱う
+/// モデルに書かれたテクスチャのパスを images ルートからの相対パスに変換
 /// </summary>
 /// <param name="modelsRoot">models ルート（ModelsRoot の結果）</param>
 /// <param name="modelFile">models ルートからのモデルの相対パス</param>
@@ -79,7 +84,7 @@ std::string ResolveModelTexturePath(const std::string &modelsRoot, const std::st
     {
         return "debug/white1x1.png";
     }
-    // glb などに埋め込まれたテクスチャ（"*0" のような名前）は読めない
+    // 埋め込みテクスチャ（"*0" など）は非対応
     if (raw.front() == '*')
     {
         Logger::Warn("[Model] \"" + modelFile + "\" のテクスチャはモデルに埋め込まれていて読めません。"
@@ -93,7 +98,7 @@ std::string ResolveModelTexturePath(const std::string &modelsRoot, const std::st
         names.push_back(decoded);
     }
 
-    // モデルと同じフォルダ基準（書かれたとおり → ファイル名だけ）
+    // モデルと同じフォルダ基準で検索（書かれたパス → ファイル名のみ）
     const std::filesystem::path root = Utf8Path(modelsRoot);
     const std::filesystem::path modelDir = Utf8Path(modelFile).parent_path();
     for (const std::string &name : names)
@@ -113,7 +118,7 @@ std::string ResolveModelTexturePath(const std::string &modelsRoot, const std::st
             {
                 continue;
             }
-            // images ルートから見たパスにする（images の中を指していればその相対パス）
+            // images ルートからの相対パスに変換
             std::string relative = Utf8String((std::filesystem::path("../models") / candidate).lexically_normal());
             if (relative.starts_with("../images/"))
             {
@@ -123,7 +128,7 @@ std::string ResolveModelTexturePath(const std::string &modelsRoot, const std::st
         }
     }
 
-    // images ルート基準で書かれた物
+    // images ルート基準で検索
     for (const std::string &name : names)
     {
         std::error_code ec;
@@ -132,7 +137,7 @@ std::string ResolveModelTexturePath(const std::string &modelsRoot, const std::st
             return name;
         }
     }
-    // 見つからない（読み込み時に TextureManager が知らせる）
+    // 見つからない場合は元のパス
     return raw;
 }
 
@@ -146,15 +151,14 @@ void Model::Initialize(ModelCommon *modelCommon)
 
 std::unordered_map<std::string, std::weak_ptr<Model::SharedSource>> &Model::SharedSources()
 {
-    // ファイルのパス → 共有している読み込み結果（使っている体がいなくなれば自然に切れる）
+    // ファイルのパスごとの共有の読み込み結果
     static std::unordered_map<std::string, std::weak_ptr<SharedSource>> sharedSources;
     return sharedSources;
 }
 
 void Model::ForgetSharedSource(const std::string &filename)
 {
-    // 次に読むときは必ずファイルから読み直させる。
-    // 更新時刻を見るのは本体のファイルだけなので、.bin や .mtl だけ書き換わったときはここで捨てないと古いまま使われる
+    // 共有の読み込み結果を破棄（次はファイルから読み直し）
     auto &sharedSources = SharedSources();
     const std::string suffix = "/" + filename;
     for (auto it = sharedSources.begin(); it != sharedSources.end();)
@@ -167,11 +171,11 @@ void Model::ForgetSharedSource(const std::string &filename)
 
 void Model::CreateModel(const std::string &directorypath, const std::string &filename)
 {
-    // 引数で受け取ってメンバ変数に記録する
+    // パスを記録
     directorypath_ = directorypath;
     filename_ = filename;
 
-    // 同じファイルを読んだ体がまだいれば、解析結果と頂点・インデックスのバッファを借りる
+    // 同じファイルの読み込み結果とバッファを共有
     auto &sharedSources = SharedSources();
     const std::string filePath = directorypath_ + "/" + filename_;
     std::error_code timeError;
@@ -182,7 +186,7 @@ void Model::CreateModel(const std::string &directorypath, const std::string &fil
         source = it->second.lock();
         if (source && (timeError || source->writeTime != writeTime))
         {
-            source.reset(); // ファイルが書き換わっていたら読み直す
+            source.reset(); // ファイル更新時は読み直し
         }
     }
 
@@ -216,7 +220,7 @@ void Model::CreateModel(const std::string &directorypath, const std::string &fil
         meshes_[i]->Initialize();
     }
 
-    // 次に同じファイルを読む体のために、解析結果とバッファを控える
+    // 読み込み結果とバッファを共有用に保持
     if (!timeError)
     {
         auto created = std::make_shared<SharedSource>();
@@ -236,8 +240,7 @@ void Model::CreateModel(const std::string &directorypath, const std::string &fil
 
 void Model::CreatePrimitiveModel(const PrimitiveType &type, std::string texPath)
 {
-    // プリミティブモデルは通常単一メッシュ・単一マテリアルなので、
-    // 配列サイズを1に設定
+    // プリミティブモデルは単一メッシュ・単一マテリアル
     meshes_.resize(1);
     modelData_.meshes.resize(1);
 
@@ -280,7 +283,7 @@ void Model::CreateDynamicModel(uint32_t vertexCapacity, uint32_t indexCapacity)
     meshes_[0] = std::make_unique<Mesh>();
     meshes_[0]->InitializeDynamic(vertexCapacity, indexCapacity);
 
-    // 動的メッシュの頂点は Mesh 側が持つ。ここは materialIndex を伝えるためだけに使う
+    // materialIndex の受け渡し用（頂点は Mesh 側で保持）
     modelData_.meshes[0] = MeshData{};
     modelData_.meshes[0].materialIndex = 0;
 
@@ -294,7 +297,7 @@ void Model::RebuildDynamicMesh(MeshData &&data)
         return;
     }
     meshes_[0]->Rebuild(std::move(data));
-    // 生成後の実サイズでレイ判定用の AABB を取り直す
+    // 生成後の実サイズでレイ判定用の AABB を再計算
     CalcLocalBounds();
 }
 
@@ -307,11 +310,11 @@ void Model::CreateGpuWritableModel(uint32_t maxVertexCount)
     meshes_[0] = std::make_unique<Mesh>();
     meshes_[0]->InitializeGpuWritable(maxVertexCount);
 
-    // 頂点は GPU 側にしか無いので materialIndex を伝えるためだけに持つ
+    // materialIndex の受け渡し用（頂点は GPU 側のみ）
     modelData_.meshes[0] = MeshData{};
     modelData_.meshes[0].materialIndex = 0;
 
-    // 中身が CPU から見えないぶん、境界は単位サイズ扱いになる（ギズモの選択にしか使わない）
+    // 境界は単位サイズ（ギズモの選択用）
     CalcLocalBounds();
 }
 
@@ -339,7 +342,7 @@ void Model::CalcLocalBounds()
     Vector3 minPoint = {0.0f, 0.0f, 0.0f};
     Vector3 maxPoint = {0.0f, 0.0f, 0.0f};
 
-    // 動的メッシュでは modelData_ 側に頂点を持たないので、Mesh が持つ実データを見る
+    // Mesh の頂点から範囲を算出
     for (const std::unique_ptr<Mesh> &meshPtr : meshes_)
     {
         if (!meshPtr)
@@ -367,12 +370,12 @@ void Model::CalcLocalBounds()
 
     if (!hasVertex)
     {
-        // 頂点が取れないモデルは選択判定が消えないよう単位サイズにしておく
+        // 頂点が無いモデルは単位サイズ
         localBounds_ = {{-1.0f, -1.0f, -1.0f}, {1.0f, 1.0f, 1.0f}};
         return;
     }
 
-    // 板ポリのように厚みが0の軸があるとレイが当たらないので、最低限の厚みを持たせる
+    // 厚みが0の軸に最小の厚みを付与
     constexpr float kMinHalfExtent = 0.01f;
     float halfExtent[3] = {
         (maxPoint.x - minPoint.x) * 0.5f,
@@ -414,9 +417,9 @@ void Model::AppendSkinningBeginBarrier(std::vector<D3D12_RESOURCE_BARRIER> &outB
 {
     if (!IsSkinned() || !skinOutputInVertexState_)
     {
-        return; // 初回は作ったときの UAV 状態のまま
+        return; // 初回は作成時の UAV 状態
     }
-    // VERTEX → UAV（2フレーム目以降: 前フレームでVERTEX状態になっているので遷移）
+    // VERTEX → UAV（2フレーム目以降）
     D3D12_RESOURCE_BARRIER barrier = {};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     barrier.Transition.pResource = pSkin_->GetOutputVertexResource();
@@ -442,10 +445,7 @@ void Model::AppendSkinningEndBarrier(std::vector<D3D12_RESOURCE_BARRIER> &outBar
     {
         return;
     }
-    // ── レイトレーシングの加速構造へ、今のポーズを載せる ──
-    // ここが「スキニングの実行順と噛み合わせる」場所。出力頂点バッファは今 UAV 状態で、
-    // 加速構造は NON_PIXEL_SHADER_RESOURCE でしか読めないので、
-    // BLAS を作るときだけそちらを経由してから頂点バッファ状態へ戻す
+    // レイトレーシングの加速構造へ今のポーズを反映（BLAS 作成時は NON_PIXEL_SHADER_RESOURCE を経由）
     D3D12_RESOURCE_STATES stateBeforeVertex = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     if (RaytracingScene::GetInstance()->BuildSkinnedBlas(this))
     {
@@ -468,8 +468,7 @@ void Model::Draw(const std::vector<std::unique_ptr<Material>> &materials, std::v
 {
     ID3D12GraphicsCommandList *pCommandList = pModelCommon_->GetDxCommon()->GetCommandList().Get();
 
-    // 通常描画・スキニング・G-Buffer のどれで呼ばれても、
-    // 今バインドされているルートシグネチャからレジスタ番号で引けばよい
+    // バインド中のルートシグネチャを取得
     const ShaderRootSignature *rootSignature = PipelineManager::GetInstance()->GetCurrentRootSignature();
     assert(rootSignature && "モデルを描くパイプラインのルートシグネチャが未生成です");
 
@@ -513,8 +512,7 @@ void Model::Draw(const std::vector<std::unique_ptr<Material>> &materials, std::v
             rootSignature->GetSrvIndex(1, D3D12_SHADER_VISIBILITY_PIXEL),
             pSrvManager_->GetGPUDescriptorHandle(SkyBox::GetInstance()->GetTextureIndex()));
 
-        // シャドウマップ・ノーマルマップをバインド。
-        // スロット番号は通常描画とスキニングで違うが、レジスタ番号は同じなので引き方は共通でよい
+        // シャドウマップ・ノーマルマップをバインド
         {
             ShadowMap *shadowMap = ShadowMap::GetInstance();
             pSrvManager_->SetGraphicsRootDescriptorTable(
@@ -522,7 +520,7 @@ void Model::Draw(const std::vector<std::unique_ptr<Material>> &materials, std::v
             pCommandList->SetGraphicsRootConstantBufferView(
                 rootSignature->GetCbvIndex(5, D3D12_SHADER_VISIBILITY_PIXEL), shadowMap->GetShadowDataGpuAddress());
 
-            // ノーマルマップ SRV (t3)。未設定マテリアルでも albedo を束ねて常に有効にする
+            // ノーマルマップ SRV（t3、未設定なら albedo）
             pSrvManager_->SetGraphicsRootDescriptorTable(
                 rootSignature->GetSrvIndex(3, D3D12_SHADER_VISIBILITY_PIXEL), currentMaterial->GetNormalMapIndex());
         }
@@ -585,7 +583,7 @@ ModelData Model::LoadModelFile(const std::string &directoryPath, const std::stri
     const bool isObj = filename.ends_with(".obj");
     const std::string filePath = directoryPath + "/" + filename;
 
-    // 代わりのメッシュとマテリアルを入れて返す（読めなくても止めずに続けるため）
+    // 代わりのメッシュとマテリアルを返却
     auto makeDefault = [&modelData]() {
         MeshData defaultMesh;
         MaterialData defaultMaterial;
@@ -604,7 +602,7 @@ ModelData Model::LoadModelFile(const std::string &directoryPath, const std::stri
     }
 
     Assimp::Importer importer;
-    const aiScene *scene = importer.ReadFile(filePath.c_str(), aiProcess_FlipWindingOrder | aiProcess_FlipUVs);
+    const aiScene *scene = importer.ReadFile(filePath.c_str(), aiProcess_Triangulate | aiProcess_FlipWindingOrder | aiProcess_FlipUVs);
 
     if (scene && scene->HasAnimations())
     {
@@ -617,7 +615,7 @@ ModelData Model::LoadModelFile(const std::string &directoryPath, const std::stri
 
     if (!scene)
     {
-        // ファイルが見つからない・破損しているなど、読み込み自体に失敗したケース
+        // 読み込みの失敗（ファイルが無い・破損など）
         modelData.loadFailed = true;
         AssetReport::Failed("モデル", filePath, importer.GetErrorString(), AssetReport::SuggestOtherRoot("models", filename));
         return makeDefault();
@@ -625,7 +623,7 @@ ModelData Model::LoadModelFile(const std::string &directoryPath, const std::stri
 
     if (!scene->HasMeshes())
     {
-        // 読み込めたがメッシュが無いケース（デフォルトメッシュで代替する）
+        // メッシュが無い場合はデフォルトメッシュで代替
         Logger::Warn("Model has no meshes: \"" + filePath + "\". Using a default mesh instead.");
         return makeDefault();
     }
@@ -637,7 +635,7 @@ ModelData Model::LoadModelFile(const std::string &directoryPath, const std::stri
     for (uint32_t meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex)
     {
         aiMesh *pMesh = scene->mMeshes[meshIndex];
-        assert(pMesh->HasNormals()); // 法線がないMeshは今回は非対応（これは残す）
+        assert(pMesh->HasNormals()); // 法線の無いメッシュは非対応
 
         if (pMesh->HasBones())
         {
@@ -801,7 +799,7 @@ Node Model::ReadNode(aiNode *node)
     result.children.resize(node->mNumChildren); // 子供の数だけ確保
     for (uint32_t childIndex = 0; childIndex < node->mNumChildren; ++childIndex)
     {
-        // 再帰的に読んで階層構造を作っていく
+        // 子ノードを再帰的に読み込み
         result.children[childIndex] = ReadNode(node->mChildren[childIndex]);
     }
     return result;

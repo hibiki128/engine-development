@@ -1,6 +1,7 @@
 #include "PlayModeManager.h"
 #ifdef USE_IMGUI
 #include "SpriteManager.h"
+#include <event/EventManager.h>
 #include <format>
 #include <imgui.h>
 #include <light/LightGroup.h>
@@ -42,6 +43,7 @@ void PlayModeManager::CaptureBaseline()
     spriteBaseline_ = SpriteManager::GetInstance()->CaptureUndoState();
     lightBaseline_ = LightGroup::GetInstance()->CaptureUndoState();
     groupBaseline_ = ObjectGroupManager::GetInstance()->CaptureState();
+    eventBaseline_ = EventManager::GetInstance()->ToJson();
     hasBaseline_ = true;
 }
 
@@ -52,6 +54,7 @@ void PlayModeManager::OnSceneChanged()
     spriteBaseline_ = nlohmann::json::object();
     lightBaseline_ = nlohmann::json::object();
     groupBaseline_ = nlohmann::json::array();
+    eventBaseline_ = nlohmann::json::array();
     hasBaseline_ = false;
 
     // 再生中へ戻す
@@ -74,6 +77,7 @@ void PlayModeManager::RestoreBaseline()
     spriteManager->RestoreUndoState(MergeRemovals(spriteBaseline_, spriteManager->CaptureUndoState()));
     lightGroup->RestoreUndoState(MergeRemovals(lightBaseline_, lightGroup->CaptureUndoState()));
     ObjectGroupManager::GetInstance()->FromJson(groupBaseline_);
+    EventManager::GetInstance()->FromJson(eventBaseline_);
 }
 
 void PlayModeManager::Play()

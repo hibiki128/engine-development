@@ -375,6 +375,10 @@
     <ClCompile Include="Engine\utility\graphics\pipeline\ComputeEffectPipeline.cpp" />
     <ClCompile Include="Engine\utility\graphics\srv\SrvManager.cpp" />
     <ClCompile Include="Engine\utility\scene\SceneManager.cpp" />
+    <ClCompile Include="Engine\utility\scene\SceneData.cpp" />
+    <ClCompile Include="Engine\utility\event\EventManager.cpp" />
+    <ClCompile Include="Engine\utility\event\EventManagerImGui.cpp" />
+    <ClCompile Include="Engine\utility\event\EventTrigger.cpp" />
     <ClCompile Include="Engine\utility\scene\SceneSerializer.cpp" />
     <ClCompile Include="Engine\utility\scene\ScenePoseTracker.cpp" />
     <ClCompile Include="Engine\utility\string\StringUtility.cpp" />
@@ -1196,6 +1200,9 @@
     <ClInclude Include="Engine\utility\graphics\pipeline\PipelineManager.h" />
     <ClInclude Include="Engine\utility\graphics\srv\SrvManager.h" />
     <ClInclude Include="Engine\utility\scene\SceneManager.h" />
+    <ClInclude Include="Engine\utility\scene\SceneData.h" />
+    <ClInclude Include="Engine\utility\event\EventManager.h" />
+    <ClInclude Include="Engine\utility\event\EventTrigger.h" />
     <ClInclude Include="Engine\utility\scene\SceneRegistry.h" />
     <ClInclude Include="Engine\utility\scene\SceneSerializer.h" />
     <ClInclude Include="Engine\utility\scene\ScenePoseTracker.h" />
