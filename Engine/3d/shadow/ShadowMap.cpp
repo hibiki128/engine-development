@@ -1,14 +1,15 @@
 #include "ShadowMap.h"
 #include "data/DataHandler.h"
 #include "DirectXCommon.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include "graphics/srv/SrvManager.h"
 #include "light/LightGroup.h"
 #include <cmath>
 #include <MyMath.h>
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #endif
 
 namespace Hagine {
@@ -323,12 +324,12 @@ void ShadowMap::UpdateImGui(bool *open)
         float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
         if (PrimaryButton("保存", ImVec2(bw, 0)))
         {
-            SaveConfig();
+            ConfirmDialog::AskSave("影の設定", [this] { SaveConfig(); });
         }
         ImGui::SameLine();
         if (ConfirmButton("読み込み", ImVec2(bw, 0)))
         {
-            LoadConfig();
+            ConfirmDialog::AskRevert("保存した影の設定を読み込みますか？", "読み込み", [this] { LoadConfig(); });
         }
     }
     ImGui::End();

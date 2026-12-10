@@ -9,7 +9,8 @@
 
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include <debug/imgui/DebugUIHelper.h>
+#include <debug/imgui/widget/ConfirmDialog.h>
+#include <debug/imgui/widget/DebugUIHelper.h>
 #endif // USE_IMGUI
 
 #include <algorithm>
@@ -437,7 +438,7 @@ void BloomPass::DrawImGui()
 
     if (ConfirmButton("保存##bloom", ImVec2(-1.0f, 0.0f)))
     {
-        SaveData();
+        ConfirmDialog::AskSave("ブルームの設定", [this] { SaveData(); });
     }
 
     ImGui::Unindent();

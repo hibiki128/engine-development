@@ -13,7 +13,7 @@
 
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #endif // USE_IMGUI
 
 // CreateAudioReverb（残響）はインライン実装ではないのでインポートライブラリが要る。

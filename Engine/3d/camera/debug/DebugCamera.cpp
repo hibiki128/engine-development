@@ -7,9 +7,9 @@
 #ifdef USE_IMGUI
 #include <imgui.h>
 #include <implot.h>
-#include <utility/debug/imgui/ImGuizmoManager.h>
+#include <utility/debug/imgui/gizmo/ImGuizmoManager.h>
 #endif
-#include <utility/debug/imgui/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
 #include <algorithm>
 
 namespace Hagine {

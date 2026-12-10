@@ -3,9 +3,9 @@
 #include "SceneManager.h"
 #include "SceneRegistry.h"
 #include "imgui.h"
-#include "utility/debug/imgui/AssetDragDrop.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/AssetDragDrop.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <asset/AssetPath.h>
 #include <graphics/texture/TextureManager.h>
 #include <icon/IconsFontAwesome5.h>

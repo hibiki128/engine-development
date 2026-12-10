@@ -394,6 +394,13 @@ void PhysicsWorld::WakeUp(const BaseObject *pObject) {
     }
 }
 
+void PhysicsWorld::AddCarry(const BaseObject *pObject, const Vector3 &offset) {
+    const auto it = records_.find(pObject);
+    if (it != records_.end()) {
+        it->second.position += offset;
+    }
+}
+
 void PhysicsWorld::Step(const std::unordered_map<std::string, BaseObject *> &objects, float deltaTime) {
     if (deltaTime <= 0.0f) {
         return;

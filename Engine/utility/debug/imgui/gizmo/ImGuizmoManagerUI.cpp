@@ -2,7 +2,7 @@
 #ifdef USE_IMGUI
 #include "ImGuizmoManager.h"
 #include <object/base/BaseObject.h>
-#include "ImGuiNotification.h"
+#include "../widget/ImGuiNotification.h"
 #include "Input.h"
 #include "Sprite.h"
 #include <line/LineRenderer.h>
@@ -18,7 +18,7 @@
 #include <map>
 #include <vector>
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "DebugUIHelper.h"
+#include "../widget/DebugUIHelper.h"
 
 // =======================================================================
 // ImGuizmoManager: エディタUI（一覧・検索・操作モード・フィルタ）

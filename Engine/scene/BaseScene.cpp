@@ -12,7 +12,7 @@
 #include "SpriteManager.h"
 #ifdef USE_IMGUI
 #include <imgui.h>
-#include "utility/debug/imgui/SettingsPanel.h"
+#include "utility/debug/imgui/widget/SettingsPanel.h"
 #endif // USE_IMGUI
 #include <OffScreen.h>
 #include "render/DrawSystem.h"

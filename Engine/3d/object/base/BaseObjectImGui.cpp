@@ -12,11 +12,12 @@
 #include "object/Object3dInstancing.h"
 #include "scene/SceneManager.h"
 #include "scene/SceneSerializer.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <icon/IconsFontAwesome5.h>
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #ifdef USE_IMGUI
-#include "utility/debug/imgui/AssetDragDrop.h"
+#include "utility/debug/imgui/widget/AssetDragDrop.h"
 #include <asset/AssetPath.h>
 #include "utility/edit/animation/AnimationStateMachineEditor.h"
 #include <graphics/texture/TextureManager.h>
@@ -29,7 +30,7 @@
 #include <cmath>
 #endif // DEBUG
 
-// インスペクタUI本体（メインタブ・オブジェクト設定・スケールイージング・各種セレクタ）。
+// インスペクタ UI 本体（メインタブ・オブジェクト設定・スケールイージング・各種セレクタ）
 namespace Hagine {
 // ============================================================
 //  BaseObject::ImGui  (メインタブ)
@@ -71,7 +72,7 @@ void BaseObject::DrawImGui() {
         // ---- 保存バー（常に最下部に固定）----
         BaseObjectManager *manager = BaseObjectManager::GetInstance();
         if (manager->IsOwned(this)) {
-            // エディタで置いた物の中身はシーンファイルが持つ。保存はシーン単位で行う
+            // エディタで置いた物はシーン単位で保存
             ImGui::Checkbox("シーンに保存する##objSceneSave", &shouldSave_);
             ImGui::SetItemTooltip("外すと、この物と子はシーンファイルに書かれません（今の画面からは消えません）");
             if (shouldSave_ && !manager->IsSceneSaveTarget(this)) {
@@ -79,22 +80,22 @@ void BaseObject::DrawImGui() {
                 ImGui::TextColored(DebugTheme::kAccentOrange, "親が保存しない設定なので書かれません");
             }
             if (ConfirmButton(ICON_FA_SAVE " シーンを保存##objsave")) {
-                SceneSerializer::GetInstance()->SaveCurrentScene();
+                SceneSerializer::GetInstance()->RequestSaveCurrentScene();
             }
             ImGui::SetItemTooltip("今のシーンのファイルへ、置いてある物をまとめて保存する（Ctrl+S）");
         } else {
-            // ゲーム側がコードで作る物は、オブジェクト単体の保存（jsons/ObjectDatas/）で調整値を持つ
+            // コードで作る物はオブジェクト単体の保存（jsons/ObjectDatas/シーン名/）
             if (ConfirmButton("この設定を全て保存##objsave")) {
-                // SaveToJson の中で全コライダーも jsons/Collider/ へ保存される
-                SaveToJson();
-                AnimaSaveToJson();
-
-                // 連番付きの個体から保存しても、書き込み先は同名の全個体が読む共通ファイル
-                ImGuiNotification::Post(std::format("「{}」をセーブしました", dataName_),
-                                        {0.45f, 0.68f, 0.52f, 1.0f});
+                ConfirmDialog::AskSave(std::format("「{}」の設定", dataName_), [this] {
+                    // コライダーも含めて保存
+                    SaveToJson();
+                    AnimaSaveToJson();
+                    ImGuiNotification::Post(std::format("「{}」をセーブしました", dataName_),
+                                            {0.45f, 0.68f, 0.52f, 1.0f});
+                });
             }
             ImGui::SetItemTooltip("%s",
-                                  std::format("ゲーム側で作る物なので、シーンではなく jsons/ObjectDatas/{}.json へ保存する\n"
+                                  std::format("ゲーム側で作る物なので、シーンではなく jsons/ObjectDatas/シーン名/{}.json へ保存する\n"
                                               "（オブジェクト設定・アニメ・全コライダーをまとめて保存）\n"
                                               "同じ名前で作った物（{} の連番付き）はすべてこの設定を読む",
                                               dataName_, dataName_)
@@ -114,10 +115,7 @@ void BaseObject::DebugObject() {
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 4.0f);
 
-    // セクションが増えて縦一列では探しづらくなったので、カテゴリごとのタブに分ける。
-    // 選択中のタブの中身だけが描かれるので、スクロール量も毎フレームのUIコストも減る。
-    // タブの中では従来どおり折りたたみヘッダーで畳める（開閉状態は imgui.ini に残る）。
-    // 検索中は、この子窓のいちばん外側の見出しを絞り込みの対象にする
+    // カテゴリごとのタブ（検索中はこの子窓の一番外側の見出しを絞り込み対象に設定）
     if (InspectorSearch::IsActive()) {
         InspectorSearch::BeginBody();
     }
@@ -178,7 +176,7 @@ void BaseObject::DebugObject() {
                 ImGui::TextUnformatted("回転");
                 ImGui::PopStyleColor();
                 ImGui::TableNextColumn();
-                // 外部で回転が変わったときのみ表示値を同期
+                // 外部で回転が変わったときだけ表示値を同期
                 {
                     const Quaternion current = transform_->GetRotationQuaternion();
                     if (std::abs(Quaternion::FromEulerDegrees(editorRotationDegrees_).Dot(current)) < 0.99999f) {
@@ -264,8 +262,7 @@ void BaseObject::DebugObject() {
             Quaternion wRot = GetWorldRotation();
             Vector3 wScale = GetWorldScale();
 
-            // ReadOnlyRow を使って ## が画面に出ないようにする
-            // InputFloat3 の ID は ## 始まりで非表示
+            // ReadOnlyRow で ## を非表示
             auto WorldVec3Row = [](const char *rowLabel,
                                    const char *dragId,
                                    float x, float y, float z) {
@@ -356,8 +353,7 @@ void BaseObject::DebugObject() {
     }
 
     // ====================================================
-    // メタボール・派生クラス固有のタブ
-    // 基本の隣に固定で出すことで、そのオブジェクト固有の設定を見つけやすくする
+    // メタボール・派生クラス固有のタブ（基本の隣に表示）
     // ====================================================
     if (metaBall_) {
         if (InspectorSearch::BeginTab("メタボール")) {
@@ -390,8 +386,7 @@ void BaseObject::DebugObject() {
             // ---- 描画モード（モデル / ワイヤーフレームは排他）----
             SectionHeader("[ 描画モード ]", DebugTheme::kAccentBlue);
             {
-                // px 直書きの SameLine(170/330) をやめ、窓幅を3等分した列に置く。
-                // 直書きだと窓を狭めたときにラベルへ重なり、広げると間延びしていた。
+                // 窓幅を3等分した列に配置
                 InlineColumns modeCols(3);
                 if (AccentCheckbox("モデル描画##mdraw", &isModelDraw_, DebugTheme::kAccentBlue) && isModelDraw_)
                     isWireframe_ = false;
@@ -436,7 +431,7 @@ void BaseObject::DebugObject() {
                 CameraManager *pCameraManager = CameraManager::GetInstance();
                 std::vector<std::string> cameraNames = pCameraManager->GetCameraNames();
                 std::sort(cameraNames.begin(), cameraNames.end());
-                // 見つからないカメラも並べる
+                // 見つからないカメラも表示
                 for (const std::string &hidden : hiddenCameras_) {
                     if (std::find(cameraNames.begin(), cameraNames.end(), hidden) == cameraNames.end()) {
                         cameraNames.push_back(hidden);
@@ -464,9 +459,7 @@ void BaseObject::DebugObject() {
         }
 
         // ====================================================
-        // マテリアル（スロット・カラー・テクスチャ・ブレンド）
-        // メタボールのように実体のモデルを持たないオブジェクトでは、
-        // ここを触っても何も変わらないので出さない（専用タブ側に用意する）
+        // マテリアル（スロット・カラー・テクスチャ・ブレンド。実体のモデルを持たない物は表示しない）
         // ====================================================
         if (!HasInspectorMaterial()) {
             if (InspectorSearch::ShowLooseContent()) {
@@ -518,16 +511,16 @@ void BaseObject::DebugObject() {
                 ImGui::TreePop();
             }
 
-            // Texture（サムネ＋D&D＋フォルダ選択。フォルダ一覧はポップアップに入れてスクロールを奪わない）
+            // Texture（サムネイル・D&D・フォルダ選択）
             if (ImGui::TreeNodeEx("テクスチャ##tx", ImGuiTreeNodeFlags_SpanAvailWidth)) {
                 auto *tm = TextureManager::GetInstance();
                 const std::string curTex =
                     (selMat < static_cast<int>(texturePaths_.size())) ? texturePaths_[selMat] : std::string();
 
-                // 現在のテクスチャのサムネイル（ここへドラッグ&ドロップでも設定できる）
+                // 現在のテクスチャのサムネイル（ドラッグ&ドロップでも設定）
                 D3D12_GPU_DESCRIPTOR_HANDLE texHandle{};
                 if (!curTex.empty()) {
-                    tm->LoadTexture(curTex); // ロード済みなら即return
+                    tm->LoadTexture(curTex); // ロード済みなら何もしない
                     texHandle = tm->GetSrvHandleGPU(AssetPath::Image(curTex));
                 }
                 if (texHandle.ptr != 0)
@@ -572,7 +565,7 @@ void BaseObject::DebugObject() {
                 }
                 ImGui::EndGroup();
 
-                // フォルダブラウザは別ウィンドウ（ポップアップ）に置く＝インスペクタ側のスクロールを奪わない
+                // フォルダブラウザはポップアップに表示
                 ImGui::SetNextWindowSize(ImVec2(540, 480), ImGuiCond_Appearing);
                 if (ImGui::BeginPopup("テクスチャ選択##texpop")) {
                     ShowTextureFile(texturePath_);
@@ -720,7 +713,7 @@ void BaseObject::DebugObject() {
                         auto *tm = TextureManager::GetInstance();
                         D3D12_GPU_DESCRIPTOR_HANDLE nmHandle{};
                         if (md.hasNormalMapTexture && !md.normalMapFilePath.empty()) {
-                            tm->LoadTexture(md.normalMapFilePath); // ロード済みなら即return
+                            tm->LoadTexture(md.normalMapFilePath); // ロード済みなら何もしない
                             nmHandle = tm->GetSrvHandleGPU(AssetPath::Image(md.normalMapFilePath));
                         }
                         if (nmHandle.ptr != 0)
@@ -1014,7 +1007,7 @@ void BaseObject::DebugObject() {
         // ====================================================
         // 足IK（接地）
         // ====================================================
-        // 脚を持たないモデルには出さない（スキンの入った gltf だけが対象）
+        // スキンの入った gltf だけ表示
         if (obj3d_ && obj3d_->GetHaveAnimation() && ThemedHeader("足IK（接地）##ikhdr", DebugTheme::kAccentPurple)) {
             ImGui::Indent(6.0f);
             DrawFootIkImGui();
@@ -1068,8 +1061,7 @@ void BaseObject::DebugObject() {
 
             SectionHeader("[ 複製 ]", DebugTheme::kAccentGreen);
             if (ImGui::Button("このオブジェクトを複製", ImVec2(-1, 0))) {
-                // 複製はオブジェクトの生成・登録を伴うので、インスペクタを描いている
-                // 最中に objects_ を触らないよう、マネージャ側で次フレームに実行させる
+                // 複製はマネージャ側で次フレームに実行
                 BaseObjectManager::GetInstance()->RequestDuplicate(objectName_);
             }
             ImGui::SetItemTooltip("トランスフォーム・マテリアル・メタボールの要素ごと複製し、少しずらして置く。\n"
@@ -1121,7 +1113,7 @@ void BaseObject::DrawAnimStateMachineImGui() {
         return;
     }
 
-    // 今のステートとパラメータ（その場で値を変えて試せる）
+    // 今のステートとパラメータ
     const std::shared_ptr<AnimationStateMachineAsset> &asset = animStateMachine_->GetAsset();
     const AnimStateData *pState = asset ? asset->FindState(animStateMachine_->GetCurrentStateId()) : nullptr;
     ImGui::TextUnformatted("今のステート:");
@@ -1180,7 +1172,7 @@ void BaseObject::DrawLookAtImGui() {
     LookAtSettings &settings = pSolver->GetSettings();
     AccentCheckbox("注視を効かせる##lookenable", &settings.enabled, DebugTheme::kAccentCyan);
 
-    // 今の状態（見る先があるか・どれだけ向けているか）
+    // 今の状態（見る先の有無・向けている量）
     ImGui::SameLine();
     if (pSolver->HasTarget()) {
         StatusBadge("見る先あり", DebugTheme::kAccentGreen);
@@ -1241,7 +1233,9 @@ void BaseObject::DrawLookAtImGui() {
 
 #ifdef USE_IMGUI
 namespace {
-/// <summary>ジョイントを名前で選ぶコンボ（骨が多いので絞り込み欄つき）</summary>
+/// <summary>
+/// ジョイントを名前で選ぶコンボ（絞り込み欄つき）
+/// </summary>
 /// <returns>bool: 選び直したら true</returns>
 bool JointCombo(const char *id, std::string &jointName, const Skeleton *pSkeleton) {
     static std::string filter;
@@ -1280,7 +1274,7 @@ void BaseObject::DrawHandIkImGui() {
     const Skeleton *pSkeleton = pBone ? &pBone->GetSkeletonRef() : nullptr;
     HandIkSolver *pSolver = GetHandIk();
 
-    // まだ使っていないオブジェクトには、腕のジョイントを拾うところから始めてもらう
+    // 未使用なら腕のジョイントの検出から開始
     if (!pSolver) {
         ImGui::PushStyleColor(ImGuiCol_Text, DebugTheme::kTextDim);
         ImGui::TextWrapped("上腕と前腕を曲げ直して、手首を目標の位置へ運びます（武器を握る・壁に手をつく など）。\n"
@@ -1322,7 +1316,7 @@ void BaseObject::DrawHandIkImGui() {
         ImGui::PushID(static_cast<int>(i));
         const std::string label = std::format("{} {}###limb", ICON_FA_HAND_PAPER, limb.label.empty() ? std::string("(名前なし)") : limb.label);
         if (ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen)) {
-            // 今の状態（何を目標にしているか・届いているか）
+            // 今の状態（目標・届いているか）
             if (state.useTestTarget) {
                 StatusBadge("試しの目標", DebugTheme::kAccentYellow);
             } else if (state.hasTarget) {
@@ -1347,7 +1341,7 @@ void BaseObject::DrawHandIkImGui() {
             ImGui::TextDisabled("手首");
             JointCombo("##limbHand", limb.handJoint, pSkeleton);
 
-            // エディタで試す: 手の今の位置から目標を動かして、腕の曲がり方を見る
+            // エディタで試す（手の今の位置から目標を動かして確認）
             ImGui::Spacing();
             if (ImGui::Checkbox("試しの目標で確かめる##limbTest", &state.useTestTarget) && state.useTestTarget) {
                 state.testTarget = state.animatedHandWorld;
@@ -1393,7 +1387,7 @@ void BaseObject::DrawSpringBoneImGui() {
     Bone *pBone = pAnimation ? pAnimation->GetBone() : nullptr;
     SpringBoneSolver *pSolver = GetSpringBone();
 
-    // まだ使っていないオブジェクトには、揺らす骨を拾うところから始めてもらう
+    // 未使用なら揺らす骨の検出から開始
     if (!pSolver) {
         ImGui::PushStyleColor(ImGuiCol_Text, DebugTheme::kTextDim);
         ImGui::TextWrapped("髪・スカート・しっぽなどの骨を、体の動きに遅れてついてくるように揺らします。\n"
@@ -1451,7 +1445,7 @@ void BaseObject::DrawSpringBoneImGui() {
             jointCombo("##chainRoot", chain.rootJoint);
             ImGui::Checkbox("揺らす##chainEnabled", &chain.enabled);
 
-            // よく使う組み合わせ（そのあと数値で詰める）
+            // よく使う組み合わせ
             ImGui::SameLine();
             ImGui::TextDisabled("プリセット:");
             struct Preset {
@@ -1537,7 +1531,7 @@ void BaseObject::DrawFootIkImGui() {
 #ifdef USE_IMGUI
     FootIkSolver *pSolver = GetFootIk();
 
-    // まだ使っていないオブジェクトには、ジョイントを拾うところから始めてもらう
+    // 未使用ならジョイントの検出から開始
     if (!pSolver) {
         ImGui::PushStyleColor(ImGuiCol_Text, DebugTheme::kTextDim);
         ImGui::TextWrapped("坂やでこぼこの地面で、足が地面にめり込んだり浮いたりしないように\n"
@@ -1598,7 +1592,7 @@ void BaseObject::DrawFootIkImGui() {
                            : "選んだタグのコライダーだけを地面として扱います");
     ImGui::PopStyleColor();
     {
-        // 自分の体は常に対象外なので、ここに出てくるのは他のオブジェクトのタグだけ
+        // 他のオブジェクトのタグ（自分の体は常に対象外）
         std::vector<std::string> tags(ColliderTagManager::GetInstance()->GetAllTags().begin(),
                                       ColliderTagManager::GetInstance()->GetAllTags().end());
         std::sort(tags.begin(), tags.end());
@@ -1648,7 +1642,7 @@ void BaseObject::DrawFootIkImGui() {
     if (NeutralButton("自動で拾い直す##ikredetect", ImVec2(-1, 0))) {
         ModelAnimation *pAnimation = obj3d_ ? obj3d_->GetCurrentModelAnimation() : nullptr;
         Bone *pBone = pAnimation ? pAnimation->GetBone() : nullptr;
-        // AutoDetect は SetSettings 経由で設定を作り直すので、有効フラグを引き継ぐ
+        // AutoDetect 後も有効フラグを引き継ぎ
         const bool wasEnabled = settings.enabled;
         if (pBone && pSolver->AutoDetect(pBone->GetSkeletonRef())) {
             pSolver->GetSettings().enabled = wasEnabled;
@@ -1665,8 +1659,7 @@ void BaseObject::DrawFootIkImGui() {
 
 void BaseObject::DrawScaleEaseImGui() {
 #ifdef USE_IMGUI
-    // EasingType enum（0〜30）＋ Vector3 Amplitude 拡張（31〜33）の表示名
-    // 31 = InElasticAmplitude, 32 = OutElasticAmplitude, 33 = InOutElasticAmplitude
+    // EasingType（0〜30）と Vector3 Amplitude 拡張（31〜33）の表示名
     static const char *kModeNames[] = {
         "Linear",
         "InSine",
@@ -1699,14 +1692,14 @@ void BaseObject::DrawScaleEaseImGui() {
         "InBounce",
         "OutBounce",
         "InOutBounce",
-        // Vector3 振幅による加算オフセット系（EasingType 外の拡張）
+        // Vector3 振幅による加算オフセット（EasingType 外の拡張）
         "InElastic  [Amplitude]",
         "OutElastic [Amplitude]",
         "InOutElastic [Amplitude]",
     };
     constexpr int kModeCount = IM_ARRAYSIZE(kModeNames);
 
-    // Amplitude 拡張モード（selectedMode >= 31）かどうかを判定する
+    // Amplitude 拡張モード（selectedMode >= 31）かどうか
     auto IsAmplitudeMode = [](int mode) { return mode >= 31; };
 
     // ----- イージングタイプ選択 -----
@@ -1726,7 +1719,7 @@ void BaseObject::DrawScaleEaseImGui() {
         // ----- Elastic Amplitude モード：軸ごとに独立した振幅でスケールを加算する -----
         SectionHeader("[ Elastic Amplitude ]", DebugTheme::kAccentGreen);
 
-        // ラベルを別行に出すことで SetNextItemWidth(-1) でも名称が確認できる
+        // ラベルは別の行に表示
         ImGui::TextUnformatted("振幅 (X / Y / Z)");
         ImGui::SetNextItemWidth(-1);
         ImGui::DragFloat3("##seAmp", &scaleEase_.amplitude.x,
@@ -1745,13 +1738,13 @@ void BaseObject::DrawScaleEaseImGui() {
         // ----- 通常イージングモード（start -> end 補間） -----
         SectionHeader("[ スタート / エンド スケール ]", DebugTheme::kAccentBlue);
 
-        // ラベルをウィジェット上行に表示し、ボタン分の幅を残して配置
+        // ラベルを上の行に表示し、ボタン分の幅を残して配置
         ImGui::TextUnformatted("スタートスケール");
         ImGui::SetNextItemWidth(-80.0f);
         ImGui::DragFloat3("##seSS", &scaleEase_.startScale.x,
                           0.01f, 0.01f, 20.0f, "%.2f");
         ImGui::SameLine();
-        // 現在のスケール値をスタート値としてキャプチャする
+        // 現在のスケールをスタート値に設定
         if (ImGui::SmallButton("現在##cpSS")) {
             scaleEase_.startScale = transform_->scale_;
         }
@@ -1761,7 +1754,7 @@ void BaseObject::DrawScaleEaseImGui() {
         ImGui::DragFloat3("##seES", &scaleEase_.endScale.x,
                           0.01f, 0.01f, 20.0f, "%.2f");
         ImGui::SameLine();
-        // 現在のスケール値をエンド値としてキャプチャする
+        // 現在のスケールをエンド値に設定
         if (ImGui::SmallButton("現在##cpES")) {
             scaleEase_.endScale = transform_->scale_;
         }
@@ -1777,12 +1770,12 @@ void BaseObject::DrawScaleEaseImGui() {
         ImGui::ProgressBar(progress, ImVec2(-1.0f, 0.0f));
         ImGui::Spacing();
 
-        // DeltaTime でフレーム経過時間を加算して再生を進める
+        // 経過時間を加算
         float dt = ImGui::GetIO().DeltaTime;
         scaleEase_.currentTime += dt;
 
         if (scaleEase_.currentTime >= scaleEase_.totalTime) {
-            // 再生完了：停止してスケールを終端値に確定する
+            // 再生完了（停止してスケールを終端値に確定）
             scaleEase_.currentTime = scaleEase_.totalTime;
             scaleEase_.isActive = false;
             if (IsAmplitudeMode(scaleEase_.selectedMode)) {
@@ -1793,7 +1786,7 @@ void BaseObject::DrawScaleEaseImGui() {
         } else {
             // 再生中のスケール更新
             if (IsAmplitudeMode(scaleEase_.selectedMode)) {
-                // Vector3 振幅をオフセットとしてベーススケールに加算する
+                // Vector3 振幅をベーススケールに加算
                 Vector3 offset;
                 if (scaleEase_.selectedMode == 31) {
                     offset = EaseInElasticAmplitude(
@@ -1824,13 +1817,13 @@ void BaseObject::DrawScaleEaseImGui() {
         if (PrimaryButton("スタート##sePlay", ImVec2(-1.0f, 0.0f))) {
             scaleEase_.currentTime = 0.0f;
             scaleEase_.isActive = true;
-            // スタート時点のスケールをベースとして記録する
+            // スタート時点のスケールを記録
             scaleEase_.baseScale = transform_->scale_;
         }
     } else {
         if (NeutralButton("ストップ##seStop", ImVec2(-1.0f, 0.0f))) {
             scaleEase_.isActive = false;
-            // ストップ時はスケールをスタート時点の値に戻す
+            // スケールをスタート時点の値に戻す
             transform_->scale_ = scaleEase_.baseScale;
         }
     }
@@ -1839,8 +1832,7 @@ void BaseObject::DrawScaleEaseImGui() {
 
 void BaseObject::ShowFileSelector() {
 #ifdef USE_IMGUI
-    // ShowFolder の GLTF ブラウザで選択パスを保持する
-    // 選択確定後に「適用」ボタンで SetAnimation を呼び出す
+    // GLTF ブラウザで選んだパスを「適用」で SetAnimation に反映
     static std::string selectedGltfPath;
 
     ShowGltfFile(selectedGltfPath);
@@ -1868,12 +1860,12 @@ void BaseObject::ShowBlendModeCombo(BlendMode &currentMode) {
         "スクリーン" // kScreen
     };
 
-    // 現在の選択状態（enumをintにキャスト）
+    // 現在の選択状態
     int currentIndex = static_cast<int>(currentMode);
 
     // コンボボックス表示
     if (ImGui::Combo("ブレンドモード", &currentIndex, blendModeItems, IM_ARRAYSIZE(blendModeItems))) {
-        // ユーザーが選択を変更したときに反映
+        // 選択を変更したときに反映
         currentMode = static_cast<BlendMode>(currentIndex);
     }
 #endif // USE_IMGUI

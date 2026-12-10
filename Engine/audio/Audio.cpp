@@ -1,5 +1,5 @@
 #include "Audio.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <asset/AssetReport.h>
 #include <debug/log/Logger.h>
 #include <algorithm>
@@ -10,7 +10,7 @@
 
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <implot.h>
 #endif // USE_IMGUI
 

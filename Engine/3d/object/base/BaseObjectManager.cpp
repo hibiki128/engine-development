@@ -6,11 +6,11 @@
 #include <metaball/MetaBallSource.h>
 #include <object/group/ObjectGroupManager.h>
 #include <asset/AssetPath.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 #ifdef USE_IMGUI
-#include "debug/imgui/ImGuizmoManager.h"
+#include "debug/imgui/gizmo/ImGuizmoManager.h"
 #include "ImGuizmo.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #endif // USE_IMGUI
 #include "edit/motion/MotionEditor.h"
 #include "edit/timeline/TimelineManager.h"

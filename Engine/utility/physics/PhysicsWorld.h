@@ -70,6 +70,13 @@ class PhysicsWorld
     void WakeUp(const BaseObject *pObject);
 
     /// <summary>
+    /// 物体をまとめて運んだ移動量を通知（運んだ分は速度にも外からの移動にも数えない）
+    /// </summary>
+    /// <param name="pObject">運んだ物体</param>
+    /// <param name="offset">このフレームで運んだ移動量</param>
+    void AddCarry(const BaseObject *pObject, const Vector3 &offset);
+
+    /// <summary>
     /// シミュレーション設定を取得
     /// </summary>
     PhysicsSettings &GetSettings() { return settings_; }

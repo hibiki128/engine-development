@@ -9,25 +9,26 @@
 #include "model/material/Material.h"
 #include "object/Object3dInstancing.h"
 #include "scene/SceneManager.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "scene/SceneSerializer.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <algorithm>
 #include <render/material/MaterialGraphManager.h>
 #ifdef USE_IMGUI
-#include "utility/debug/imgui/AssetDragDrop.h"
+#include "utility/debug/imgui/widget/AssetDragDrop.h"
 #include <asset/AssetPath.h>
 #include <graphics/texture/TextureManager.h>
 #include <imgui_internal.h>
 #include <implot.h>
 #endif // DEBUG
 
-// オブジェクト・マテリアル・コライダー・アニメーションの保存／読み込み（JSON）。
+// オブジェクト・マテリアル・コライダー・アニメーションの保存／読み込み（JSON）
 namespace Hagine {
 void BaseObject::SaveToJson() {
-    // JSONデータを扱うハンドラを作成。メタボールの動的モデルにはファイルパスが無いので目印を書く
+    // メタボールの動的モデルはファイルパスの代わりに目印を保存
     modelPath_ = metaBall_ ? std::string(kMetaBallModelTag) : obj3d_->GetModelFilePath();
-    // 連番を付ける前の名前で保存する（enemy_0 で調整しても enemy, enemy_1 … 全員に効く）
-    objectData_ = std::make_unique<DataHandler>("ObjectDatas", dataName_);
+    // 保存先は jsons/ObjectDatas/シーン名/連番前の名前.json
+    objectData_ = std::make_unique<DataHandler>(SceneSerializer::SceneDataFolder("ObjectDatas"), dataName_);
     objectData_->Save<std::string>("modelName", modelPath_);
     objectData_->Save<std::string>("objectName", dataName_);
     objectData_->Save<Vector3>("translation", transform_->translation_);
@@ -45,7 +46,7 @@ void BaseObject::SaveToJson() {
         objectData_->Save<std::string>("parentName", pParent_->GetName());
     }
     for (int i = 0; i < int(obj3d_->GetMaterialCount()); i++) {
-        // 保存のたびに push_back すると texturePaths_ が肥大化するので、サイズを合わせて代入する
+        // サイズを合わせて代入（保存のたびに増えないように）
         if (static_cast<int>(texturePaths_.size()) <= i)
             texturePaths_.resize(i + 1);
         texturePaths_[i] = obj3d_->GetTextureFilePath(i);
@@ -86,16 +87,14 @@ void BaseObject::SaveToJson() {
 // ===================================================
 //  シーンファイル用の状態（Serialize / Deserialize）
 // ===================================================
-//
-// キーはグループごとに入れ子にして、何の値かが JSON を見ただけで分かるようにしてある。
-// 読むときは「書いていないキーは今の値のまま」にするので、項目を足しても古いファイルが読める。
+// キーはグループごとに入れ子。書いていないキーは今の値のまま
 
 nlohmann::json BaseObject::Serialize() const {
     json state = json::object();
     state["name"] = objectName_;
     state["parent"] = pParent_ ? pParent_->objectName_ : std::string();
 
-    // 作り直しに要る情報（キーは BaseObjectManager::CreateObjectFromState と同じ）
+    // 作り直しに必要な情報（キーは BaseObjectManager::CreateObjectFromState と共通）
     state["modelPath"] = isPrimitive_ ? std::string() : modelPath_;
     state["isPrimitive"] = isPrimitive_;
     state["primitiveType"] = static_cast<int>(type_);
@@ -120,8 +119,7 @@ nlohmann::json BaseObject::Serialize() const {
     render["hiddenCameras"] = hiddenCameras_;
     render["blendMode"] = static_cast<int>(blendMode_);
 
-    // マテリアルごとのテクスチャ・色・法線マップ・UV。
-    // メタボールのように素のマテリアルを使わない物は書かない
+    // マテリアルごとのテクスチャ・色・法線マップ・UV（素のマテリアルを使わない物は書かない）
     if (obj3d_ && HasInspectorMaterial()) {
         json materials = json::array();
         for (uint32_t i = 0; i < static_cast<uint32_t>(obj3d_->GetMaterialCount()); ++i) {
@@ -173,11 +171,10 @@ nlohmann::json BaseObject::Serialize() const {
     physics["friction"] = rigidBody_.friction;
     physics["resolveCollision"] = resolveCollision_;
 
-    // コライダーもシーンファイルに入れる（jsons/Collider/ はオブジェクト名で共有されるので、
-    // 別のシーンに同じ名前の物があると設定が混ざってしまう）
+    // コライダーもシーンファイルに保存
     state["colliders"] = CaptureColliderState();
 
-    // 使っている物だけ書く（使っていない物のキーでファイルを太らせない）
+    // 使っている物だけ保存
     if (footIk_) {
         state["footIk"] = footIk_->ToJson();
     }
@@ -193,7 +190,7 @@ nlohmann::json BaseObject::Serialize() const {
     if (animStateMachine_) {
         state["animStateMachine"] = animStateMachine_->GetAssetName();
     }
-    // メタボールはメッシュではなく要素リストとグループ設定を書く（modelPath は読み込み側が種類を見分ける目印）
+    // メタボールは要素リストとグループ設定を保存（modelPath は種類の目印）
     if (metaBall_) {
         state["modelPath"] = kMetaBallModelTag;
         state["isPrimitive"] = false;
@@ -217,7 +214,7 @@ void BaseObject::Deserialize(const json &state) {
         transform_->inheritTranslation_ = transform->value("inheritTranslation", transform_->inheritTranslation_);
         transform_->inheritRotation_ = transform->value("inheritRotation", transform_->inheritRotation_);
         transform_->inheritScale_ = transform->value("inheritScale", transform_->inheritScale_);
-        // 初回の全体更新より前にコライダー構築や位置の問い合わせが来ても、単位行列のままにならないようにする
+        // 初回の全体更新前の位置問い合わせに備えて行列を更新
         transform_->UpdateMatrix();
     }
 
@@ -233,7 +230,7 @@ void BaseObject::Deserialize(const json &state) {
     }
 
     if (const auto materials = state.find("materials"); materials != state.end() && materials->is_array() && obj3d_) {
-        // モデルを差し替えてマテリアル数が変わっていても、収まる範囲だけ戻す
+        // マテリアル数が変わっていても収まる範囲だけ復元
         const size_t count = (std::min)(materials->size(), static_cast<size_t>(obj3d_->GetMaterialCount()));
         for (size_t i = 0; i < count; ++i) {
             const json &material = (*materials)[i];
@@ -249,7 +246,7 @@ void BaseObject::Deserialize(const json &state) {
                 continue;
             }
             MaterialData &md = mat->GetMaterialData();
-            // 法線マップ画像があればテクスチャを読み込む。フラグ類はその副作用より保存値を優先する
+            // 法線マップ画像があれば読み込み（フラグ類は保存値を優先）
             const std::string normalMap = material.value("normalMap", std::string());
             if (!normalMap.empty()) {
                 mat->SetNormalMap(normalMap);
@@ -300,11 +297,11 @@ void BaseObject::Deserialize(const json &state) {
         resolveCollision = physics->value("resolveCollision", resolveCollision);
     }
 
-    // コライダーはモデルが揃ってから戻す（メッシュコライダーはモデルから三角形を組み直すため）
+    // コライダーはモデルが揃ってから復元（メッシュコライダーはモデルから構築）
     if (const auto colliders = state.find("colliders"); colliders != state.end()) {
         RestoreColliderState(*colliders);
     }
-    // 押し出しはコライダーのコールバックで行うので、コライダーが揃ってから仕込む
+    // 押し出しのコールバックはコライダーが揃ってから設定
     if (resolveCollision != resolveCollision_ || resolveCollision) {
         SetResolveCollision(resolveCollision);
     }
@@ -340,15 +337,15 @@ void BaseObject::Deserialize(const json &state) {
 }
 
 void BaseObject::LoadFromJson(const std::string &folderPath, const std::string &jsonName) {
-    // JSONデータを扱うハンドラを作成
-    objectData_ = std::make_unique<DataHandler>(folderPath, jsonName);
+    // シーン名のフォルダを優先して読み込み
+    objectData_ = std::make_unique<DataHandler>(SceneSerializer::SceneDataReadFolder(folderPath, jsonName), jsonName);
 
     // 基本トランスフォームを読み込み
     transform_->translation_ = objectData_->Load<Vector3>("translation", {0.0f, 0.0f, 0.0f});
     transform_->quaternionRotation_ = objectData_->Load<Quaternion>("rotation", Quaternion::IdentityQuaternion());
     transform_->scale_ = objectData_->Load<Vector3>("scale", {1.0f, 1.0f, 1.0f});
 
-    // 読み込んだTRSをワールド行列へ即反映する（LoadFromJson() と同じ理由）
+    // 読み込んだ TRS をワールド行列へ反映
     transform_->UpdateMatrix();
 
     isLighting_ = objectData_->Load<bool>("Lighting", true);
@@ -361,15 +358,15 @@ void BaseObject::LoadFromJson(const std::string &folderPath, const std::string &
     prefabSource_ = objectData_->Load<std::string>("prefabSource", "");
     parentName_ = objectData_->Load<std::string>("parentName", "");
 
-    // モデルパスをJSONから読み込み（既に設定されている場合は上書きしない）
+    // モデルパスを読み込み（設定済みなら上書きしない）
     std::string loadedModelPath = objectData_->Load<std::string>("modelName", "");
     if (!loadedModelPath.empty()) {
         modelPath_ = loadedModelPath;
     }
 
-    // 現在のmodelPath_の状態でプリミティブかどうかを判断
+    // modelPath_ からプリミティブかどうかを判定
     if (modelPath_.empty()) {
-        // プリミティブの場合
+        // プリミティブ
         isPrimitive_ = true;
         if (texturePaths_.empty()) {
             texturePaths_.resize(1);
@@ -378,9 +375,9 @@ void BaseObject::LoadFromJson(const std::string &folderPath, const std::string &
             texturePaths_[0] = objectData_->Load<std::string>("textureName_0", texturePaths_[0]);
         }
     } else {
-        // 3Dモデルの場合
+        // 3D モデル
         isPrimitive_ = false;
-        // obj3d_が既に作成されている場合のみテクスチャパスを読み込み
+        // obj3d_ 作成済みのときだけテクスチャパスを読み込み
         if (obj3d_ && obj3d_->GetMaterialCount() > 0) {
             texturePaths_.resize(obj3d_->GetMaterialCount());
             for (int i = 0; i < texturePaths_.size(); i++) {
@@ -409,7 +406,7 @@ void BaseObject::LoadFromJson(const std::string &folderPath, const std::string &
     // コライダー情報を読み込み
     LoadColliders();
 
-    // 押し出しが有効ならコライダーにコールバックを仕込む（コライダー生成後に行う）
+    // 押し出しが有効ならコライダーにコールバックを設定
     if (resolveCollision_) {
         InstallResolveCallbacks();
     }
@@ -420,7 +417,7 @@ void BaseObject::SaveMaterials() {
         return;
     }
 
-    // マテリアルごとのノーマルマップ関連設定を保存する
+    // マテリアルごとのノーマルマップ関連設定を保存
     for (int i = 0; i < static_cast<int>(obj3d_->GetMaterialCount()); ++i) {
         Material *mat = obj3d_->GetMaterial(i);
         if (!mat)
@@ -449,8 +446,7 @@ void BaseObject::LoadMaterials() {
         return;
     }
 
-    // マテリアルごとのノーマルマップ関連設定を読み込む
-    // （キーが存在しない場合は現在値を既定にして何も変えない）
+    // マテリアルごとのノーマルマップ関連設定を読み込み（キーが無ければ現在値のまま）
     for (int i = 0; i < static_cast<int>(obj3d_->GetMaterialCount()); ++i) {
         Material *mat = obj3d_->GetMaterial(i);
         if (!mat)
@@ -459,34 +455,32 @@ void BaseObject::LoadMaterials() {
         MaterialData &md = mat->GetMaterialData();
         std::string prefix = "material_" + std::to_string(i) + "_";
 
-        // 法線マップ画像が保存されていればテクスチャを読み込んで有効化する
+        // 法線マップ画像が保存されていれば読み込んで有効化
         std::string nmPath = objectData_->Load<std::string>(prefix + "normalMapPath", "");
         if (!nmPath.empty()) {
             mat->SetNormalMap(nmPath);
         }
 
-        // フラグ類は SetNormalMap の副作用より保存値を優先する
+        // フラグ類は SetNormalMap の副作用より保存値を優先
         md.enableNormalMap = objectData_->Load<bool>(prefix + "enableNormalMap", md.enableNormalMap);
         md.enableProceduralNormal = objectData_->Load<bool>(prefix + "enableProceduralNormal", md.enableProceduralNormal);
         md.proceduralScale = objectData_->Load<float>(prefix + "proceduralScale", md.proceduralScale);
         mat->SetNormalStrength(objectData_->Load<float>(prefix + "normalStrength", md.normalStrength));
-        // 後から足した項目なので、キーが無い既存データでは現在値（既定は適用する）のままにする
+        // キーが無ければ現在値のまま
         md.enableToon = objectData_->Load<bool>(prefix + "enableToon", md.enableToon);
         md.emissiveStrength = objectData_->Load<float>(prefix + "emissiveStrength", md.emissiveStrength);
 
-        // UV（タイリング・オフセット・回転）。uvTransform は Draw で毎フレーム組み直される
+        // UV（タイリング・オフセット・回転。uvTransform は Draw で毎フレーム構築）
         md.uvSize = objectData_->Load<Vector2>(prefix + "uvSize", md.uvSize);
         md.uvPosition = objectData_->Load<Vector2>(prefix + "uvPosition", md.uvPosition);
         md.uvRotate = objectData_->Load<float>(prefix + "uvRotate", md.uvRotate);
-        // 画像未指定のまま有効な状態は albedo 流用として正規の設定なので落とさない
-        // （Material::GetNormalMapIndex が albedo を t3 に束ねる）
+        // 画像未指定のまま有効な状態は albedo 流用として維持
     }
 }
 
 namespace {
 /// <summary>
-/// コライダー保存JSONのファイル名を分解する。
-/// 形式は「&lt;オブジェクト名&gt;_&lt;種別&gt;Collider_&lt;連番&gt;」
+/// コライダー保存JSONのファイル名（&lt;オブジェクト名&gt;_&lt;種別&gt;Collider_&lt;連番&gt;）を分解
 /// </summary>
 /// <param name="stem">拡張子を除いたファイル名</param>
 /// <param name="objectName">持ち主のオブジェクト名</param>
@@ -500,7 +494,7 @@ bool ParseColliderFileName(const std::string &stem, const std::string &objectNam
         return false;
     }
 
-    // 残りは "<種別>Collider_<連番>" になっているはず
+    // 残りは "<種別>Collider_<連番>"
     const std::string rest = stem.substr(prefix.size());
     const std::string separator = "Collider_";
     const size_t sep = rest.rfind(separator);
@@ -508,7 +502,7 @@ bool ParseColliderFileName(const std::string &stem, const std::string &objectNam
         return false;
     }
 
-    // 連番以外が続くもの（名前の頭がたまたま一致した別オブジェクトのファイル）は弾く
+    // 連番以外が続くもの（名前の頭だけ一致した別オブジェクト）は除外
     const std::string indexText = rest.substr(sep + separator.size());
     if (indexText.empty() || indexText.size() > 9 ||
         indexText.find_first_not_of("0123456789") != std::string::npos) {
@@ -531,29 +525,30 @@ bool ParseColliderFileName(const std::string &stem, const std::string &objectNam
 /// 保存済みコライダーJSONの情報
 /// </summary>
 struct SavedColliderFile {
-    std::string name;  // コライダー名（＝拡張子を除いたファイル名）
+    std::string name;  // コライダー名（拡張子を除いたファイル名）
     ColliderType type; // 形状種別
     int index;         // 連番
 };
 
 /// <summary>
-/// jsons/Collider/ から、指定オブジェクトのコライダーJSONを連番順に列挙する
+/// 指定フォルダから、指定オブジェクトのコライダーJSONを連番順に列挙
 /// </summary>
+/// <param name="folder">jsons からのフォルダ</param>
 /// <param name="objectName">持ち主のオブジェクト名</param>
 /// <returns>std::vector&lt;SavedColliderFile&gt;: 見つかったJSONの一覧</returns>
-std::vector<SavedColliderFile> ListSavedColliderFiles(const std::string &objectName) {
+std::vector<SavedColliderFile> ListColliderFilesIn(const std::string &folder, const std::string &objectName) {
     std::vector<SavedColliderFile> found;
     if (objectName.empty()) {
         return found;
     }
 
-    const std::string folder = AssetPath::JsonRoot() + "/Collider";
+    const std::string folderPath = AssetPath::JsonRoot() + "/" + folder;
     std::error_code ec;
-    if (!fs::is_directory(folder, ec)) {
+    if (!fs::is_directory(folderPath, ec)) {
         return found;
     }
 
-    for (const auto &entry : fs::directory_iterator(folder, ec)) {
+    for (const auto &entry : fs::directory_iterator(folderPath, ec)) {
         if (ec) {
             break;
         }
@@ -561,7 +556,7 @@ std::vector<SavedColliderFile> ListSavedColliderFiles(const std::string &objectN
             continue;
         }
 
-        // オブジェクト名に日本語が含まれても壊れないよう UTF-8 で取り出す
+        // 日本語名に対応するため UTF-8 で取得
         const std::u8string stemUtf8 = entry.path().stem().u8string();
         const std::string stem(stemUtf8.begin(), stemUtf8.end());
 
@@ -580,7 +575,22 @@ std::vector<SavedColliderFile> ListSavedColliderFiles(const std::string &objectN
 }
 
 /// <summary>
-/// 形状種別からコライダーの実体を作る
+/// 指定オブジェクトのコライダーJSONを列挙（jsons/Collider/シーン名/ に無ければ jsons/Collider/）
+/// </summary>
+/// <param name="objectName">持ち主のオブジェクト名</param>
+/// <returns>std::vector&lt;SavedColliderFile&gt;: 見つかったJSONの一覧</returns>
+std::vector<SavedColliderFile> ListSavedColliderFiles(const std::string &objectName) {
+    const std::string sceneFolder = SceneSerializer::SceneDataFolder("Collider");
+    std::vector<SavedColliderFile> found = ListColliderFilesIn(sceneFolder, objectName);
+    if (found.empty() && sceneFolder != "Collider") {
+        // シーンごとに分ける前の保存
+        found = ListColliderFilesIn("Collider", objectName);
+    }
+    return found;
+}
+
+/// <summary>
+/// 形状種別からコライダーの実体を作成
 /// </summary>
 /// <param name="type">形状種別</param>
 /// <returns>std::unique_ptr&lt;ColliderBase&gt;: 生成したコライダー（未知の種別なら nullptr）</returns>
@@ -601,12 +611,9 @@ std::unique_ptr<ColliderBase> CreateColliderOfType(ColliderType type) {
 }
 } // namespace
 
-// コライダーの設定は jsons/Collider/<保存名(dataName_)>_<種別>Collider_<連番>.json だけに置く。
-// 同じ名前で作った物（enemy, enemy_0 …）は同じコライダー設定を共有する。
-// 以前はオブジェクトJSONにも同じ設定を書いていて、両者が食い違うとどちらが効くのか
-// 分からなくなっていたため、保存場所を個別JSONへ一本化した
+// 保存先は jsons/Collider/シーン名/<連番前の名前>_<種別>Collider_<連番>.json
 void BaseObject::SaveColliders() {
-    // 旧形式のキーが残っていたら消す（保存場所が二重になるのを防ぐ）
+    // 旧形式のキーを削除
     if (objectData_) {
         objectData_->Remove("colliderCount");
         objectData_->RemoveByPrefix("collider_");
@@ -623,11 +630,11 @@ void BaseObject::SaveColliders() {
         savedNames.push_back(collider->GetName());
     }
 
-    // GUIで削除したコライダーのJSONを消す。
-    // 残しておくと、次に読み込んだときに復活してしまう
-    for (const SavedColliderFile &file : ListSavedColliderFiles(dataName_)) {
+    // 削除したコライダーのJSONを削除
+    const std::string sceneFolder = SceneSerializer::SceneDataFolder("Collider");
+    for (const SavedColliderFile &file : ListColliderFilesIn(sceneFolder, dataName_)) {
         if (std::find(savedNames.begin(), savedNames.end(), file.name) == savedNames.end()) {
-            DataHandler("Collider", file.name).DeleteJson(file.name);
+            DataHandler(sceneFolder, file.name).DeleteJson(file.name);
         }
     }
 }
@@ -643,7 +650,7 @@ void BaseObject::LoadColliders() {
 
     const std::vector<SavedColliderFile> savedFiles = ListSavedColliderFiles(dataName_);
     if (savedFiles.empty()) {
-        // 個別JSONがまだ無いなら、旧形式で保存された内容を移し替える
+        // 個別 JSON が無ければ旧形式の保存を移行
         MigrateLegacyColliders();
         return;
     }
@@ -668,7 +675,7 @@ ColliderBase *BaseObject::AttachColliderFromJson(const std::string &colliderName
     collider->SetRotationGetter([this]() { return this->GetWorldRotation(); });
 
     if (auto *mesh = dynamic_cast<MeshCollider *>(collider)) {
-        // 三角形データは保存していないので、オブジェクトのモデルから組み直す
+        // 三角形はオブジェクトのモデルから構築
         mesh->SetMatrixGetter([this]() { return this->GetWorldMatrix(); });
         mesh->SetSourceModelPath(modelPath_);
         if (obj3d_) {
@@ -676,7 +683,7 @@ ColliderBase *BaseObject::AttachColliderFromJson(const std::string &colliderName
         }
     }
 
-    // 登録より前に保存値を反映する（保存されたタグで CollisionManager に登録されるようにする）
+    // 保存されたタグで登録するため登録前に保存値を反映
     collider->LoadFromJson();
 
     colliders_.push_back(std::move(colliderOwner));
@@ -720,7 +727,7 @@ void BaseObject::MigrateLegacyColliders() {
             cyl->SetHeight(objectData_->Load<float>(prefix + "height", 100.0f));
             cyl->SetInward(objectData_->Load<bool>(prefix + "inward", true));
         } else if (auto *mesh = dynamic_cast<MeshCollider *>(collider)) {
-            // メッシュ形状（三角形データ）は保存されていないので、モデルから再構築する
+            // 三角形はモデルから構築
             mesh->SetSourceModelPath(objectData_->Load<std::string>(prefix + "sourceModelPath", modelPath_));
             mesh->SetWireframeVisible(objectData_->Load<bool>(prefix + "wireframeVisible", true));
             mesh->SetMatrixGetter([this]() { return this->GetWorldMatrix(); });
@@ -729,7 +736,7 @@ void BaseObject::MigrateLegacyColliders() {
             }
         }
 
-        // 共通情報。名前は新しい規則（<オブジェクト名>_<種別>Collider_<連番>）に付け替える
+        // 共通情報（名前は <オブジェクト名>_<種別>Collider_<連番> に変更）
         collider->SetName(MakeColliderName(type));
         collider->SetOwnerName(objectName_);
         collider->SetTag(objectData_->Load<std::string>(prefix + "tag", "None"));
@@ -746,10 +753,10 @@ void BaseObject::MigrateLegacyColliders() {
         collider->SetPositionGetter([this]() { return this->GetWorldPosition(); });
         collider->SetRotationGetter([this]() { return this->GetWorldRotation(); });
 
-        // 個別JSONへ書き出す。以降はこちらだけが読まれる
+        // 個別 JSON へ保存
         collider->SaveToJson();
 
-        // 連番の無い旧ファイル名で保存されていた分は消す（設定が混在する原因だった）
+        // 連番の無い旧ファイル名の保存を削除
         const std::string legacyName = objectData_->Load<std::string>(prefix + "name", "");
         if (!legacyName.empty() && legacyName != collider->GetName()) {
             DataHandler("Collider", legacyName).DeleteJson(legacyName);
@@ -759,7 +766,7 @@ void BaseObject::MigrateLegacyColliders() {
         CollisionManager::GetInstance()->Register(collider);
     }
 
-    // 移行が済んだので旧キーを落とす
+    // 旧キーを削除
     objectData_->Remove("colliderCount");
     objectData_->RemoveByPrefix("collider_");
     objectData_->Flush();

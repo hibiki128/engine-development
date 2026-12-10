@@ -12,8 +12,8 @@
 #include <memory>
 #include <vector>
 #include "EditorAppearance.h"
-#include "EditorCommandPalette.h"
-#include "EditorAssetBrowser.h"
+#include "../window/EditorCommandPalette.h"
+#include "../window/EditorAssetBrowser.h"
 
 namespace Hagine {
 class ImGuizmoManager;

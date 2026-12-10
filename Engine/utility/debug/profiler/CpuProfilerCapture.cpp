@@ -8,8 +8,8 @@
 #ifdef USE_IMGUI
 #include <imgui.h>
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #endif
 
 // フレームの記録（重いフレームを後から見る）の表示と書き出し。

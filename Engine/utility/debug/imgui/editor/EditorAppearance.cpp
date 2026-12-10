@@ -1,6 +1,7 @@
 #include "EditorAppearance.h"
 #ifdef USE_IMGUI
-#include "DebugUIHelper.h"
+#include "../widget/ConfirmDialog.h"
+#include "../widget/DebugUIHelper.h"
 #include <algorithm>
 #include <cmath>
 #include <data/DataHandler.h>
@@ -378,9 +379,11 @@ bool EditorAppearance::DrawWindow(bool *open)
     ImGui::Separator();
     if (NeutralButton(ICON_FA_UNDO " 既定に戻す"))
     {
-        settings_ = Settings{};
-        pendingScale = settings_.uiScale;
-        changed = true;
+        ConfirmDialog::AskRevert("見た目の設定を既定に戻しますか？", "戻す", [this] {
+            settings_ = Settings{};
+            pendingScale = settings_.uiScale;
+            Save();
+        });
     }
     ImGui::SameLine();
     ImGui::TextDisabled("設定は自動で保存され、次回起動時も使われます");

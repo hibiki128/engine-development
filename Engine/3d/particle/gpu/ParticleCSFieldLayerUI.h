@@ -6,7 +6,7 @@
 #include <format>
 #include <imgui.h>
 // DebugUIHelper.h は ImGui:: を使うので imgui.h の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 
 namespace Hagine {
 namespace FieldLayerUI {

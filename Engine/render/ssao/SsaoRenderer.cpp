@@ -8,8 +8,9 @@
 
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include <debug/imgui/DebugUIHelper.h>
-#include <debug/imgui/ImGuiNotification.h>
+#include <debug/imgui/widget/ConfirmDialog.h>
+#include <debug/imgui/widget/DebugUIHelper.h>
+#include <debug/imgui/widget/ImGuiNotification.h>
 #endif // USE_IMGUI
 
 #include <memory>
@@ -296,8 +297,10 @@ void SsaoRenderer::DrawImGui()
 
     if (ConfirmButton("保存##ssao", ImVec2(-1.0f, 0.0f)))
     {
-        SaveData(kDataFileName);
-        ImGuiNotification::Post("SSAOの設定を保存しました");
+        ConfirmDialog::AskSave("SSAO の設定", [this] {
+            SaveData(kDataFileName);
+            ImGuiNotification::Post("SSAOの設定を保存しました");
+        });
     }
 #endif // USE_IMGUI
 }

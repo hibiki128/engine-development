@@ -11,9 +11,10 @@
 #include <icon/IconsFontAwesome5.h>
 #include <imgui.h>
 #include <map>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include <utility/debug/imgui/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/ConfirmDialog.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
 #endif // USE_IMGUI
 
 namespace Hagine {
@@ -457,22 +458,28 @@ void InputActions::DrawImGui()
     // ---- 全体の操作 ----
     if (ConfirmButton(ICON_FA_SAVE " 保存"))
     {
-        Save();
-        dirty_ = false;
-        ImGuiNotification::Post("入力の割り当てを保存しました", {0.45f, 0.68f, 0.52f, 1.0f});
+        ConfirmDialog::AskSave("入力の割り当て", [this] {
+            Save();
+            dirty_ = false;
+            ImGuiNotification::Post("入力の割り当てを保存しました", {0.45f, 0.68f, 0.52f, 1.0f});
+        });
     }
     ImGui::SetItemTooltip("jsons/Settings/InputBindings.json に保存します（次の起動から既定より優先されます）");
     ImGui::SameLine();
     if (NeutralButton(ICON_FA_UPLOAD " 読み直す"))
     {
-        Load();
-        dirty_ = false;
+        ConfirmDialog::AskRevert("保存した割り当てを読み直しますか？", "読み直す", [this] {
+            Load();
+            dirty_ = false;
+        });
     }
     ImGui::SameLine();
     if (NeutralButton(ICON_FA_UNDO " 全部既定に戻す"))
     {
-        ResetAllToDefault();
-        dirty_ = true;
+        ConfirmDialog::AskRevert("すべての割り当てを既定に戻しますか？", "戻す", [this] {
+            ResetAllToDefault();
+            dirty_ = true;
+        });
     }
     if (dirty_)
     {

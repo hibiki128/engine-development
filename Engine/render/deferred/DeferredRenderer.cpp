@@ -14,7 +14,7 @@
 #include <render/ssao/SsaoRenderer.h>
 #include <MyMath.h>
 #ifdef USE_IMGUI
-#include <utility/debug/imgui/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
 #include <imgui.h>
 #endif
 

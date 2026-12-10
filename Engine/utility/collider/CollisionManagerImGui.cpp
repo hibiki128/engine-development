@@ -1,8 +1,8 @@
 #define NOMINMAX
 #include "collider/CollisionManager.h"
 #ifdef USE_IMGUI
-#include "utility/debug/imgui/ImGuiNotification.h"
-#include "utility/debug/imgui/ImGuizmoManager.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
+#include "utility/debug/imgui/gizmo/ImGuizmoManager.h"
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -13,22 +13,21 @@
 #include <object/base/BaseObjectManager.h>
 #include <string>
 #include <vector>
-// DebugUIHelper.h / EditWidgets.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/EditWidgets.h"
-#include "utility/debug/imgui/SceneProjector.h"
+// DebugUIHelper.h / EditWidgets.h は imgui.h の後に include
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/EditWidgets.h"
+#include "utility/debug/imgui/widget/SceneProjector.h"
 
 // =======================================================================
-// CollisionManager: コライダー窓（一覧・追加・削除・詳細の編集）
-//
-// 以前はサイズや表示はこの窓、タグ・衝突相手・追加・削除はオブジェクトのインスペクタ、と
-// 2か所を行き来しないと設定が終わらなかった。詳細の編集を DrawColliderEditor の1つにまとめ、
-// この窓だけで全部できるようにした（インスペクタも同じ関数を呼ぶので中身は常に同じ）。
+// CollisionManager: コライダー窓（一覧・追加・削除・詳細の編集。詳細はインスペクタと共通の DrawColliderEditor）
 // =======================================================================
 
 namespace Hagine {
 namespace {
-/// <summary>コライダー種別を表示用の日本語名に変換する（保存名に使う ColliderTypeName とは別物）</summary>
+/// <summary>
+/// コライダー種別を表示用の日本語名に変換（保存名の ColliderTypeName とは別）
+/// </summary>
 const char *ColliderTypeDisplayName(ColliderType type)
 {
     switch (type)
@@ -48,7 +47,9 @@ const char *ColliderTypeDisplayName(ColliderType type)
     }
 }
 
-/// <summary>種類ごとのアイコン（一覧で形が一目で分かるように）</summary>
+/// <summary>
+/// 種類ごとのアイコン
+/// </summary>
 const char *ColliderTypeIcon(ColliderType type)
 {
     switch (type)
@@ -70,7 +71,9 @@ const char *ColliderTypeIcon(ColliderType type)
 
 const char *const kTypeFilterNames[] = {"すべての種類", "球", "AABB", "OBB", "円柱", "メッシュ"}; // ColliderType と同じ並び（先頭だけ「すべて」）
 
-/// <summary>追加メニューに出す形（ColliderType と同じ並び）</summary>
+/// <summary>
+/// 追加メニューに出す形（ColliderType と同じ並び）
+/// </summary>
 constexpr ColliderType kAddableTypes[] = {ColliderType::Sphere, ColliderType::AABB, ColliderType::OBB, ColliderType::Cylinder, ColliderType::Mesh};
 
 std::string Lower(std::string text)
@@ -84,8 +87,7 @@ std::string Lower(std::string text)
 }
 
 /// <summary>
-/// コライダーを持っているオブジェクトを探す（エディタで置いた物もゲームが作る物も対象）。
-/// 名前だけでなく、実際にそのオブジェクトの持ち物かまで確かめる
+/// コライダーを持っているオブジェクトを検索（名前と実際の持ち物かを確認）
 /// </summary>
 BaseObject *FindOwner(const ColliderBase *pCollider)
 {
@@ -108,7 +110,9 @@ BaseObject *FindOwner(const ColliderBase *pCollider)
     return nullptr;
 }
 
-/// <summary>シーン（ギズモ）で選んでいるオブジェクトの名前（無ければ空）</summary>
+/// <summary>
+/// シーン（ギズモ）で選んでいるオブジェクトの名前（無ければ空）
+/// </summary>
 std::string SelectedObjectName()
 {
     BaseObjectManager *pManager = BaseObjectManager::GetInstance();
@@ -122,7 +126,9 @@ std::string SelectedObjectName()
     return std::string();
 }
 
-/// <summary>右クリックで既定値へ戻せる3要素の欄（ラベルは左に置く）</summary>
+/// <summary>
+/// 右クリックで既定値へ戻せる3要素の欄（ラベルは左）
+/// </summary>
 bool Vector3Row(const char *label, const char *id, Vector3 &value, float speed, float min, float max, const ImVec4 &frameBg)
 {
     float values[3] = {value.x, value.y, value.z};
@@ -156,9 +162,7 @@ void CollisionManager::MarkEditorShown()
 
 ColliderBase *CollisionManager::GetHighlightedCollider() const
 {
-    // 選んだコライダーの強調は、コライダー窓かインスペクタのコライダー欄を見ている間だけ出す。
-    // シーンで物を選ぶたびに（窓を閉じていても）点滅すると、コライダーを触っていないときに邪魔になる。
-    // 窓とシーンのどちらを先に描くかでフレームが1つずれるので、前のフレームまで見る
+    // 選んだコライダーの強調はコライダー窓かインスペクタのコライダー欄を表示中だけ（前のフレームまで判定）
     if (!highlightSelected_ || !pInspectorSelected_ || ImGui::GetFrameCount() - editorShownFrame_ > 1)
     {
         return nullptr;
@@ -168,14 +172,13 @@ ColliderBase *CollisionManager::GetHighlightedCollider() const
 
 void CollisionManager::FollowSceneSelection()
 {
-    // 破棄・登録解除されたコライダーを選んだままにしない
+    // 破棄・登録解除されたコライダーの選択を解除
     if (pInspectorSelected_ && !IsRegistered(pInspectorSelected_))
     {
         pInspectorSelected_ = nullptr;
     }
 
-    // シーンで選んだオブジェクトが変わったら、そのコライダーを選ぶ（窓が閉じていても追従させておくと、
-    // 開いたときやインスペクタで見たときに、今選んでいる物のコライダーが選ばれている）
+    // シーンで選んだオブジェクトが変わったらそのコライダーを選択（窓が閉じていても追従）
     const std::string sceneSelection = SelectedObjectName();
     if (inspectorFollowSelection_ && sceneSelection != lastSceneSelection_ && !sceneSelection.empty())
     {
@@ -199,7 +202,7 @@ void CollisionManager::DrawSelectedOverlay(ImDrawList *pDrawList, const ViewProj
         return;
     }
 
-    // 形の作り方はコライダー自身の DebugDraw を使い、線だけ取り出して重ねて描く
+    // コライダー自身の DebugDraw の線を重ねて描画
     static std::vector<LineRenderer::CapturedLine> lines;
     lines.clear();
     LineRenderer *pLine = LineRenderer::GetInstance();
@@ -218,7 +221,7 @@ void CollisionManager::DrawSelectedOverlay(ImDrawList *pDrawList, const ViewProj
         return;
     }
 
-    // 物に隠れていても見えるよう上に重ねる。3Dの線（点滅）と区別できるよう、ゆっくり明滅させて少し透かす
+    // 物に隠れても見えるよう上に重ねて描画（ゆっくり明滅・半透明）
     const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 5.0f);
     const ImVec4 base = ImVec4(highlightColor_.x, highlightColor_.y, highlightColor_.z, 1.0f);
     const ImU32 outline = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0f, 0.0f, 0.0f, 0.35f + 0.25f * pulse));
@@ -263,7 +266,7 @@ void CollisionManager::ProcessEditorRequests()
 {
     FollowSceneSelection();
 
-    // 削除は一覧やインスペクタを描いている最中に行うと、走査中の配列を壊すので次のフレームの頭で行う
+    // 削除は次のフレームの頭で実行
     ColliderBase *pTarget = pPendingDelete_;
     pPendingDelete_ = nullptr;
     if (!pTarget || !IsRegistered(pTarget))
@@ -327,7 +330,7 @@ void CollisionManager::DrawColliderEditor(ColliderBase *pCollider)
     ImGui::SameLine();
     ImGui::TextDisabled("%s", ColliderTypeDisplayName(c->GetType()));
 
-    // 持ち主（押すとシーンでその物を選ぶ）
+    // 持ち主（押すとシーンで選択）
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("持ち主:");
     ImGui::SameLine();
@@ -366,7 +369,7 @@ void CollisionManager::DrawColliderEditor(ColliderBase *pCollider)
     {
         bool enabled = c->IsEnabled();
         bool visible = c->IsVisible();
-        // 窓が狭くてもラベルが潰れないよう、入切の2つを1行、色を次の行に置く
+        // 入切の2つを1行、色を次の行に配置
         InlineColumns columns(2);
         if (ThemedToggle("当たり判定##cenabled", &enabled, DebugTheme::kAccentGreen))
             c->SetEnabled(enabled);
@@ -486,10 +489,13 @@ void CollisionManager::DrawColliderEditor(ColliderBase *pCollider)
     const float buttonWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2.0f) / 3.0f;
     if (ConfirmButton(ICON_FA_SAVE " 保存##csave", ImVec2(buttonWidth, 0.0f)))
     {
-        c->SaveToJson();
-        ImGuiNotification::Post("コライダーを保存しました: " + (name.empty() ? std::string("(名前なし)") : name), {0.45f, 0.68f, 0.52f, 1.0f});
+        const std::string label = name.empty() ? std::string("(名前なし)") : name;
+        ConfirmDialog::AskSave("コライダー「" + label + "」", [c, label] {
+            c->SaveToJson();
+            ImGuiNotification::Post("コライダーを保存しました: " + label, {0.45f, 0.68f, 0.52f, 1.0f});
+        });
     }
-    ImGui::SetItemTooltip("jsons/Collider/<名前>.json へ保存（シーンに置いた物はシーンの保存でも残る）");
+    ImGui::SetItemTooltip("jsons/Collider/シーン名/<名前>.json へ保存（シーンに置いた物はシーンの保存でも残る）");
     ImGui::SameLine();
     if (NeutralButton(ICON_FA_FOLDER_OPEN " 読込##cload", ImVec2(buttonWidth, 0.0f)))
     {
@@ -619,18 +625,20 @@ void CollisionManager::ImGuiColliderInspector()
     ImGui::SameLine();
     if (ConfirmButton("全部保存"))
     {
-        int saved = 0;
-        for (auto &[tag, colliders] : collidersByTag_)
-            for (auto *c : colliders)
-            {
-                c->SaveToJson();
-                ++saved;
-            }
-        ImGuiNotification::Post(std::to_string(saved) + " 個のコライダーを保存しました", {0.45f, 0.68f, 0.52f, 1.0f});
+        ConfirmDialog::AskSave("すべてのコライダー", [this] {
+            int saved = 0;
+            for (auto &[tag, colliders] : collidersByTag_)
+                for (auto *c : colliders)
+                {
+                    c->SaveToJson();
+                    ++saved;
+                }
+            ImGuiNotification::Post(std::to_string(saved) + " 個のコライダーを保存しました", {0.45f, 0.68f, 0.52f, 1.0f});
+        });
     }
     ImGui::SetItemTooltip("全コライダー設定を jsons/Collider/ 以下へ保存");
 
-    // この窓を見ている間は、選んだコライダーをシーンで強調する
+    // この窓の表示中は選んだコライダーをシーンで強調
     MarkEditorShown();
 
     ImGui::PushStyleColor(ImGuiCol_CheckMark, DebugTheme::kAccentYellow);
@@ -734,7 +742,7 @@ void CollisionManager::ImGuiColliderInspector()
 
     // ── 左: 一覧 ──
     const float paneHeight = (std::max)(ImGui::GetContentRegionAvail().y, 240.0f);
-    // 一覧は窓の4割まで（狭い窓で詳細が押しつぶされないように）。境目はドラッグで変えられる
+    // 一覧は窓の4割まで（境目はドラッグで変更）
     const float listWidth = (std::min)(260.0f, ImGui::GetContentRegionAvail().x * 0.4f);
     ImGui::BeginChild("##ColliderList", ImVec2(listWidth, paneHeight), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
     for (auto &[key, rows] : groups)

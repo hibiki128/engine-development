@@ -1,9 +1,9 @@
 #include "UIAnimator.h"
 #ifdef USE_IMGUI
 #include "SpriteManager.h"
-#include "utility/debug/imgui/ImGuizmoManager.h"
+#include "utility/debug/imgui/gizmo/ImGuizmoManager.h"
 // DebugUIHelper.h は ImGui:: を使うので imgui.h（ImGuizmoManager.h 経由）の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <algorithm>
 #include <format>
 #include <icon/IconsFontAwesome5.h>

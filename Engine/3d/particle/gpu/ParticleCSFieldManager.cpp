@@ -1,6 +1,6 @@
 #define NOMINMAX
 #include "ParticleCSFieldManager.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <Frame.h>
 #include <MyMath.h>
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include <numbers>
 
 #ifdef USE_IMGUI
-#include "../utility/debug/imgui/ImGuizmoManager.h"
+#include "../utility/debug/imgui/gizmo/ImGuizmoManager.h"
 #endif
 
 #pragma pack(push, 1)

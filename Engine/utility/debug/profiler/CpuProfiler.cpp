@@ -6,7 +6,7 @@
 #include <imgui.h>
 #include <implot.h>
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #endif
 
 namespace Hagine {

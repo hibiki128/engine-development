@@ -18,7 +18,7 @@
 #ifdef USE_IMGUI
 #include <icon/IconsFontAwesome5.h>
 #include <imgui.h>
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #endif
 
 namespace Hagine {

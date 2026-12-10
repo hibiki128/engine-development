@@ -2,8 +2,9 @@
 #include "ViewProjection.h"
 #include "DirectXCommon.h"
 #include "data/DataHandler.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include "Frame.h"
 #include "cmath"
 #include "MyMath.h"
@@ -365,10 +366,16 @@ void ViewProjection::ShowDebugInfo()
             ImGui::Spacing();
 
             if (NeutralButton("現在のカメラを保存##vpsv", ImVec2(-1, 0)))
-                Save(fname);
+            {
+                const std::string fileName = fname;
+                ConfirmDialog::AskSave("カメラ「" + fileName + "」", [this, fileName] { Save(fileName); });
+            }
             ImGui::Spacing();
             if (ImGui::Button("ファイルから読み込み##vpld", ImVec2(-1, 0)))
-                Load(fname);
+            {
+                const std::string fileName = fname;
+                ConfirmDialog::AskRevert("カメラ「" + fileName + "」を読み込みますか？", "読み込み", [this, fileName] { Load(fileName); });
+            }
             ImGui::Unindent(6.0f);
             ImGui::Spacing();
         }

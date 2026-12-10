@@ -1,9 +1,9 @@
 #include "MotionEditor.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include "utility/debug/imgui/DebugUIHelper.h" // std::string 版 InputText / テーマ配色ヘルパー
-#include "utility/debug/imgui/ImGuiExtras.h"   // モーション軌跡の3Dプレビュー (implot3d)
+#include "utility/debug/imgui/widget/DebugUIHelper.h" // std::string 版 InputText / テーマ配色ヘルパー
+#include "utility/debug/imgui/widget/ImGuiExtras.h"   // モーション軌跡の3Dプレビュー (implot3d)
 #endif // USE_IMGUI
 #include "MyMath.h"
 #include <line/LineRenderer.h>

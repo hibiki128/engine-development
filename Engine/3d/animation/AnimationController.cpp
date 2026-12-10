@@ -9,8 +9,9 @@
 
 #ifdef USE_IMGUI
 #include <imgui.h>
-#include "utility/debug/imgui/ImGuiNotification.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #endif
 
 namespace Hagine {
@@ -375,14 +376,18 @@ void AnimationController::DrawImGui()
     float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
     if (PrimaryButton("保存", ImVec2(bw, 0)))
     {
-        SaveClips(clipsFolder_, clipsFile_);
-        ImGuiNotification::Post("クリップ設定を保存しました: " + clipsFile_, {0.45f, 0.68f, 0.52f, 1.0f});
+        ConfirmDialog::AskSave("クリップ設定", [this] {
+            SaveClips(clipsFolder_, clipsFile_);
+            ImGuiNotification::Post("クリップ設定を保存しました: " + clipsFile_, {0.45f, 0.68f, 0.52f, 1.0f});
+        });
     }
     ImGui::SameLine();
     if (ConfirmButton("読込", ImVec2(bw, 0)))
     {
-        LoadClips(clipsFolder_, clipsFile_);
-        ImGuiNotification::Post("クリップ設定を読み込みました: " + clipsFile_, {0.42f, 0.66f, 0.68f, 1.0f});
+        ConfirmDialog::AskRevert("保存したクリップ設定を読み込みますか？", "読込", [this] {
+            LoadClips(clipsFolder_, clipsFile_);
+            ImGuiNotification::Post("クリップ設定を読み込みました: " + clipsFile_, {0.42f, 0.66f, 0.68f, 1.0f});
+        });
     }
 #endif // USE_IMGUI
 }

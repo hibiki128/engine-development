@@ -8,11 +8,11 @@
 #include <light/ToonSettings.h>
 #include <line/LineRenderer.h>
 #include <render/deferred/DeferredRenderer.h>
-#include <utility/debug/imgui/DebugUIHelper.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 #ifdef USE_IMGUI
 #include "LightUIHelper.h"
-#include <utility/debug/imgui/ImGuizmoManager.h>
+#include <utility/debug/imgui/gizmo/ImGuizmoManager.h>
 #endif
 
 #ifdef USE_IMGUI

@@ -9,10 +9,11 @@
 #include <imgui_stdlib.h>
 #include <object/base/BaseObject.h>
 #include <render/target/RenderTextureManager.h>
-#include <utility/debug/imgui/AssetDragDrop.h>
-#include <utility/debug/imgui/DebugUIHelper.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
-#include <utility/debug/imgui/ImGuizmoManager.h>
+#include <utility/debug/imgui/widget/AssetDragDrop.h>
+#include <utility/debug/imgui/widget/ConfirmDialog.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
+#include <utility/debug/imgui/gizmo/ImGuizmoManager.h>
 
 namespace ed = ax::NodeEditor;
 
@@ -215,10 +216,13 @@ void MaterialGraphEditor::DrawToolbar(MaterialGraphManager::Entry *pEntry)
     ImGui::BeginDisabled(!pEntry->modified);
     if (PrimaryButton(ICON_FA_SAVE " 保存"))
     {
-        if (pManager->Save(current_))
-        {
-            ImGuiNotification::Post("マテリアルグラフを保存しました: " + current_, {0.45f, 0.68f, 0.52f, 1.0f});
-        }
+        const std::string graphName = current_;
+        ConfirmDialog::AskSave("マテリアルグラフ「" + graphName + "」", [graphName] {
+            if (MaterialGraphManager::GetInstance()->Save(graphName))
+            {
+                ImGuiNotification::Post("マテリアルグラフを保存しました: " + graphName, {0.45f, 0.68f, 0.52f, 1.0f});
+            }
+        });
     }
     ImGui::EndDisabled();
 

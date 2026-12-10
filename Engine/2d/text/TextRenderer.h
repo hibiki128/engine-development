@@ -6,12 +6,12 @@
 #include <vector>
 #include <wrl.h>
 
-/// <summary>
-/// ロード済みフォントアトラスからテキストをRGBAテクスチャとして生成・保存し、
-/// SpriteManagerにスプライトとして登録するシングルトンクラス。
-/// 生成したPNGは images ルートの Text/ 配下に保存される。
-/// </summary>
 namespace Hagine {
+struct TextSpriteSource;
+
+/// <summary>
+/// 文字を PNG（images/Text/）に描いてスプライトとして登録するシングルトン
+/// </summary>
 class TextRenderer
 {
   private:
@@ -30,23 +30,20 @@ class TextRenderer
         return &instance;
     }
 
-    // テキストテクスチャの保存先（images ルートからの相対パスと、解決済みの実パス）
-    static const std::string kSaveFolderRelative; // "Text"
-    static const std::string kSaveFolder;         // AssetPath::Image(kSaveFolderRelative) の結果
+    static const std::string kSaveFolderRelative; // 保存先（images ルートからの相対パス "Text"）
+    static const std::string kSaveFolder;         // 保存先の実パス
 
     /// <summary>
-    /// テキストをテクスチャとして生成し、SpriteManagerにスプライトとして登録する。
-    /// 同名スプライトが既に存在する場合は削除してから再登録する。
-    /// アウトライン設定を省略した場合はアウトラインなしで生成する。
+    /// 文字の画像を作成してスプライトとして登録（同名スプライトは置き換え）
     /// </summary>
-    /// <param name="spriteName">SpriteManagerへの登録名（ファイル名にも使用される）</param>
-    /// <param name="text">描画するテキスト</param>
-    /// <param name="fontKey">TextureManager::MakeFontKey() で生成したフォントキー</param>
-    /// <param name="position">スプライトの表示座標</param>
+    /// <param name="spriteName">スプライト名（画像のファイル名にも使用）</param>
+    /// <param name="text">描画する文章</param>
+    /// <param name="fontKey">TextureManager::MakeFontKey() で作ったフォントキー</param>
+    /// <param name="position">表示位置</param>
     /// <param name="color">文字色</param>
-    /// <param name="outlineEnabled">アウトラインを有効にするか</param>
-    /// <param name="outlineThickness">アウトラインの太さ（ピクセル単位）</param>
-    /// <param name="outlineColor">アウトラインの色（RGBA）</param>
+    /// <param name="outlineEnabled">縁取りを付けるか</param>
+    /// <param name="outlineThickness">縁取りの太さ(px)</param>
+    /// <param name="outlineColor">縁取りの色</param>
     void CreateTextSprite(
         const std::string &spriteName,
         const std::string &text,
@@ -58,23 +55,27 @@ class TextRenderer
         Vector4 outlineColor = {0.0f, 0.0f, 0.0f, 1.0f});
 
     /// <summary>
-    /// 指定した文字列の各文字を固定セル（cellWidth x cellHeight）に配置した
-    /// 1枚のアトラステクスチャを生成し、SpriteManagerにスプライトとして登録する。
-    /// 生成されるテクスチャサイズは (cellWidth * 文字数) x cellHeight になる。
-    /// UV操作による文字の切り出しは呼び出し側で行うことを前提とする。
-    /// アウトラインはセル単位で処理するため隣接セルへのはみ出しが発生しない。
-    /// 同名スプライトが既に存在する場合は削除してから再登録する。
+    /// 登録済みスプライトの文字の画像を作り直し（位置・色などはそのまま）
     /// </summary>
-    /// <param name="spriteName">SpriteManagerへの登録名（ファイル名にも使用される）</param>
-    /// <param name="chars">アトラスに並べる文字列（例: "ABCDEFG"）</param>
-    /// <param name="fontKey">TextureManager::MakeFontKey() で生成したフォントキー</param>
-    /// <param name="cellWidth">1文字あたりのセル幅（ピクセル単位）</param>
-    /// <param name="cellHeight">1文字あたりのセル高さ（ピクセル単位）</param>
-    /// <param name="position">スプライトの表示座標</param>
+    /// <param name="spriteName">作り直すスプライト</param>
+    /// <param name="source">文章・フォント・縁取り</param>
+    /// <param name="keepScale">画像の大きさが変わっても今の拡大率を維持するか</param>
+    /// <returns>bool: 作り直せたか</returns>
+    bool RebakeTextSprite(const std::string &spriteName, const TextSpriteSource &source, bool keepScale = true);
+
+    /// <summary>
+    /// 文字を固定セルに1文字ずつ並べた画像を作成してスプライトとして登録（同名スプライトは置き換え）
+    /// </summary>
+    /// <param name="spriteName">スプライト名（画像のファイル名にも使用）</param>
+    /// <param name="chars">並べる文字列（例: "ABCDEFG"）</param>
+    /// <param name="fontKey">TextureManager::MakeFontKey() で作ったフォントキー</param>
+    /// <param name="cellWidth">1文字のセル幅(px)</param>
+    /// <param name="cellHeight">1文字のセル高さ(px)</param>
+    /// <param name="position">表示位置</param>
     /// <param name="color">文字色</param>
-    /// <param name="outlineEnabled">アウトラインを有効にするか</param>
-    /// <param name="outlineThickness">アウトラインの太さ（ピクセル単位）</param>
-    /// <param name="outlineColor">アウトラインの色（RGBA）</param>
+    /// <param name="outlineEnabled">縁取りを付けるか</param>
+    /// <param name="outlineThickness">縁取りの太さ(px)</param>
+    /// <param name="outlineColor">縁取りの色</param>
     void CreateCharacterAtlasSprite(
         const std::string &spriteName,
         const std::string &chars,
@@ -88,21 +89,18 @@ class TextRenderer
         Vector4 outlineColor = {0.0f, 0.0f, 0.0f, 1.0f});
 
     /// <summary>
-    /// テキストスプライト作成UIを、専用の窓として描画する（ImGui）
+    /// テキストスプライト作成 UI を専用の窓で描画
     /// </summary>
     void UpdateImGui();
 
     /// <summary>
-    /// テキストスプライト作成UIの中身だけを描く（窓は呼び出し側が用意する。スプライトマネージャのタブで使う）
+    /// テキストスプライト作成 UI の中身だけを描画（窓は呼び出し側で用意）
     /// </summary>
     void DrawImGuiContents();
 
   private:
     /// <summary>
-    /// フォントアトラスから文字列をサンプリングしてRGBA(8bit×4)のピクセル列を生成する。
-    /// RGBは白固定・Aがグリフのカバレッジで、アウトライン有効時は外周に色を合成する。
-    /// ファイル保存はせずメモリ上のバッファを返す（保存版・プレビュー版で共用する）。
-    /// フォントが無効な場合は空のvectorを返す。
+    /// 文章の RGBA ピクセル列を作成（RGB は白、A がグリフの濃さ。フォントが無効なら空）
     /// </summary>
     std::vector<uint8_t> BuildTextRGBA(
         const std::string &text,
@@ -114,8 +112,7 @@ class TextRenderer
         int &outHeight);
 
     /// <summary>
-    /// 各文字を固定セルサイズで横並びに配置したアトラスのRGBAピクセル列を生成する。
-    /// ファイル保存はせずメモリ上のバッファを返す（保存版・プレビュー版で共用する）。
+    /// 1文字ずつ固定セルに並べたアトラスの RGBA ピクセル列を作成
     /// </summary>
     std::vector<uint8_t> BuildCharacterAtlasRGBA(
         const std::vector<uint32_t> &codepoints,
@@ -129,17 +126,14 @@ class TextRenderer
         int &outHeight);
 
     /// <summary>
-    /// テキスト作成UIにプレビュー画像を表示する。入力が変わったときだけ動的テクスチャを更新する。
-    /// mode 0: テキストスプライト / mode 1: アトラススプライト。
+    /// 作成 UI のプレビュー画像を表示（入力が変わったときだけ更新。mode 0: 文章 / 1: アトラス）
     /// </summary>
     void DrawPreview(int mode, const std::string &fontKey);
 
     /// <summary>
-    /// フォントアトラスから文字列をサンプリングしてRGBAテクスチャを生成し、
-    /// PNGファイルとして保存してTextureManagerにロードする。
-    /// アウトライン設定が有効な場合はグリフの外周にアウトラインを描画する。
-    /// 戻り値はTextureManager::LoadTexture用の相対パス（"Text/xxx.png"）。
+    /// 文章を PNG に保存して読み込み直し
     /// </summary>
+    /// <returns>std::string: 読み込み用の相対パス（"Text/xxx.png"。失敗時は空）</returns>
     std::string RenderTextToFile(
         const std::string &spriteName,
         const std::string &text,
@@ -149,11 +143,9 @@ class TextRenderer
         Vector4 outlineColor);
 
     /// <summary>
-    /// 各文字を固定セルサイズ（cellWidth x cellHeight）で横並びに配置した
-    /// アトラステクスチャをPNGとして保存し、TextureManagerにロードする。
-    /// アウトラインはセル単位で処理して隣接セルへのはみ出しを防ぐ。
-    /// 戻り値はTextureManager::LoadTexture用の相対パス（"Text/xxx.png"）。
+    /// アトラスを PNG に保存して読み込み直し
     /// </summary>
+    /// <returns>std::string: 読み込み用の相対パス（"Text/xxx.png"。失敗時は空）</returns>
     std::string RenderCharacterAtlasToFile(
         const std::string &spriteName,
         const std::vector<uint32_t> &codepoints,
@@ -165,49 +157,50 @@ class TextRenderer
         Vector4 outlineColor);
 
     /// <summary>
-    /// kSaveFolderが存在しない場合にディレクトリを再帰的に作成する
+    /// RGBA ピクセル列を PNG として Text/ へ保存して読み込み直し
+    /// </summary>
+    /// <returns>std::string: 読み込み用の相対パス（失敗時は空）</returns>
+    std::string SavePng(const std::string &spriteName, const std::vector<uint8_t> &pixels, int width, int height);
+
+    /// <summary>
+    /// 保存先フォルダが無ければ作成
     /// </summary>
     void EnsureOutputDirectory();
 
-    // 作成モード（0: テキストスプライト, 1: アトラススプライト）
-    int imguiMode_ = 0;
+    int imguiMode_ = 0; // 作成モード（0: テキストスプライト, 1: アトラススプライト）
 
-    // ImGui入力バッファ（通常テキストスプライト用）
-    char imguiSpriteName_[128] = {};
-    char imguiText_[256] = {};
-    int imguiFontIndex_ = 0;
-    // 焼き直し用のフォントサイズ（調整UIの入力欄）。
-    // どのフォントの値を入れてあるかを覚えておき、選び直されたら取り直す
-    int imguiFontSize_ = 0;
-    std::string imguiFontSizeSource_;
-    float imguiPosition_[2] = {0.0f, 0.0f};
-    float imguiColor_[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    bool imguiOutlineEnabled_ = false;
-    float imguiOutlineThickness_ = 2.0f;
-    float imguiOutlineColor_[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    // ---- テキストスプライトの入力 ----
+    char imguiSpriteName_[128] = {};                         // スプライト名
+    char imguiText_[256] = {};                               // 文章
+    int imguiFontIndex_ = 0;                                 // 選択中のフォント
+    int imguiFontSize_ = 0;                                  // 焼き直すフォントサイズ
+    std::string imguiFontSizeSource_;                        // imguiFontSize_ を取ったフォントキー
+    float imguiPosition_[2] = {0.0f, 0.0f};                  // 表示位置
+    float imguiColor_[4] = {1.0f, 1.0f, 1.0f, 1.0f};         // 文字色
+    bool imguiOutlineEnabled_ = false;                       // 縁取りを付けるか
+    float imguiOutlineThickness_ = 2.0f;                     // 縁取りの太さ(px)
+    float imguiOutlineColor_[4] = {0.0f, 0.0f, 0.0f, 1.0f};  // 縁取りの色
 
-    // ------------------------------------------------------------------
-    // プレビュー用キャッシュ（入力が変わったときだけ動的テクスチャを更新する）
-    // ------------------------------------------------------------------
-    std::string textPreviewSig_;                          // 直近に生成したテキストプレビューの入力シグネチャ
+    // ---- プレビューのキャッシュ ----
+    std::string textPreviewSig_;                          // テキストプレビューの入力シグネチャ
     D3D12_GPU_DESCRIPTOR_HANDLE textPreviewHandle_ = {};  // テキストプレビューのGPUハンドル
     int textPreviewWidth_ = 0;                            // テキストプレビュー画像の幅
     int textPreviewHeight_ = 0;                           // テキストプレビュー画像の高さ
-    std::string atlasPreviewSig_;                         // 直近に生成したアトラスプレビューの入力シグネチャ
+    std::string atlasPreviewSig_;                         // アトラスプレビューの入力シグネチャ
     D3D12_GPU_DESCRIPTOR_HANDLE atlasPreviewHandle_ = {}; // アトラスプレビューのGPUハンドル
     int atlasPreviewWidth_ = 0;                           // アトラスプレビュー画像の幅
     int atlasPreviewHeight_ = 0;                          // アトラスプレビュー画像の高さ
 
-    // ImGui入力バッファ（アトラススプライト用）
-    char imguiAtlasSpriteName_[128] = {};
-    char imguiAtlasChars_[256] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    int imguiAtlasFontIndex_ = 0;
-    int imguiAtlasCellWidth_ = 64;
-    int imguiAtlasCellHeight_ = 64;
-    float imguiAtlasPosition_[2] = {0.0f, 0.0f};
-    float imguiAtlasColor_[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    bool imguiAtlasOutlineEnabled_ = false;
-    float imguiAtlasOutlineThickness_ = 2.0f;
-    float imguiAtlasOutlineColor_[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    // ---- アトラススプライトの入力 ----
+    char imguiAtlasSpriteName_[128] = {};                         // スプライト名
+    char imguiAtlasChars_[256] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";    // 並べる文字列
+    int imguiAtlasFontIndex_ = 0;                                 // 選択中のフォント
+    int imguiAtlasCellWidth_ = 64;                                // セル幅(px)
+    int imguiAtlasCellHeight_ = 64;                               // セル高さ(px)
+    float imguiAtlasPosition_[2] = {0.0f, 0.0f};                  // 表示位置
+    float imguiAtlasColor_[4] = {1.0f, 1.0f, 1.0f, 1.0f};         // 文字色
+    bool imguiAtlasOutlineEnabled_ = false;                       // 縁取りを付けるか
+    float imguiAtlasOutlineThickness_ = 2.0f;                     // 縁取りの太さ(px)
+    float imguiAtlasOutlineColor_[4] = {0.0f, 0.0f, 0.0f, 1.0f};  // 縁取りの色
 };
 } // namespace Hagine

@@ -2,7 +2,7 @@
 #ifdef USE_IMGUI
 #include <edit/undo/UndoRedoManager.h>
 #include <object/base/BaseObjectManager.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 #include <string>
 
 // ImGuizmoManager を分割した .cpp 群（Edit / Placement など）が共有する小物。

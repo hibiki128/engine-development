@@ -1,7 +1,7 @@
 #ifdef USE_IMGUI
 #include "BehaviorTreeEditor.h"
 #include "BehaviorTreeEditorStyle.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <algorithm>
 #include <icon/IconsFontAwesome5.h>
 #include <set>

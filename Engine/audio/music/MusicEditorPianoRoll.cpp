@@ -1,7 +1,7 @@
 #include "MusicEditor.h"
 #ifdef USE_IMGUI
 
-#include <debug/imgui/DebugUIHelper.h>
+#include <debug/imgui/widget/DebugUIHelper.h>
 
 #include <algorithm>
 #include <cmath>

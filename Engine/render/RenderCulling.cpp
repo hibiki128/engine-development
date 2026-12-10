@@ -7,7 +7,7 @@
 #include <vector>
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #endif
 
 namespace Hagine {

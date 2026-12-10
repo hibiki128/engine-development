@@ -7,8 +7,9 @@
 #ifdef USE_IMGUI
 #include <imgui.h>
 // DebugUIHelper.h は ImGui:: を使うので imgui.h の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #endif
 
 namespace Hagine {
@@ -105,8 +106,10 @@ void CameraFade::DrawImGui()
     ImGui::EndDisabled();
     if (NeutralButton("保存##cameraFade"))
     {
-        Save();
-        ImGuiNotification::Post("近接フェードの設定を保存しました", {0.2f, 0.8f, 0.2f, 1.0f});
+        ConfirmDialog::AskSave("近接フェードの設定", [] {
+            Save();
+            ImGuiNotification::Post("近接フェードの設定を保存しました", {0.2f, 0.8f, 0.2f, 1.0f});
+        });
     }
 #endif // USE_IMGUI
 }

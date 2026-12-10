@@ -8,7 +8,7 @@
 #include <debug/log/Logger.h>
 #include <filesystem>
 #include <nlohmann/json.hpp>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 #ifdef USE_IMGUI
 #include <imgui.h>
 #endif

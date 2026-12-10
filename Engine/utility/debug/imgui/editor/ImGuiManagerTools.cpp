@@ -5,9 +5,9 @@
 //   ・Undo 履歴: これまでの操作を並べ、行を押すとその時点まで一気に戻す／進める
 //   ・配置ツール: 選択中のオブジェクトを直線・格子・円・ばらまきで並べて複製する
 //   ・カラーパレット: 色を貯めておき、各所の色の欄へドラッグで渡す
-#include "DebugUIHelper.h"
-#include "ImGuiNotification.h"
-#include "ImGuizmoManager.h"
+#include "../widget/DebugUIHelper.h"
+#include "../widget/ImGuiNotification.h"
+#include "../gizmo/ImGuizmoManager.h"
 #include <edit/undo/UndoRedoManager.h>
 #include <format>
 #include <fstream>

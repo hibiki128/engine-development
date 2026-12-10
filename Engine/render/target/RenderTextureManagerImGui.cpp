@@ -8,9 +8,10 @@
 #include <icon/IconsFontAwesome5.h>
 #include <imgui.h>
 #include <imgui_stdlib.h>
-#include <utility/debug/imgui/AssetDragDrop.h>
-#include <utility/debug/imgui/DebugUIHelper.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/AssetDragDrop.h>
+#include <utility/debug/imgui/widget/ConfirmDialog.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 
 namespace Hagine {
 
@@ -90,7 +91,9 @@ void RenderTextureManager::DrawList()
     }
     if (NeutralButton("保存##rtSave", ImVec2(-1.0f, 0.0f)))
     {
-        SceneSerializer::GetInstance()->SaveRenderTextures(SceneSerializer::CurrentSceneName());
+        ConfirmDialog::AskSave("描画テクスチャ", [] {
+            SceneSerializer::GetInstance()->SaveRenderTextures(SceneSerializer::CurrentSceneName());
+        });
     }
     ImGui::SetItemTooltip("今のシーンファイルに書く（Ctrl+S でも入る）");
 

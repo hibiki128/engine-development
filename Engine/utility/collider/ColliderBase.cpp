@@ -3,8 +3,9 @@
 #include <algorithm>
 #include <vector>
 #include"object/Base/BaseObjectManager.h"
+#include <scene/SceneSerializer.h>
 #ifdef USE_IMGUI
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #endif // USE_IMGUI
 
 namespace Hagine {
@@ -40,8 +41,7 @@ void ColliderBase::ApplyLoadedTag(const std::string &tag)
     const std::string oldTag = tag_;
     tag_ = tag;
 
-    // 登録済みなら CollisionManager 側のタグ別リストも張り替える。
-    // これをしないと、読み込み直したタグと登録先が食い違って判定されなくなる
+    // 登録済みなら CollisionManager 側のタグ別リストも張り替え
     if (isRegistered_)
     {
         CollisionManager::GetInstance()->UpdateColliderTag(this, oldTag, tag);
@@ -53,13 +53,10 @@ BaseObject *ColliderBase::GetOwner() const {
 }
 
 void ColliderBase::SaveToJson() {
-    if (!dataHandler_)
-    {
-        dataHandler_ = std::make_unique<DataHandler>("Collider", name_);
-    }
+    // 保存先は jsons/Collider/シーン名/
+    dataHandler_ = std::make_unique<DataHandler>(SceneSerializer::SceneDataFolder("Collider"), name_);
 
-    // 「誰のどの形状か」をファイル名だけに頼らず中身にも持たせる。
-    // BaseObject はこれを見て保存済みコライダーを組み立て直す
+    // 持ち主と形状
     dataHandler_->Save("name", name_);
     dataHandler_->Save("objectName", ownerName_);
     dataHandler_->Save("type", static_cast<int>(GetType()));
@@ -77,19 +74,16 @@ void ColliderBase::SaveToJson() {
     // 形状ごとの値
     SaveShapeToJson(*dataHandler_);
 
-    // 保存した時点でファイルに残す（デストラクタ任せにしない）
+    // ファイルへ書き込み
     dataHandler_->Flush();
 }
 
 void ColliderBase::LoadFromJson()
 {
-    if (!dataHandler_)
-    {
-        dataHandler_ = std::make_unique<DataHandler>("Collider", name_);
-    }
+    // シーン名のフォルダを優先して読み込み
+    dataHandler_ = std::make_unique<DataHandler>(SceneSerializer::SceneDataReadFolder("Collider", name_), name_);
 
-    // 持ち主は実行時のオブジェクト名で決まっている。設定ファイルは同名の個体（enemy, enemy_0 …）で
-    // 共有されるので、ファイルに書かれた名前で上書きすると別の個体を指してしまう
+    // 持ち主は未設定のときだけファイルの値を使用（同名の個体でファイルを共有）
     if (ownerName_.empty())
     {
         ownerName_ = dataHandler_->Load<std::string>("objectName", ownerName_);
@@ -100,8 +94,7 @@ void ColliderBase::LoadFromJson()
     ApplyLoadedTag(dataHandler_->Load<std::string>("tag", tag_));
     color_ = dataHandler_->Load<Vector4>("color", color_);
 
-    // 衝突マスクを配列から読み込み。
-    // 保存されていない場合は、呼び出し側がコードで入れたマスクを消さずに残す
+    // 衝突マスクを配列から読み込み（保存されていなければコードで入れたマスクを維持）
     if (dataHandler_->Contains("collisionMask"))
     {
         auto maskList = dataHandler_->Load<std::vector<std::string>>("collisionMask", std::vector<std::string>());
@@ -126,9 +119,7 @@ nlohmann::json ColliderBase::CaptureState() const
     state["collideWithAll"] = collideWithAll_;
     state["color"] = {color_.x, color_.y, color_.z, color_.w};
 
-    // collisionMask_ は unordered_set なので並びが実行ごとに変わる。
-    // Undo トラッカーは毎フレーム JSON 同士を比べているので、
-    // 並べてから積まないと「何も変えていないのに差分あり」になってしまう
+    // Undo の差分比較用に並びを固定（collisionMask_ は unordered_set）
     std::vector<std::string> maskList(collisionMask_.begin(), collisionMask_.end());
     std::sort(maskList.begin(), maskList.end());
     state["collisionMask"] = maskList;
@@ -144,7 +135,7 @@ void ColliderBase::RestoreState(const nlohmann::json &state)
         return;
     }
 
-    // SetTag と違い未登録のタグでも捨てない（タグ登録より先に戻される場合があるため）
+    // 未登録のタグも維持（タグ登録より先に復元される場合に対応）
     ApplyLoadedTag(state.value("tag", tag_));
     isEnabled_ = state.value("isEnabled", isEnabled_);
     isVisible_ = state.value("isVisible", isVisible_);
@@ -173,13 +164,12 @@ void ColliderBase::RestoreState(const nlohmann::json &state)
 #ifdef USE_IMGUI
 void ColliderBase::ImGuiTagSettings()
 {
-    // タグ・マスクを無視して全コライダーと判定する（押し戻し検証用）
+    // タグ・マスクを無視して全コライダーと判定（押し戻し検証用）
     ImGui::Checkbox("全コライダーと判定（タグ無視）", &collideWithAll_);
     ImGui::SetItemTooltip("タグ/マスク設定に関係なく、全てのコライダーと衝突判定する。タグ設定ミスの切り分け用");
     ImGui::Spacing();
 
-    // タグ選択
-    // ラベルは枠付きウィジェット（コンボ）と同じ高さに揃えないと、文字だけ上へずれる
+    // タグ選択（ラベルをコンボの高さに揃える）
     const float tagLabelX = ImGui::GetCursorPosX();
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("タグ:");

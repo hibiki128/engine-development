@@ -1,7 +1,7 @@
 #ifdef USE_IMGUI
 #include "AnimationStateMachineEditor.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include "utility/edit/behavior/BehaviorTreeEditorStyle.h"
 #include <algorithm>
 #include <animation/BlendSpace.h>

@@ -2,7 +2,7 @@
 #ifdef USE_IMGUI
 #include "ImGuizmoManager.h"
 #include <object/base/BaseObject.h>
-#include "ImGuiNotification.h"
+#include "../widget/ImGuiNotification.h"
 #include "Input.h"
 #include "Sprite.h"
 #include <line/LineRenderer.h>
@@ -14,7 +14,7 @@
 #include <numbers>
 #include <imgui.h>
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "DebugUIHelper.h"
+#include "../widget/DebugUIHelper.h"
 
 // =======================================================================
 // GizmoTarget メンバ関数実装（操作対象1件ぶんの行列の読み書き）

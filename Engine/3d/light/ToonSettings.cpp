@@ -1,10 +1,11 @@
 #include "ToonSettings.h"
 #include "DirectXCommon.h"
 #include <data/DataHandler.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include <utility/debug/imgui/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/ConfirmDialog.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
 #endif
 #include <memory>
 
@@ -180,12 +181,12 @@ void ToonSettings::DrawImGui()
     const float saveWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
     if (PrimaryButton("トゥーン設定を保存", ImVec2(saveWidth, 0.0f)))
     {
-        SaveData(kDataFileName);
+        ConfirmDialog::AskSave("トゥーン設定", [this] { SaveData(kDataFileName); });
     }
     ImGui::SameLine();
     if (ConfirmButton("読み込み", ImVec2(saveWidth, 0.0f)))
     {
-        LoadData(kDataFileName);
+        ConfirmDialog::AskRevert("保存したトゥーン設定を読み込みますか？", "読み込み", [this] { LoadData(kDataFileName); });
     }
     ImGui::SetItemTooltip("保存した内容は次回の起動時にも自動で読み込まれます");
 #endif // USE_IMGUI

@@ -1,7 +1,7 @@
 #define NOMINMAX
 #include "SpriteManager.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/ImGuizmoManager.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/gizmo/ImGuizmoManager.h"
 #include "SpriteCommon.h"
 #include "WinApp.h"
 #include "MyMath.h"
@@ -9,10 +9,11 @@
 #include <data/DataHandler.h>
 #include <render/deferred/DeferredRenderer.h>
 #include <shadow/ShadowMap.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 #include <browser/ShowFolder.h>
 #include "render/DrawGroupManager.h"
 #include <render/target/SpriteEffect.h>
+#include "text/TextRenderer.h"
 #include <filesystem>
 #include <algorithm>
 #include <icon/IconsFontAwesome5.h>
@@ -20,28 +21,66 @@
 namespace Hagine {
 namespace fs = std::filesystem;
 
+namespace {
+/// <summary>
+/// 文字の作成設定を JSON に変換（文章が空なら null）
+/// </summary>
+nlohmann::json TextSourceToJson(const TextSpriteSource &source)
+{
+    if (source.text.empty())
+    {
+        return nlohmann::json();
+    }
+    nlohmann::json j;
+    j["text"] = source.text;
+    j["font"] = source.font;
+    j["outlineEnabled"] = source.outlineEnabled;
+    j["outlineThickness"] = source.outlineThickness;
+    j["outlineColor"] = source.outlineColor;
+    return j;
+}
+
+/// <summary>
+/// JSON から文字の作成設定を復元（null なら空）
+/// </summary>
+TextSpriteSource TextSourceFromJson(const nlohmann::json &j)
+{
+    TextSpriteSource source;
+    if (!j.is_object())
+    {
+        return source;
+    }
+    source.text = j.value("text", std::string());
+    source.font = j.value("font", std::string());
+    source.outlineEnabled = j.value("outlineEnabled", false);
+    source.outlineThickness = j.value("outlineThickness", 2.0f);
+    source.outlineColor = j.value("outlineColor", Vector4{0.0f, 0.0f, 0.0f, 1.0f});
+    return source;
+}
+} // namespace
+
 void SpriteManager::Finalize()
 {
-    // ギズモがインスタンスへのポインタを握っているので、登録解除を伴う Clear() 経由で破棄する
+    // ギズモの登録解除を伴う Clear() で破棄
     Clear();
 }
 
 void SpriteManager::RegisterSprite(const std::string &name, const std::string &textureFilePath, const SpriteTransform &transform)
 {
-    // 新しいスプライトデータを作成し、必要なコンポーネントを初期化してリストに登録する
+    // スプライトデータを作成して登録
     auto spriteData = std::make_unique<SpriteData>(name, textureFilePath, transform.instanceCount);
 
     spriteData->sprite = std::make_unique<Sprite>();
     spriteData->sprite->Initialize(textureFilePath, transform.position, transform.color,
                                    transform.anchorPoint, transform.isFlipX, transform.isFlipY);
     spriteData->sprite->SetInstanceCount(transform.instanceCount);
-    // 行列は UpdateSpriteInstances が instanceData から毎フレーム構築する
+    // 行列は UpdateSpriteInstances が instanceData から毎フレーム構築
     spriteData->sprite->SetUseExternalTransforms(true);
     spriteData->sprite->SetUVPosition({0.0f, 0.0f});
     spriteData->sprite->SetUVSize({1.0f, 1.0f});
     spriteData->sprite->SetUVRotate(0.0f);
 
-    // インスタンスデータを基に初期変換データを設定する
+    // インスタンスの初期値
     for (uint32_t i = 0; i < transform.instanceCount; ++i)
     {
         spriteData->instanceData[i].translation = {transform.position.x, transform.position.y, 0.0f};
@@ -55,7 +94,7 @@ void SpriteManager::RegisterSprite(const std::string &name, const std::string &t
     UpdateSpriteInstances(sprites_.back().get());
     DrawGroupManager::GetInstance()->RegisterGroup(sprites_.back()->drawGroup); // 所属グループを登録
 #ifdef USE_IMGUI
-    // instanceData[0].translation の xy をギズモで直接編集できるよう登録
+    // instanceData[0].translation をギズモの操作対象に登録
     SyncGizmoTarget(sprites_.back().get(), 0);
 #endif
     ImGuiNotification::Post("スプライトを登録しました: " + name, {0.4f, 0.8f, 1.0f, 1.0f});
@@ -63,7 +102,7 @@ void SpriteManager::RegisterSprite(const std::string &name, const std::string &t
 
 void SpriteManager::UnregisterSprite(const std::string &name)
 {
-    // 指定された名前のスプライトをリストから検索して削除する
+    // 名前で検索して削除
     auto it = std::find_if(sprites_.begin(), sprites_.end(),
                            [&name](const std::unique_ptr<SpriteData> &sprite) {
                                return sprite->name == name;
@@ -82,9 +121,7 @@ void SpriteManager::UnregisterSprite(const std::string &name)
 
 void SpriteManager::DrawAll()
 {
-    // シャドウパス中(D32 DSV)はスプライト(D24 PSO)を描かない（深度フォーマット不一致を防ぐ）
-    // G-Bufferパス中も同様に描かない（不透明のObject3d専用のパスなので、
-    // スプライトは後続の前方描画フェーズで描かれる）
+    // シャドウパス中（深度フォーマット不一致）と G-Buffer パス中（不透明 Object3d 専用）は描かない
     if (ShadowMap::GetInstance()->IsShadowPassActive() ||
         DeferredRenderer::GetInstance()->IsGBufferPassActive())
     {
@@ -143,7 +180,6 @@ void SpriteManager::Unregister(Sprite *sprite)
 
 void SpriteManager::SetSpriteBlendMode(const std::string &name, BlendMode blendMode)
 {
-    // スプライトのブレンドモードを更新する
     auto spriteData = GetSprite(name);
     if (spriteData)
     {
@@ -153,7 +189,7 @@ void SpriteManager::SetSpriteBlendMode(const std::string &name, BlendMode blendM
 
 void SpriteManager::UpdateAll(float deltaTime)
 {
-    // 各スプライトのカスタム更新関数を実行し、変換行列を更新する
+    // カスタム更新関数を実行して変換行列を更新
     for (auto &spriteData : sprites_)
     {
         if (spriteData->isVisible)
@@ -176,14 +212,12 @@ void SpriteManager::UpdateImGui()
 
 std::string SpriteManager::GetTextureFilePath(const std::string &name)
 {
-    // スプライトの名前からテクスチャファイルパスを取得する
     auto spriteData = GetSprite(name);
     return spriteData ? spriteData->textureFilePath : "";
 }
 
 std::vector<SpriteData *> SpriteManager::GetAllSprites()
 {
-    // 全てのスプライトデータのリストを取得する
     std::vector<SpriteData *> result;
     result.reserve(sprites_.size());
     for (auto &s : sprites_)
@@ -195,7 +229,6 @@ std::vector<SpriteData *> SpriteManager::GetAllSprites()
 
 void SpriteManager::SetTextureFilePath(const std::string &name, const std::string &textureFilePath)
 {
-    // スプライトのテクスチャパスを更新する
     auto spriteData = GetSprite(name);
     if (spriteData)
     {
@@ -206,13 +239,11 @@ void SpriteManager::SetTextureFilePath(const std::string &name, const std::strin
 
 SpriteData *SpriteManager::GetSprite(const std::string &name)
 {
-    // 名前による検索を実行する
     return FindSpriteByName(name);
 }
 
 SpriteData *SpriteManager::FindSpriteByName(const std::string &name)
 {
-    // 名前一致するスプライトデータを検索しポインタを返す
     auto it = std::find_if(sprites_.begin(), sprites_.end(),
                            [&name](const std::unique_ptr<SpriteData> &sprite) {
                                return sprite->name == name;
@@ -222,7 +253,6 @@ SpriteData *SpriteManager::FindSpriteByName(const std::string &name)
 
 int SpriteManager::FindSpriteIndex(const std::string &name)
 {
-    // インデックスによる検索を実行する
     for (size_t i = 0; i < sprites_.size(); ++i)
     {
         if (sprites_[i]->name == name)
@@ -235,7 +265,6 @@ int SpriteManager::FindSpriteIndex(const std::string &name)
 
 void SpriteManager::SetInstanceSRT(const std::string &name, uint32_t index, const InstanceSRT &srt)
 {
-    // インスタンスのSRTデータを更新する
     auto spriteData = GetSprite(name);
     if (spriteData && index < spriteData->instanceData.size())
     {
@@ -245,7 +274,6 @@ void SpriteManager::SetInstanceSRT(const std::string &name, uint32_t index, cons
 
 void SpriteManager::SetInstanceScale(const std::string &name, uint32_t index, const Vector3 &scale)
 {
-    // 特定のインスタンスのスケールを設定する
     auto spriteData = GetSprite(name);
     if (spriteData && index < spriteData->instanceData.size())
     {
@@ -255,7 +283,6 @@ void SpriteManager::SetInstanceScale(const std::string &name, uint32_t index, co
 
 void SpriteManager::SetInstanceRotation(const std::string &name, uint32_t index, const Vector3 &rotation)
 {
-    // 特定のインスタンスの回転を設定する
     auto spriteData = GetSprite(name);
     if (spriteData && index < spriteData->instanceData.size())
     {
@@ -265,7 +292,6 @@ void SpriteManager::SetInstanceRotation(const std::string &name, uint32_t index,
 
 void SpriteManager::SetInstanceTranslation(const std::string &name, uint32_t index, const Vector3 &translation)
 {
-    // 特定のインスタンスの移動を設定する
     auto spriteData = GetSprite(name);
     if (spriteData && index < spriteData->instanceData.size())
     {
@@ -275,7 +301,6 @@ void SpriteManager::SetInstanceTranslation(const std::string &name, uint32_t ind
 
 void SpriteManager::SetInstanceActive(const std::string &name, uint32_t index, bool isActive)
 {
-    // 特定のインスタンスの有効/無効を設定する
     auto spriteData = GetSprite(name);
     if (spriteData && index < spriteData->instanceData.size())
     {
@@ -285,7 +310,6 @@ void SpriteManager::SetInstanceActive(const std::string &name, uint32_t index, b
 
 InstanceSRT *SpriteManager::GetInstanceSRT(const std::string &name, uint32_t index)
 {
-    // 特定のインスタンスのSRTデータを取得する
     auto spriteData = GetSprite(name);
     if (spriteData && index < spriteData->instanceData.size())
     {
@@ -296,7 +320,6 @@ InstanceSRT *SpriteManager::GetInstanceSRT(const std::string &name, uint32_t ind
 
 void SpriteManager::SetSpriteVisible(const std::string &name, bool visible)
 {
-    // スプライトの表示可否を設定する
     auto spriteData = GetSprite(name);
     if (spriteData)
     {
@@ -306,7 +329,6 @@ void SpriteManager::SetSpriteVisible(const std::string &name, bool visible)
 
 void SpriteManager::SetSpriteBackMost(const std::string &name, bool isBackMost)
 {
-    // スプライトの背面配置フラグを設定する
     auto spriteData = GetSprite(name);
     if (spriteData)
     {
@@ -316,12 +338,11 @@ void SpriteManager::SetSpriteBackMost(const std::string &name, bool isBackMost)
 
 void SpriteManager::SetSpritePosition(const std::string &name, const Vector2 &position)
 {
-    // スプライトの基準位置を設定する
     auto spriteData = GetSprite(name);
     if (spriteData)
     {
         spriteData->sprite->SetPosition(position);
-        // 所有スプライトの描画行列は instanceData 起点で構築されるため、先頭インスタンスにも反映する
+        // 描画行列の起点となる先頭インスタンスにも反映
         if (!spriteData->instanceData.empty())
         {
             spriteData->instanceData[0].translation.x = position.x;
@@ -333,7 +354,6 @@ void SpriteManager::SetSpritePosition(const std::string &name, const Vector2 &po
 
 void SpriteManager::SetSpriteSize(const std::string &name, const Vector2 &size)
 {
-    // スプライトのサイズを設定する
     auto spriteData = GetSprite(name);
     if (spriteData)
     {
@@ -343,7 +363,6 @@ void SpriteManager::SetSpriteSize(const std::string &name, const Vector2 &size)
 
 void SpriteManager::SetSpriteColor(const std::string &name, const Vector4 &color)
 {
-    // スプライトの色を設定する
     auto spriteData = GetSprite(name);
     if (spriteData)
     {
@@ -354,7 +373,6 @@ void SpriteManager::SetSpriteColor(const std::string &name, const Vector4 &color
 
 void SpriteManager::SetUpdateFunction(const std::string &name, std::function<void(SpriteData &, float)> updateFunc)
 {
-    // カスタム更新関数を登録する
     auto spriteData = GetSprite(name);
     if (spriteData)
     {
@@ -378,14 +396,14 @@ void SpriteManager::Clear()
 
 void SpriteManager::RemoveOwnedSprites()
 {
-    // 名前を先に控える（UnregisterSprite が sprites_ を書き換えるため）
+    // 名前を先に保持（UnregisterSprite が sprites_ を変更）
     std::vector<std::string> names;
     names.reserve(sprites_.size());
     for (const auto &sprite : sprites_)
     {
         names.push_back(sprite->name);
     }
-    ImGuiNotification::ScopedMute mute; // 1件ずつ「削除しました」を出さない
+    ImGuiNotification::ScopedMute mute; // 1件ずつの削除通知を抑制
     for (const std::string &name : names)
     {
         UnregisterSprite(name);
@@ -427,7 +445,7 @@ SpriteData *SpriteManager::DuplicateSprite(const std::string &name)
     transform.instanceCount = static_cast<uint32_t>(std::max<size_t>(1, source->instanceData.size()));
     RegisterSprite(newName, source->textureFilePath, transform);
 
-    // RegisterSprite で sprites_ が伸びて source が動くことは無い（unique_ptr の指す先は不変）
+    // source は unique_ptr の指す先のため RegisterSprite 後も有効
     SpriteData *copy = FindSpriteByName(newName);
     copy->sprite->SetSize(source->sprite->GetSize());
     copy->sprite->SetRotation(source->sprite->GetRotation());
@@ -440,11 +458,12 @@ SpriteData *SpriteManager::DuplicateSprite(const std::string &name)
     copy->isVisible = source->isVisible;
     copy->drawGroup = source->drawGroup;
     copy->instanceData = source->instanceData;
+    copy->textSource = source->textSource;
     if (SpriteEffect *pEffect = source->sprite->GetEffect())
     {
         copy->sprite->EnableEffect()->FromJson(pEffect->ToJson());
     }
-    // 元と完全に重ねると掴めないので少しずらす
+    // 元と重ならないよう少しずらす
     for (InstanceSRT &instance : copy->instanceData)
     {
         instance.translation.x += 16.0f;
@@ -453,10 +472,10 @@ SpriteData *SpriteManager::DuplicateSprite(const std::string &name)
     copy->syncedPosition = copy->sprite->GetPosition();
     UpdateSpriteInstances(copy);
 #ifdef USE_IMGUI
-    SyncGizmoTarget(copy, 0); // instanceData を差し替えたのでギズモの指す先も張り直す
+    SyncGizmoTarget(copy, 0); // instanceData の差し替えに合わせてギズモを張り直し
 #endif
 
-    // 描画順は複製元のすぐ手前にする（末尾へ足すと、関係ない物より手前に出てしまう）
+    // 描画順は複製元のすぐ手前
     MoveDrawOrder(newName, FindSpriteIndex(source->name) + 1);
     return copy;
 }
@@ -498,11 +517,10 @@ void SpriteManager::SyncGizmoTarget(SpriteData *spriteData, int instanceIndex)
 
     gizmo->AddTarget(spriteData->name, translation, nullptr, nullptr, true);
     gizmo->SetScreenSpace(spriteData->name, true, 50.0f);
-    // Vector3直接指定の既定はParticleなので、スプライトとして明示的に分類し直す
+    // スプライトとして分類（Vector3 指定の既定は Particle）
     gizmo->SetCategory(spriteData->name, GizmoCategory::Sprite);
 
-    // 当たり判定はスプライトの実際の矩形で行う（translation は矩形の角なので円判定だと掴めない）。
-    // spriteData は unique_ptr の指す先なので vector 再確保でもアドレスは不変
+    // 当たり判定はスプライトの矩形（spriteData は unique_ptr の指す先のためアドレス不変）
     gizmo->SetScreenHitTest(spriteData->name, [spriteData, instanceIndex](const Vector2 &p) -> bool {
         if (!spriteData->sprite || instanceIndex >= static_cast<int>(spriteData->instanceData.size()))
             return false;
@@ -511,14 +529,14 @@ void SpriteManager::SyncGizmoTarget(SpriteData *spriteData, int instanceIndex)
         if (!inst.isActive)
             return false;
 
-        // UpdateSpriteInstances と同じ規則で矩形を組み立てる
+        // UpdateSpriteInstances と同じ規則で矩形を作成
         const Vector2 size = spriteData->sprite->GetSize();
         const Vector2 anchor = spriteData->sprite->GetAnchorPoint();
         const float w = size.x * inst.scale.x;
         const float h = size.y * inst.scale.y;
         const float angle = inst.rotation.z + spriteData->sprite->GetRotation();
 
-        // マウス位置をスプライトのローカル空間へ逆変換する（回転を打ち消す）
+        // マウス位置をスプライトのローカル空間へ逆変換
         const float relX = p.x - inst.translation.x;
         const float relY = p.y - inst.translation.y;
         const float c = std::cos(angle);
@@ -526,7 +544,7 @@ void SpriteManager::SyncGizmoTarget(SpriteData *spriteData, int instanceIndex)
         const float localX = relX * c + relY * s;
         const float localY = -relX * s + relY * c;
 
-        // 頂点は [-anchor, 1-anchor] の範囲にスケールを掛けたもの
+        // 頂点は [-anchor, 1-anchor] の範囲にスケールを乗算
         const float left = -anchor.x * w;
         const float right = (1.0f - anchor.x) * w;
         const float top = -anchor.y * h;
@@ -542,13 +560,13 @@ void SpriteManager::SyncGizmoTarget(SpriteData *spriteData, int instanceIndex)
 
 void SpriteManager::UpdateSpriteInstances(SpriteData *spriteData)
 {
-    // 各インスタンスごとのワールド行列を作成し、スプライト側の変換行列リソースに適用する
+    // インスタンスごとのワールド行列を作成して変換行列リソースへ適用
     if (!spriteData || !spriteData->sprite)
         return;
 
     spriteData->sprite->SetInstanceCount(static_cast<uint32_t>(spriteData->instanceData.size()));
 
-    // 行列は instanceData 起点で作るため、Sprite::SetPosition の変化分を先頭インスタンスへ反映する
+    // Sprite::SetPosition の変化分を先頭インスタンスへ反映
     const Vector2 basePosition = spriteData->sprite->GetPosition();
     if (basePosition.x != spriteData->syncedPosition.x || basePosition.y != spriteData->syncedPosition.y)
     {
@@ -560,7 +578,7 @@ void SpriteManager::UpdateSpriteInstances(SpriteData *spriteData)
         spriteData->syncedPosition = basePosition;
     }
 
-    // スプライト本体のサイズと回転を取得してインスタンス行列に反映する
+    // スプライト本体のサイズと回転
     Vector2 spriteSize = spriteData->sprite->GetSize();
     float spriteRotation = spriteData->sprite->GetRotation();
 
@@ -569,16 +587,16 @@ void SpriteManager::UpdateSpriteInstances(SpriteData *spriteData)
         const auto &instanceSRT = spriteData->instanceData[i];
 
         Transform transform;
-        // インスタンスのスケールにスプライトサイズを掛け合わせる
+        // インスタンスのスケールにスプライトサイズを乗算
         transform.scale.x = instanceSRT.scale.x * spriteSize.x;
         transform.scale.y = instanceSRT.scale.y * spriteSize.y;
         transform.scale.z = 1.0f;
-        // Z回転にスプライト本体の回転と、付いている吹き出しの傾きを加算する
+        // Z 回転にスプライト本体の回転と吹き出しの傾きを加算
         transform.rotate.x = instanceSRT.rotation.x;
         transform.rotate.y = instanceSRT.rotation.y;
         transform.rotate.z = instanceSRT.rotation.z + spriteRotation + spriteData->followTilt;
         transform.translate = instanceSRT.translation;
-        // isBackMost が有効な場合は奥に配置する
+        // isBackMost なら奥に配置
         transform.translate.z = spriteData->isBackMost ? 10000.0f : 0.0f;
 
         if (!instanceSRT.isActive)
@@ -621,7 +639,7 @@ void SpriteManager::SaveDrawOrder()
 
 void SpriteManager::LoadDrawOrder()
 {
-    // DrawOrder.jsonファイルが存在するかチェック
+    // DrawOrder.json が無ければ何もしない
     std::string drawOrderPath = AssetPath::Json("Sprites/" + saveFolder_ + "/DrawOrder.json");
     if (!fs::exists(drawOrderPath))
     {
@@ -660,7 +678,7 @@ void SpriteManager::LoadDrawOrder()
         }
     }
 
-    // 順序リストに含まれなかった残りのスプライトを末尾に追加
+    // 順序リストに無いスプライトは末尾へ
     for (auto &sprite : sprites_)
     {
         if (sprite)
@@ -682,8 +700,7 @@ void SpriteManager::SaveAllSprites()
         fs::create_directories(folderPath);
     }
 
-    // 消したスプライトのファイルを片付ける。
-    // 読み込みはフォルダ内の .json を全部読むので、残すと消した物が次の読み込みで復活してしまう
+    // 消したスプライトのファイルを削除
     {
         std::error_code error;
         for (const fs::directory_entry &entry : fs::directory_iterator(folderPath, error))
@@ -738,7 +755,10 @@ void SpriteManager::SaveAllSprites()
         const SpriteEffect *pEffect = spriteData->sprite->GetEffect();
         data->Save("effect", pEffect ? pEffect->ToJson() : nlohmann::json());
 
-        // インスタンスデータを保存する
+        // 文字の作成設定（文字から作っていなければ null）
+        data->Save("textSource", TextSourceToJson(spriteData->textSource));
+
+        // インスタンスデータを保存
         int instCount = static_cast<int>(spriteData->instanceData.size());
         data->Save("instanceCount", instCount);
         for (int idx = 0; idx < instCount; ++idx)
@@ -774,7 +794,7 @@ void SpriteManager::LoadAllSprites()
     std::vector<std::string> jsonNames;
     for (const auto &entry : fs::directory_iterator(folderPath))
     {
-        // 名前に日本語が入っていても壊れないよう UTF-8 で取り出す
+        // 日本語名に対応するため UTF-8 で取得
         const std::u8string stemUtf8 = entry.path().stem().u8string();
         const std::string stem(stemUtf8.begin(), stemUtf8.end());
         if (entry.path().extension() == ".json" && stem != "DrawOrder")
@@ -783,11 +803,10 @@ void SpriteManager::LoadAllSprites()
         }
     }
 
-    // 読み込みは「置き換え」。今あるスプライトと同じ名前を二重に登録しないよう、所有分を先に片付ける
-    // （ゲーム側が RegisterExternal したスプライトはそのまま）
+    // 所有スプライトを置き換え（外部所有のスプライトはそのまま）
     RemoveOwnedSprites();
 
-    // 1件ずつ「登録しました」を出さない（最後にまとめて知らせる）
+    // 1件ずつの登録通知を抑制（最後にまとめて通知）
     std::optional<ImGuiNotification::ScopedMute> mute;
     mute.emplace();
     for (const auto &name : jsonNames)
@@ -805,17 +824,17 @@ void SpriteManager::LoadAllSprites()
         Matrix4x4 uvTransform = data->Load<Matrix4x4>("uvTransform", MakeIdentity4x4());
         int blendModeInt = data->Load<int>("blendMode", static_cast<int>(BlendMode::Normal));
 
-        // アスペクト比ロック状態を復元（旧データには存在しないためデフォルトfalse）
+        // アスペクト比ロック状態を復元（無ければ false）
         bool lockAspectRatio = static_cast<bool>(data->Load<int>("lockAspectRatio", 0));
 
-        // 描画グループを復元（旧データには存在しないため "UI"。"3D" 以外はUIに正規化）
+        // 描画グループを復元（無ければ "UI"。"3D" 以外は "UI" に正規化）
         std::string drawGroup = data->Load<std::string>("drawGroup", "UI");
         if (drawGroup != "3D")
         {
             drawGroup = "UI";
         }
 
-        // インスタンスデータを復元する（旧データは1インスタンスとして扱う）
+        // インスタンスデータを復元（無ければ1インスタンス）
         int savedInstCount = data->Load<int>("instanceCount", 1);
 
         SpriteTransform transform;
@@ -823,7 +842,7 @@ void SpriteManager::LoadAllSprites()
         transform.color = color;
         transform.anchorPoint = anchor;
         transform.instanceCount = static_cast<uint32_t>(savedInstCount);
-        // 後から足した項目なので、無い古いデータでは既定値のまま
+        // 反転（無ければ既定値）
         transform.isFlipX = static_cast<bool>(data->Load<int>("flipX", 0));
         transform.isFlipY = static_cast<bool>(data->Load<int>("flipY", 0));
 
@@ -849,7 +868,10 @@ void SpriteManager::LoadAllSprites()
                 sprite->sprite->EnableEffect()->FromJson(effect);
             }
 
-            // 保存されたインスタンスデータを反映する
+            // 文字の作成設定
+            sprite->textSource = TextSourceFromJson(data->Load<nlohmann::json>("textSource", nlohmann::json()));
+
+            // 保存されたインスタンスデータを反映
             for (int idx = 0; idx < savedInstCount && idx < static_cast<int>(sprite->instanceData.size()); ++idx)
             {
                 std::string prefix = "inst_" + std::to_string(idx) + "_";
@@ -905,6 +927,7 @@ nlohmann::json SpriteManager::CaptureUndoState()
         s["isBackMost"] = sp->isBackMost;
         const SpriteEffect *pEffect = sp->sprite->GetEffect();
         s["effect"] = pEffect ? pEffect->ToJson() : json();
+        s["textSource"] = TextSourceToJson(sp->textSource);
 
         json instances = json::array();
         for (const auto &inst : sp->instanceData)
@@ -932,7 +955,7 @@ void SpriteManager::RestoreUndoState(const nlohmann::json &state)
         return;
     }
 
-    // 復元は人が押した操作ではないので、登録・削除のトーストは止める（履歴には残る）
+    // 登録・削除の通知を抑制
     ImGuiNotification::ScopedMute mute;
 
     for (auto it = state.begin(); it != state.end(); ++it)
@@ -940,10 +963,10 @@ void SpriteManager::RestoreUndoState(const nlohmann::json &state)
         const std::string &name = it.key();
         if (name == "__order")
         {
-            continue; // 描画順は最後にまとめて処理する
+            continue; // 描画順は最後にまとめて処理
         }
 
-        // null = このスプライトは存在しない状態へ戻す（削除）
+        // null は削除
         if (it.value().is_null())
         {
             UnregisterSprite(name);
@@ -952,6 +975,7 @@ void SpriteManager::RestoreUndoState(const nlohmann::json &state)
 
         const json &s = it.value();
         SpriteData *sp = FindSpriteByName(name);
+        const bool existed = sp != nullptr;
 
         // 存在しなければ再生成（削除のUndo）
         if (!sp)
@@ -970,7 +994,18 @@ void SpriteManager::RestoreUndoState(const nlohmann::json &state)
             }
         }
 
-        // 各フィールドを適用する
+        // 文字の画像を作り直し（再生成した物は保存済みの画像を使用）
+        if (s.contains("textSource"))
+        {
+            const TextSpriteSource source = TextSourceFromJson(s["textSource"]);
+            if (existed && !source.text.empty() && TextSourceToJson(source) != TextSourceToJson(sp->textSource))
+            {
+                TextRenderer::GetInstance()->RebakeTextSprite(name, source, false);
+            }
+            sp->textSource = source;
+        }
+
+        // 各フィールドを適用
         if (s.contains("texturePath"))
         {
             sp->textureFilePath = s["texturePath"].get<std::string>();
@@ -1062,12 +1097,12 @@ void SpriteManager::RestoreUndoState(const nlohmann::json &state)
             if (countChanged)
             {
                 sp->sprite->SetInstanceCount(static_cast<uint32_t>(newCount));
-                // instanceData の再確保でギズモ登録済みポインタが無効になるため登録し直す
+                // instanceData の再確保に合わせてギズモを登録し直し
                 SyncGizmoTarget(sp, 0);
             }
         }
 
-        // 復元した instanceData が基準位置の差分反映で上書きされないよう同期を取り直す
+        // 基準位置の差分反映で上書きされないよう同期
         sp->syncedPosition = sp->sprite->GetPosition();
 
         UpdateSpriteInstances(sp);

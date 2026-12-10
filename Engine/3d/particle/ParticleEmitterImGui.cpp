@@ -6,10 +6,11 @@
 //   ・その下に発生位置・加速度・大きさ・回転・透明度・トレイル・描画、エミッターのトランスフォーム、グループ管理、保存
 //   ・数値欄は右クリックでコピー・貼り付け・既定値に戻す
 #ifdef USE_IMGUI
-#include "../utility/debug/imgui/ImGuiNotification.h"
-#include "../utility/debug/imgui/ImGuizmoManager.h"
+#include "../utility/debug/imgui/widget/ImGuiNotification.h"
+#include "../utility/debug/imgui/gizmo/ImGuizmoManager.h"
 // DebugUIHelper.h は ImGui:: を使うので imgui.h（ImGuizmoManager.h 経由）の後に include する
-#include "../utility/debug/imgui/DebugUIHelper.h"
+#include "../utility/debug/imgui/widget/ConfirmDialog.h"
+#include "../utility/debug/imgui/widget/DebugUIHelper.h"
 #include "ParticleGroupManager.h"
 #include <MyMath.h>
 #include <algorithm>
@@ -647,11 +648,12 @@ void ParticleEmitter::DebugParticleData()
     {
         if (PrimaryButton(ICON_FA_SAVE " 設定を保存", ImVec2(160, 0)))
         {
-            SaveToJson();
-            datas_->Flush();
-            ImGuiNotification::Post("パーティクル設定を保存しました", {0.45f, 0.68f, 0.52f, 1.0f});
+            ConfirmDialog::AskSave("パーティクル設定", [this] {
+                SaveToJson();
+                datas_->Flush();
+                ImGuiNotification::Post("パーティクル設定を保存しました", {0.45f, 0.68f, 0.52f, 1.0f});
+            });
         }
-        ImGui::SetItemTooltip("現在のパーティクル設定をJSONファイルに保存します");
     }
 }
 } // namespace Hagine

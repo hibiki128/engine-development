@@ -6,9 +6,9 @@
 #include <render/deferred/DeferredRenderer.h>
 #include <shadow/ShadowMap.h>
 
-#include "../utility/debug/imgui/ImGuiNotification.h"
-#include "../utility/debug/imgui/ImGuizmoManager.h"
-#include "../utility/debug/imgui/DebugUIHelper.h"
+#include "../utility/debug/imgui/widget/ImGuiNotification.h"
+#include "../utility/debug/imgui/gizmo/ImGuizmoManager.h"
+#include "../utility/debug/imgui/widget/DebugUIHelper.h"
 #include "ParticleGroupManager.h"
 #include <particle/ParticleEditor.h>
 #include <set>

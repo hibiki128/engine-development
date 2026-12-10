@@ -1,8 +1,8 @@
 #include "EditorAssetBrowser.h"
 #ifdef USE_IMGUI
-#include "AssetDragDrop.h"
-#include "ImGuiNotification.h"
-#include "ImGuizmoManager.h"
+#include "../widget/AssetDragDrop.h"
+#include "../widget/ImGuiNotification.h"
+#include "../gizmo/ImGuizmoManager.h"
 #include <Audio.h>
 #include <algorithm>
 #include <asset/AssetPath.h>
@@ -17,7 +17,7 @@
 #include <set>
 #include <shellapi.h>
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "DebugUIHelper.h"
+#include "../widget/DebugUIHelper.h"
 
 namespace Hagine {
 namespace {

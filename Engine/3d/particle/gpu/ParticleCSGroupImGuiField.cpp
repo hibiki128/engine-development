@@ -13,8 +13,8 @@
 #include "imgui.h"
 #include "ImGradient.h"
 #include "ImCurveEdit.h"
-#include "utility/debug/imgui/AssetDragDrop.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/AssetDragDrop.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include "ParticleCSGroupImGuiInternal.h"
 #endif
 

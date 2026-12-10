@@ -4,13 +4,13 @@
 #include <edit/play/PlayModeManager.h>
 #endif
 #include <asset/AssetPath.h>
-#include "debug/imgui/ImGuiManager.h"
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include "debug/imgui/editor/ImGuiManager.h"
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 #include "render/DrawGroupManager.h"
 #ifdef USE_IMGUI
 #include "browser/ShowFolder.h"
 #include "ImGuizmo.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <algorithm>
 #include <icon/IconsFontAwesome5.h>
 #endif // USE_IMGUI

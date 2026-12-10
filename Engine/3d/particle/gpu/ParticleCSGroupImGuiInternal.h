@@ -5,7 +5,7 @@
 //   imgui の型を namespace の中で見せると Hagine::ImVec4 が生まれて全参照が壊れる。
 #include "imgui.h"
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include "particle/ParticleStruct.h"
 #include <functional>
 

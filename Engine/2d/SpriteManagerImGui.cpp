@@ -7,23 +7,25 @@
 #include <graphics/texture/TextureManager.h>
 #include <icon/IconsFontAwesome5.h>
 #include <render/target/SpriteEffect.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
+#include "text/TextRenderer.h"
+#include "ui/UIAnimator.h"
+#include <algorithm>
 #ifdef USE_IMGUI
-#include "utility/debug/imgui/ImGuizmoManager.h"
-// DebugUIHelper.h は ImGui:: を使うので imgui.h（ImGuizmoManager.h 経由）の後に include する
-#include "utility/debug/imgui/AssetDragDrop.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/gizmo/ImGuizmoManager.h"
+// DebugUIHelper.h は imgui.h（ImGuizmoManager.h 経由）の後に include
+#include "utility/debug/imgui/widget/AssetDragDrop.h"
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <browser/ShowFolder.h>
 #include <edit/undo/ImGuiUndoTracker.h>
 #endif // USE_IMGUI
 
-// スプライトのエディタUI（生成ダイアログ・スプライトマネージャ窓）。
-// 本体（登録・描画・保存）は SpriteManager.cpp にある。
+// スプライトのエディタ UI（生成ダイアログ・スプライトマネージャ窓）
 
 #ifdef USE_IMGUI
 namespace {
-// UI の編集ジェスチャを Undo 履歴へ積むトラッカー。シングルトンなので1つでよい。
-// ヘッダーのメンバーにすると Undo 関連のヘッダーが 100 本以上の .cpp へ広がるので、ここに置く
+// 編集ジェスチャを Undo 履歴へ積むトラッカー
 Hagine::ImGuiUndoTracker g_undoTracker;
 } // namespace
 
@@ -34,7 +36,9 @@ constexpr float kListThumbSize = 18.0f;    // 一覧の行に出すサムネイ�
 constexpr float kDetailThumbSize = 72.0f;  // 詳細の見出しに出すサムネイル
 constexpr float kPreviewThumbSize = 168.0f; // 生成ダイアログのプレビュー
 
-/// <summary>画像のサムネイル用の ID（読めなければ 0）</summary>
+/// <summary>
+/// 画像のサムネイル用の ID（読めなければ 0）
+/// </summary>
 ImTextureID TextureThumb(const std::string &relPath)
 {
     if (relPath.empty())
@@ -42,11 +46,13 @@ ImTextureID TextureThumb(const std::string &relPath)
         return 0;
     }
     TextureManager *textureManager = TextureManager::GetInstance();
-    textureManager->LoadTexture(relPath); // 読み込み済みならすぐ戻る
+    textureManager->LoadTexture(relPath); // 読み込み済みなら何もしない
     return static_cast<ImTextureID>(textureManager->GetSrvHandleGPU(AssetPath::Image(relPath)).ptr);
 }
 
-/// <summary>画像のピクセルサイズ（読めなければ 0）</summary>
+/// <summary>
+/// 画像のピクセルサイズ（読めなければ 0）
+/// </summary>
 Vector2 TexturePixelSize(const std::string &relPath)
 {
     if (relPath.empty())
@@ -59,8 +65,7 @@ Vector2 TexturePixelSize(const std::string &relPath)
 }
 
 /// <summary>
-/// 縦横比を保ったまま box 四方の枠へ画像を描く。枠そのものが1つのアイテムになるので、
-/// 直後に ドロップ先・ツールチップ を付けられる
+/// 縦横比を保ったまま box 四方の枠へ画像を描画（枠が1つのアイテム）
 /// </summary>
 /// <returns>bool: 枠がクリックされたら true</returns>
 bool FittedImageBox(const char *id, ImTextureID texture, Vector2 pixelSize, float box)
@@ -70,7 +75,7 @@ bool FittedImageBox(const char *id, ImTextureID texture, Vector2 pixelSize, floa
     const ImVec2 max(min.x + box, min.y + box);
     ImDrawList *drawList = ImGui::GetWindowDrawList();
 
-    // 透明部分が分かるよう、暗い市松模様を敷く
+    // 透明部分が分かるよう市松模様を描画
     const float cell = box / 8.0f;
     for (int y = 0; y < 8; ++y)
     {
@@ -102,7 +107,9 @@ bool FittedImageBox(const char *id, ImTextureID texture, Vector2 pixelSize, floa
     return clicked;
 }
 
-/// <summary>左にラベル、右に入力欄を並べる行の頭（入力欄の幅は残り全部）</summary>
+/// <summary>
+/// 左にラベル、右に入力欄を並べる行の先頭（入力欄の幅は残り全部）
+/// </summary>
 void RowLabel(const char *label)
 {
     const float labelX = ImGui::GetCursorPosX();
@@ -115,10 +122,10 @@ void RowLabel(const char *label)
 }
 
 /// <summary>
-/// 3×3 のマスで「左上・中央・右下…」を選ぶ部品（基準点・画面寄せで使う）
+/// 3×3 のマスで位置を選ぶ部品（基準点・画面寄せ用）
 /// </summary>
 /// <param name="id">ID</param>
-/// <param name="current">今の値（一致するマスを光らせる。不要なら nullptr）</param>
+/// <param name="current">今の値（一致するマスを強調。不要なら nullptr）</param>
 /// <param name="outValue">押されたマスの値（各成分 0 / 0.5 / 1）</param>
 /// <param name="tooltipVerb">ツールチップの言い回し（例: "に揃える"）</param>
 /// <returns>bool: どれかが押されたら true</returns>
@@ -132,7 +139,7 @@ bool NineGrid(const char *id, const Vector2 *current, Vector2 &outValue, const c
     ImGui::BeginGroup();
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 2.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-    // 暗い地に暗いマスだと見えないので、枠線で区切る
+    // マスを枠線で区切る
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
     ImGui::PushStyleColor(ImGuiCol_Border, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     for (int row = 0; row < 3; ++row)
@@ -165,8 +172,7 @@ bool NineGrid(const char *id, const Vector2 *current, Vector2 &outValue, const c
 }
 
 /// <summary>
-/// 見た目の矩形を画面の端・中央へ寄せたときの位置（回転は考えない）。
-/// 位置は基準点の場所なので、基準点と大きさから逆算する
+/// 見た目の矩形を画面の端・中央へ寄せたときの位置（回転は無視、基準点と大きさから逆算）
 /// </summary>
 Vector2 AlignedPosition(const Vector2 &align, const Vector2 &anchor, const Vector2 &visibleSize)
 {
@@ -176,17 +182,32 @@ Vector2 AlignedPosition(const Vector2 &align, const Vector2 &anchor, const Vecto
             align.y * screenH + (anchor.y - align.y) * visibleSize.y};
 }
 
-/// <summary>ファイル名に使えない文字が入っているか（スプライト名はそのまま保存ファイル名になる）</summary>
+/// <summary>
+/// ファイル名に使えない文字が入っているか（スプライト名は保存ファイル名に使用）
+/// </summary>
 bool HasForbiddenFileChar(const std::string &name)
 {
     return name.find_first_of("\\/:*?\"<>|") != std::string::npos;
 }
 
-/// <summary>画像のパスから名前の元（拡張子なしのファイル名）を取り出す</summary>
+/// <summary>
+/// 画像のパスから拡張子なしのファイル名を取得
+/// </summary>
 std::string StemOf(const std::string &relPath)
 {
     const std::u8string stem = std::filesystem::path(std::u8string(relPath.begin(), relPath.end())).stem().u8string();
     return std::string(stem.begin(), stem.end());
+}
+
+/// <summary>
+/// 文字の作成設定が同じか
+/// </summary>
+bool SameTextSource(const TextSpriteSource &a, const TextSpriteSource &b)
+{
+    return a.text == b.text && a.font == b.font && a.outlineEnabled == b.outlineEnabled &&
+           a.outlineThickness == b.outlineThickness && a.outlineColor.x == b.outlineColor.x &&
+           a.outlineColor.y == b.outlineColor.y && a.outlineColor.z == b.outlineColor.z &&
+           a.outlineColor.w == b.outlineColor.w;
 }
 
 const char *const kBlendModeNames[] = {"なし", "通常", "加算", "減算", "乗算", "スクリーン"};
@@ -199,7 +220,7 @@ const char *const kBlendModeNames[] = {"なし", "通常", "加算", "減算", "
 void SpriteManager::RegisterSpriteFromEditor(const std::string &name, const std::string &texturePath,
                                              const SpriteTransform &transform)
 {
-    // 生成を1つの操作として Undo 履歴へ積む（前後の差分）
+    // 生成を1つの操作として Undo 履歴へ追加
     const nlohmann::json before = CaptureUndoState();
     RegisterSprite(name, texturePath, transform);
     const nlohmann::json after = CaptureUndoState();
@@ -207,10 +228,10 @@ void SpriteManager::RegisterSpriteFromEditor(const std::string &name, const std:
     UndoRedoManager::GetInstance()->Push(std::make_unique<JsonStateCommand>(
         "スプライト作成: " + name, std::move(diffBefore), std::move(diffAfter),
         [](const nlohmann::json &s) { SpriteManager::GetInstance()->RestoreUndoState(s); }));
-    // マネージャ窓のトラッカーが同じ差分をもう一度積まないようにする
+    // マネージャ窓のトラッカーでの二重登録を防止
     g_undoTracker.SkipCurrentGesture();
 
-    // 作った物をそのまま触れるよう、一覧とシーンの両方で選んでおく
+    // 一覧とシーンの両方で選択
     selectedName_ = name;
     lastGizmoPick_ = name;
     ImGuizmoManager::GetInstance()->SelectOnly(name);
@@ -224,7 +245,7 @@ void SpriteManager::PlaceSpriteFromEditor(const std::string &texturePath, const 
     }
     SpriteTransform transform;
     transform.position = position;
-    // 置いた点が画像の中心になるようにする（左上だと、落とした所から右下へずれて見える）
+    // 置いた点を画像の中心に設定
     transform.anchorPoint = {0.5f, 0.5f};
     RegisterSpriteFromEditor(MakeUniqueSpriteName(StemOf(texturePath)), texturePath, transform);
 }
@@ -237,7 +258,7 @@ void SpriteManager::DrawSpriteCreationModal()
         showSpriteCreationModal_ = false;
         if (creationNeedsReset_)
         {
-            // 置き場所の既定は画面の真ん中・基準点は中央（左上・原点だと画面の隅に出て見落とす）
+            // 既定は画面の中央・基準点は中央
             creation_ = CreationForm{};
             creation_.transform.position = {WinApp::GetVirtualWidth() * 0.5f, WinApp::GetVirtualHeight() * 0.5f};
             creation_.transform.anchorPoint = {0.5f, 0.5f};
@@ -248,7 +269,7 @@ void SpriteManager::DrawSpriteCreationModal()
     }
 
     ImGui::SetNextWindowSize(ImVec2(880.0f, 0.0f), ImGuiCond_Appearing);
-    // 後ろの窓の文字が透けると入力欄と重なって読めないので、背景は塗りつぶす
+    // 背景を不透明に設定
     ImGui::SetNextWindowBgAlpha(1.0f);
     if (!ImGui::BeginPopupModal(kPopupId, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
@@ -266,7 +287,7 @@ void SpriteManager::DrawSpriteCreationModal()
     ImGui::EndChild();
     ImGui::EndGroup();
 
-    // 画像を選び直したら名前を付け直す（手で書き換えた名前はそのまま残す）
+    // 画像を選び直したら名前を付け直し（手で書き換えた名前は維持）
     if (texturePath_ != form.lastTexture)
     {
         form.lastTexture = texturePath_;
@@ -321,7 +342,7 @@ void SpriteManager::DrawSpriteCreationModal()
     RowLabel("位置");
     ImGui::DragFloat2("##pos", &tf.position.x, 1.0f, 0.0f, 0.0f, "%.0f");
 
-    // 画面の端・中央へ寄せる（画像の大きさと基準点から位置を逆算する）
+    // 画面の端・中央へ寄せる（画像の大きさと基準点から位置を逆算）
     RowLabel("画面に寄せる");
     Vector2 align{};
     if (NineGrid("##align", nullptr, align, "に寄せる"))
@@ -381,7 +402,7 @@ void SpriteManager::DrawSpriteCreationModal()
         ImGui::TextDisabled("Enter で作成 / Esc でキャンセル");
     }
 
-    // 開いた最初のフレームの Enter は無視する（メニューやパレットで Enter を押して開いたときに即作られないように）
+    // 開いた最初のフレームの Enter は無視
     const bool enterPressed = !ImGui::IsWindowAppearing() &&
                               (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
     const bool createPressed = canCreate ? ConfirmButton(ICON_FA_PLUS " 作成", ImVec2(160.0f, 0.0f))
@@ -395,7 +416,7 @@ void SpriteManager::DrawSpriteCreationModal()
     ImGui::SameLine();
     if (NeutralButton("キャンセル", ImVec2(120.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
     {
-        // 入力途中で閉じた内容は、次に開いたとき残しておく（うっかり閉じても打ち直さずに済む）
+        // 入力途中の内容は次に開いたときも維持
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -407,7 +428,7 @@ void SpriteManager::DrawSpriteCreationModal()
 
 void SpriteManager::DrawSpriteManager()
 {
-    // この窓での編集ジェスチャを Undo 履歴として追跡する
+    // この窓での編集ジェスチャを Undo 履歴として追跡
     g_undoTracker.Begin([this] { return CaptureUndoState(); });
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 4));
@@ -423,7 +444,7 @@ void SpriteManager::DrawSpriteManager()
     ImGui::SameLine();
     ImGui::TextDisabled("%zu 個", sprites_.size());
 
-    // シーン上でスプライトをクリックして掴んだら、一覧でもそれを選ぶ
+    // シーンで掴んだスプライトを一覧でも選択
     {
         std::string pickedSprite;
         for (const std::string &name : ImGuizmoManager::GetInstance()->GetSelectedNames())
@@ -448,7 +469,7 @@ void SpriteManager::DrawSpriteManager()
     }
     else
     {
-        // 選んでいた物が消えていたら一番手前（一覧の先頭）を選び直す
+        // 選択中の物が消えていたら一番手前を選択
         if (!FindSpriteByName(selectedName_))
         {
             selectedName_ = sprites_.back()->name;
@@ -467,7 +488,7 @@ void SpriteManager::DrawSpriteManager()
 
     ImGui::PopStyleVar(3);
 
-    // 編集ジェスチャが確定していたら差分をUndo履歴へ積む
+    // 確定した編集ジェスチャの差分を Undo 履歴へ追加
     g_undoTracker.End(
         "スプライト編集",
         [this] { return CaptureUndoState(); },
@@ -491,8 +512,7 @@ void SpriteManager::DrawSpriteList()
     };
     const std::string query = lower(listFilter_);
 
-    // 描画は sprites_ の先頭から順なので、後ろほど手前に重なる。
-    // 一覧はレイヤーと同じく「上が手前」に見せたいので、後ろから並べる
+    // 上が手前になるよう sprites_ の後ろから並べる
     std::vector<int> rows;
     for (int i = static_cast<int>(sprites_.size()) - 1; i >= 0; --i)
     {
@@ -506,7 +526,7 @@ void SpriteManager::DrawSpriteList()
     }
     const bool canReorder = query.empty();
 
-    // 行の中で直接いじると一覧が崩れるので、操作は控えておいて描き終えてから行う
+    // 行の操作は描画後に実行
     enum class Action
     {
         None,
@@ -521,7 +541,7 @@ void SpriteManager::DrawSpriteList()
     std::string actionTarget;
 
     const float rowHeight = std::max(kListThumbSize, ImGui::GetFrameHeight()) + 4.0f;
-    // 行の高さにはセルの上下の余白も乗るので、それも足して見積もる（足りないと最後の行が切れる）
+    // 行の高さにセルの上下の余白を加算
     const float rowPitch = rowHeight + ImGui::GetStyle().CellPadding.y * 2.0f;
     const float tableHeight = std::min(static_cast<float>(rows.size() + 1) * rowPitch + 8.0f, 260.0f);
     const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_ScrollY;
@@ -543,7 +563,7 @@ void SpriteManager::DrawSpriteList()
             const bool isSelected = (sprite.name == selectedName_);
             if (isSelected)
             {
-                // 選んでいる行は行ごと色を付ける（名前の欄だけだと、どれを選んでいるか見落とす）
+                // 選択中の行全体を着色
                 ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImVec4(0.45f, 0.60f, 0.78f, 0.28f)));
             }
 
@@ -593,7 +613,7 @@ void SpriteManager::DrawSpriteList()
             if (ImGui::Selectable(sprite.name.c_str(), isSelected, ImGuiSelectableFlags_AllowOverlap))
             {
                 selectedName_ = sprite.name;
-                // シーンのギズモでもこのスプライトを掴んだ状態にする
+                // シーンのギズモでも選択
                 ImGuizmoManager::GetInstance()->SelectOnly(sprite.name);
                 lastGizmoPick_ = sprite.name;
             }
@@ -655,7 +675,7 @@ void SpriteManager::DrawSpriteList()
             ImGui::PopStyleColor(2);
             ImGui::SetItemTooltip(sprite.isVisible ? "表示中（クリックで隠す）" : "非表示（クリックで表示）");
 
-            // インスタンス数（複数並べている物だけ目立たせる）
+            // インスタンス数（複数の物だけ強調）
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
             if (sprite.instanceData.size() > 1)
@@ -672,7 +692,7 @@ void SpriteManager::DrawSpriteList()
         DimText("絞り込み中は並べ替えできません");
     }
 
-    // ---- 控えておいた操作を行う ----
+    // ---- 行の操作を実行 ----
     if (action == Action::None)
     {
         return;
@@ -758,7 +778,7 @@ void SpriteManager::DrawSpriteDetails(SpriteData *sprite)
     }
     if (!replaced.empty() && replaced != sprite->textureFilePath)
     {
-        // 大きさは今のまま。画像の縦横比が違うときは「見た目」タブの「原寸」で合わせ直せる
+        // 大きさは維持
         sprite->textureFilePath = replaced;
         sprite->sprite->SetTexturePath(replaced);
     }
@@ -776,6 +796,14 @@ void SpriteManager::DrawSpriteDetails(SpriteData *sprite)
             DrawSpriteAppearance(sprite);
             ImGui::EndTabItem();
         }
+        // 文字から作った画像のときだけ
+        const bool isTextImage = sprite->textureFilePath.starts_with(TextRenderer::kSaveFolderRelative + "/") ||
+                                 !sprite->textSource.text.empty();
+        if (isTextImage && ImGui::BeginTabItem("文字"))
+        {
+            DrawSpriteText(sprite);
+            ImGui::EndTabItem();
+        }
         if (ImGui::BeginTabItem("UV"))
         {
             DrawSpriteUV(sprite);
@@ -790,7 +818,7 @@ void SpriteManager::DrawSpriteDetails(SpriteData *sprite)
     }
     ImGui::PopID();
 
-    // 削除は最後に行う（ここまで sprite を触っているため）
+    // 削除は最後に実行
     if (deletePressed)
     {
         UnregisterSprite(sprite->name);
@@ -809,8 +837,7 @@ void SpriteManager::DrawSpritePlacement(SpriteData *sprite)
     auto clampSelection = [&] {
         selected = std::clamp(selected, 0, static_cast<int>(sprite->instanceData.size()) - 1);
     };
-    // ギズモの掴み先を、編集中のインスタンスへ合わせる。
-    // instanceData の再確保で登録済みのポインタが無効になるので、アドレスを比べて張り直す
+    // ギズモの掴み先を編集中のインスタンスへ合わせる（再確保されていたら張り直し）
     auto syncGizmo = [&] {
         clampSelection();
         if (gizmoBound_[sprite->name] != &sprite->instanceData[selected].translation)
@@ -822,7 +849,7 @@ void SpriteManager::DrawSpritePlacement(SpriteData *sprite)
 
     const int count = static_cast<int>(sprite->instanceData.size());
 
-    // ---- 複数並べているときだけ、どれを触るかを選ぶ行を出す ----
+    // ---- 編集するインスタンスの選択（複数のときだけ）----
     if (count > 1)
     {
         RowLabel("インスタンス");
@@ -867,7 +894,7 @@ void SpriteManager::DrawSpritePlacement(SpriteData *sprite)
             UpdateSpriteInstances(sprite);
         }
         ImGui::SetItemTooltip("今のインスタンスを消す");
-        syncGizmo(); // 追加・削除で再確保されていたら張り直す
+        syncGizmo(); // 追加・削除で再確保されていたら張り直し
     }
 
     InstanceSRT &instance = sprite->instanceData[selected];
@@ -968,7 +995,7 @@ void SpriteManager::DrawSpriteAppearance(SpriteData *sprite)
         {
             if (sprite->lockAspectRatio && current.x > 0.0f && current.y > 0.0f)
             {
-                // 動かした方に合わせて、もう片方を比率どおりに追従させる
+                // 動かした方に合わせてもう片方を比率どおりに追従
                 const float aspect = current.y / current.x;
                 if (values[0] != current.x)
                     values[1] = values[0] * aspect;
@@ -1003,7 +1030,7 @@ void SpriteManager::DrawSpriteAppearance(SpriteData *sprite)
     }
 
     // ---- 基準点 ----
-    // 変えても見た目の場所は動かさない（基準点だけ移る）。動いてしまうと置き直しになるため
+    // 見た目の場所は維持して基準点だけ移動
     RowLabel("基準点");
     const Vector2 oldAnchor = body->GetAnchorPoint();
     Vector2 newAnchor = oldAnchor;
@@ -1023,7 +1050,7 @@ void SpriteManager::DrawSpriteAppearance(SpriteData *sprite)
         const float baseRotation = body->GetRotation();
         for (InstanceSRT &instance : sprite->instanceData)
         {
-            // 左上の角が動かないよう、基準点がずれたぶんだけ位置を足す（回転も考える）
+            // 左上の角が動かないよう基準点のずれ分を位置に加算（回転を考慮）
             const float dx = (newAnchor.x - oldAnchor.x) * size.x * instance.scale.x;
             const float dy = (newAnchor.y - oldAnchor.y) * size.y * instance.scale.y;
             const float angle = instance.rotation.z + baseRotation;
@@ -1051,7 +1078,7 @@ void SpriteManager::DrawSpriteAppearance(SpriteData *sprite)
         sprite->blendMode = static_cast<BlendMode>(blend);
     }
 
-    // 全インスタンス共通の回転。1枚だけのときは「配置」の回転で足りるので、使っているときだけ出す
+    // 全インスタンス共通の回転（複数のときか使用中のときだけ表示）
     float baseRotation = body->GetRotation();
     if (sprite->instanceData.size() > 1 || baseRotation != 0.0f)
     {
@@ -1150,9 +1177,74 @@ void SpriteManager::DrawSpriteEffect(SpriteData *sprite)
     ImGui::PopID();
 }
 
+void SpriteManager::DrawSpriteText(SpriteData *sprite)
+{
+    // 選択や設定が変わったら入力欄を読み直し
+    if (textEditName_ != sprite->name || !SameTextSource(textEditLoaded_, sprite->textSource))
+    {
+        textEditName_ = sprite->name;
+        textEditLoaded_ = sprite->textSource;
+        textEdit_ = sprite->textSource;
+    }
+
+    // 読み込み済みフォントのファイル名
+    std::vector<std::string> fonts;
+    for (const std::string &key : TextureManager::GetInstance()->GetAllFontKeys())
+    {
+        const size_t separator = key.rfind('_');
+        const std::string font = (separator == std::string::npos) ? key : key.substr(0, separator);
+        if (std::find(fonts.begin(), fonts.end(), font) == fonts.end())
+        {
+            fonts.push_back(font);
+        }
+    }
+    std::sort(fonts.begin(), fonts.end());
+    if (textEdit_.font.empty() && !fonts.empty())
+    {
+        textEdit_.font = fonts.front();
+    }
+
+    RowLabel("文章");
+    ImGui::InputTextWithHint("##text", "文章を入力", &textEdit_.text);
+
+    RowLabel("フォント");
+    if (ImGui::BeginCombo("##font", textEdit_.font.c_str()))
+    {
+        for (const std::string &font : fonts)
+        {
+            if (ImGui::Selectable(font.c_str(), font == textEdit_.font))
+            {
+                textEdit_.font = font;
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    RowLabel("縁取り");
+    ImGui::Checkbox("##outline", &textEdit_.outlineEnabled);
+    if (textEdit_.outlineEnabled)
+    {
+        RowLabel("太さ");
+        ImGui::DragFloat("##outlineThickness", &textEdit_.outlineThickness, 0.5f, 0.5f, 20.0f, "%.1f px");
+        RowLabel("縁の色");
+        ImGui::ColorEdit4("##outlineColor", &textEdit_.outlineColor.x, ImGuiColorEditFlags_AlphaBar);
+    }
+
+    ImGui::Spacing();
+    ImGui::BeginDisabled(textEdit_.text.empty() || textEdit_.font.empty());
+    if (ConfirmButton("作り直す"))
+    {
+        if (!TextRenderer::GetInstance()->RebakeTextSprite(sprite->name, textEdit_))
+        {
+            ImGuiNotification::Post("文字の画像を作れませんでした: " + sprite->name, {1.0f, 0.5f, 0.3f, 1.0f});
+        }
+    }
+    ImGui::EndDisabled();
+}
+
 void SpriteManager::DrawSpriteFileSection()
 {
-    if (!ImGui::CollapsingHeader(ICON_FA_FOLDER " 保存 / 読み込み（全シーン共通）"))
+    if (!ImGui::CollapsingHeader(ICON_FA_FOLDER " 保存 / 読み込み"))
     {
         return;
     }
@@ -1178,14 +1270,19 @@ void SpriteManager::DrawSpriteFileSection()
     ImGui::BeginDisabled(!folderOk);
     if (ConfirmButton(ICON_FA_SAVE " 保存", ImVec2(width, 0.0f)))
     {
-        SaveAllSprites();
+        // UI グループのメンバーの位置も保存
+        ConfirmDialog::AskSave("スプライトと UI アニメーション", [this] {
+            SaveAllSprites();
+            UIAnimator::GetInstance()->Save();
+        });
     }
+    ImGui::SetItemTooltip("UI アニメーションも一緒に保存");
     ImGui::SameLine();
     if (NeutralButton(ICON_FA_UPLOAD " 読み直す", ImVec2(width, 0.0f)))
     {
-        LoadAllSprites();
+        ConfirmDialog::AskRevert("保存したスプライトで置き換えますか？", "読み直す", [this] { LoadAllSprites(); });
     }
-    ImGui::SetItemTooltip("今あるスプライトを、保存した内容で置き換える（Ctrl+Z で戻せます）");
+    ImGui::SetItemTooltip("保存した内容で置き換える（Ctrl+Z で戻せる）");
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (DangerButton(ICON_FA_TRASH_ALT " 全部消す", ImVec2(width, 0.0f)))
@@ -1217,7 +1314,7 @@ void SpriteManager::DrawSpriteFileSection()
 #else // USE_IMGUI
 
 namespace Hagine {
-// エディタを持たない構成（Release）では UI は何もしない
+// エディタの無い構成（Release）では何もしない
 void SpriteManager::DrawSpriteCreationModal() {}
 void SpriteManager::DrawSpriteManager() {}
 } // namespace Hagine

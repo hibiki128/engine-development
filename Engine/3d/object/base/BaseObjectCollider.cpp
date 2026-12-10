@@ -9,12 +9,13 @@
 #include "model/material/Material.h"
 #include "object/Object3dInstancing.h"
 #include "scene/SceneManager.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "scene/SceneSerializer.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <algorithm>
 #include <cmath>
 #ifdef USE_IMGUI
-#include "utility/debug/imgui/AssetDragDrop.h"
+#include "utility/debug/imgui/widget/AssetDragDrop.h"
 #include <asset/AssetPath.h>
 #include <edit/play/PlayModeManager.h>
 #include <graphics/texture/TextureManager.h>
@@ -29,7 +30,8 @@ namespace Hagine {
 void BaseObject::LoadColliderIfSaved(ColliderBase *collider) {
     if (!collider)
         return;
-    DataHandler probe("Collider", collider->GetName());
+    const std::string &name = collider->GetName();
+    DataHandler probe(SceneSerializer::SceneDataReadFolder("Collider", name), name);
     if (probe.Exists()) {
         collider->LoadFromJson();
     }
@@ -536,7 +538,9 @@ ColliderBase *BaseObject::AddColliderForEditor(ColliderType type) {
         }
     };
     // 保存済み設定が無いときのみ既定値を適用
-    auto isFresh = [](const ColliderBase *c) { return !DataHandler("Collider", c->GetName()).Exists(); };
+    auto isFresh = [](const ColliderBase *c) {
+        return !DataHandler(SceneSerializer::SceneDataReadFolder("Collider", c->GetName()), c->GetName()).Exists();
+    };
 
     switch (type) {
     case ColliderType::Sphere: {

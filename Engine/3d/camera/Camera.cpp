@@ -7,17 +7,21 @@
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include <scene/SceneSerializer.h>
 #ifdef USE_IMGUI
 #include <imgui.h>
-// DebugUIHelper.h は ImGui:: を使うので imgui.h の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
+// DebugUIHelper.h は imgui.h の後に include
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <format>
 #include <icon/IconsFontAwesome5.h>
 #endif // USE_IMGUI
 
 namespace Hagine {
 namespace {
-/// <summary>シェイク用の乱数（-1〜1）</summary>
+/// <summary>
+/// シェイク用の乱数（-1〜1）
+/// </summary>
 float RandomSigned()
 {
     static std::mt19937 engine{std::random_device{}()};
@@ -29,7 +33,7 @@ float RandomSigned()
 void Camera::Initialize(const std::string &name)
 {
     name_ = name;
-    // 定数バッファの生成まで含めて ViewProjection 側で行う（JSON は Load() で明示的に読む）
+    // 定数バッファの生成
     viewProjection_.Initialize();
     position_ = viewProjection_.translation_;
     rotation_ = viewProjection_.eulerRotation_;
@@ -47,8 +51,7 @@ void Camera::Update()
     ApplyToViewProjection();
 }
 
-// 位置・向き・レンズの各setterは、設定した内容が同じフレームのうちに行列へ反映されるよう
-// その場で ApplyToViewProjection() する（「動かしたのに描画が1フレーム遅れる」を防ぐ）。
+// 位置・向き・レンズの各 setter は設定時に行列へ反映
 
 void Camera::SetPosition(const Vector3 &position)
 {
@@ -58,7 +61,7 @@ void Camera::SetPosition(const Vector3 &position)
 
 void Camera::SetRotation(const Vector3 &eulerRadians)
 {
-    // 手で向きを決めたので注視は解除する（設定した向きがすぐ上書きされないように）
+    // 注視を解除
     ClearTarget();
     rotation_ = eulerRadians;
     useQuaternion_ = false;
@@ -98,7 +101,7 @@ void Camera::SetTarget(const Vector3 &target)
 {
     target_ = target;
     hasTarget_ = true;
-    LookAt(target); // すぐ向きを合わせる（以降は Update が向き続ける）
+    LookAt(target); // 向きを即時に合わせる
 }
 
 void Camera::ClearTarget()
@@ -109,14 +112,14 @@ void Camera::ClearTarget()
 
 void Camera::Orbit(const Vector3 &center, float yaw, float pitch, float distance)
 {
-    // 中心から見て yaw/pitch の方向へ distance だけ離れた位置に立ち、中心を向く
+    // 中心から yaw/pitch の方向へ distance だけ離れた位置
     const float cosPitch = std::cos(pitch);
     Vector3 offset;
     offset.x = -std::sin(yaw) * cosPitch;
     offset.y = std::sin(pitch);
     offset.z = -std::cos(yaw) * cosPitch;
     position_ = center + offset * distance;
-    SetTarget(center); // 中心を向く（ここで行列も作り直される）
+    SetTarget(center); // 中心を向く
 }
 
 Quaternion Camera::GetRotationQuaternion() const
@@ -192,7 +195,7 @@ void Camera::PlayCameraWork(const std::vector<CameraWorkKey> &keys, bool loop)
     workPlaying_ = true;
     workLoop_ = loop;
     workWaiting_ = false;
-    // 開始点は「今の位置・向き」。途中から再生しても繋がる。
+    // 開始点は今の位置・向き
     workStartPosition_ = position_;
     workStartRotation_ = rotation_;
 }
@@ -231,8 +234,8 @@ void Camera::CopyStateFrom(const Camera &other)
     rotation_ = other.rotation_;
     quaternion_ = other.quaternion_;
     useQuaternion_ = other.useQuaternion_;
-    shakeOffset_ = other.shakeOffset_;         // 揺れの見た目もそのまま引き継ぐ
-    externalOffset_ = other.externalOffset_;   // 外部演出のずれも引き継ぐ
+    shakeOffset_ = other.shakeOffset_;         // 揺れ
+    externalOffset_ = other.externalOffset_;   // 外部演出のずれ
     externalPitch_ = other.externalPitch_;
     viewProjection_.fovAngleY_ = other.viewProjection_.fovAngleY_;
     viewProjection_.nearZ_ = other.viewProjection_.nearZ_;
@@ -246,7 +249,7 @@ void Camera::BlendFrom(const Camera &from, const Camera &to, float t)
     const float ratio = std::clamp(t, 0.0f, 1.0f);
     position_ = Lerp(from.position_, to.position_, ratio);
 
-    // どちらかがクォータニオン運用なら球面補間、そうでなければオイラー角のまま補間する
+    // どちらかがクォータニオン運用なら球面補間、それ以外はオイラー角で補間
     if (from.useQuaternion_ || to.useQuaternion_)
     {
         const Quaternion fromQuat = from.useQuaternion_ ? from.quaternion_ : MatrixToQuaternion(MakeRotateXYZMatrix(from.rotation_));
@@ -256,7 +259,7 @@ void Camera::BlendFrom(const Camera &from, const Camera &to, float t)
     }
     else
     {
-        // 角度は最短方向で回す（+180°/-180°を跨ぐときに1周しないように）
+        // 角度は最短方向で補間
         rotation_.x = LerpShortAngle(from.rotation_.x, to.rotation_.x, ratio);
         rotation_.y = LerpShortAngle(from.rotation_.y, to.rotation_.y, ratio);
         rotation_.z = LerpShortAngle(from.rotation_.z, to.rotation_.z, ratio);
@@ -273,9 +276,15 @@ void Camera::BlendFrom(const Camera &from, const Camera &to, float t)
 
 void Camera::Save(const std::string &jsonName) const
 {
-    // キー名は従来の ViewProjection の保存形式に合わせる（既存の Camera/*.json をそのまま使えるように）
-    const std::string &fileName = jsonName.empty() ? name_ : jsonName;
-    std::unique_ptr<DataHandler> data = std::make_unique<DataHandler>("Camera", fileName);
+    // 名前の指定が無ければシーンファイルへ保存
+    if (jsonName.empty())
+    {
+        SceneSerializer::GetInstance()->SaveCameras(SceneSerializer::CurrentSceneName());
+        return;
+    }
+
+    // シーンごとの構図ファイルへ保存
+    std::unique_ptr<DataHandler> data = std::make_unique<DataHandler>(SceneSerializer::SceneDataFolder("Camera"), jsonName);
     data->Save("translation", position_);
     data->Save("eulerRotation", rotation_);
     data->Save("quaternionRotation", quaternion_);
@@ -287,8 +296,28 @@ void Camera::Save(const std::string &jsonName) const
 
 void Camera::Load(const std::string &jsonName)
 {
-    const std::string &fileName = jsonName.empty() ? name_ : jsonName;
-    std::unique_ptr<DataHandler> data = std::make_unique<DataHandler>("Camera", fileName);
+    // 名前の指定が無ければシーンファイルから読み込み
+    if (jsonName.empty())
+    {
+        const json cameras = SceneSerializer::GetInstance()->LoadPart(SceneSerializer::CurrentSceneName(), "cameras");
+        const auto list = cameras.find("list");
+        if (list == cameras.end() || !list->is_array())
+        {
+            return;
+        }
+        for (const json &entry : *list)
+        {
+            if (entry.is_object() && entry.value("name", std::string()) == name_)
+            {
+                FromJson(entry);
+                return;
+            }
+        }
+        return;
+    }
+
+    // シーンごとの構図ファイルから読み込み
+    std::unique_ptr<DataHandler> data = std::make_unique<DataHandler>(SceneSerializer::SceneDataFolder("Camera"), jsonName);
     position_ = data->Load("translation", position_);
     rotation_ = data->Load("eulerRotation", rotation_);
     quaternion_ = data->Load("quaternionRotation", quaternion_);
@@ -330,8 +359,8 @@ void Camera::FromJson(const nlohmann::json &state)
 
 void Camera::EaseToSaved(const std::string &jsonName, float duration, EasingType easing)
 {
-    // 保存済みの位置・向きを目標にしてイージング移動する（旧 ViewProjection::EaseCameraMove 相当）
-    std::unique_ptr<DataHandler> data = std::make_unique<DataHandler>("Camera", jsonName);
+    // 保存済みの位置・向きへイージング移動
+    std::unique_ptr<DataHandler> data = std::make_unique<DataHandler>(SceneSerializer::SceneDataFolder("Camera"), jsonName);
     const Vector3 targetPosition = data->Load("translation", position_);
     const Vector3 targetRotation = data->Load("eulerRotation", rotation_);
     EaseTo(targetPosition, targetRotation, duration, easing);
@@ -375,7 +404,7 @@ void Camera::UpdateCameraWork(float deltaTime)
     const float duration = (std::max)(key.duration, 0.0001f);
     if (workTime_ >= duration)
     {
-        // 目標値でぴったり止める（イージングの外挿で行き過ぎないように）
+        // 目標値で停止
         position_ = key.position;
         if (!key.lookAtTarget)
         {
@@ -386,7 +415,7 @@ void Camera::UpdateCameraWork(float deltaTime)
         workWaiting_ = true;
         if (key.wait <= 0.0f)
         {
-            // 待ち無しならそのまま次のキーへ進める
+            // 待ち無しなら次のキーへ
             workWaiting_ = false;
             workStartPosition_ = position_;
             workStartRotation_ = rotation_;
@@ -404,7 +433,7 @@ void Camera::UpdateCameraWork(float deltaTime)
         return;
     }
 
-    // 時間はクランプしてから渡す（duration を超えると外挿して飛んでいくため）
+    // 時間をクランプ
     const float time = std::clamp(workTime_, 0.0f, duration);
     position_ = ApplyEasing(key.easing, workStartPosition_, key.position, time, duration);
     if (!key.lookAtTarget)
@@ -427,7 +456,7 @@ void Camera::UpdateShake(float deltaTime)
         StopShake();
         return;
     }
-    // 残り時間に比例して弱くしていく
+    // 残り時間に比例して減衰
     const float strength = shakeStrength_ * (shakeTime_ / shakeDuration_);
     shakeOffset_ = {RandomSigned() * strength, RandomSigned() * strength, RandomSigned() * strength};
 }
@@ -454,7 +483,7 @@ Vector3 Camera::CalcLookAtRotation(const Vector3 &target) const
     const float horizontal = std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
     if (horizontal < 1e-6f && std::abs(toTarget.y) < 1e-6f)
     {
-        return rotation_; // 同じ位置なら向きを変えない
+        return rotation_; // 同じ位置なら向きを維持
     }
     // Y回りは水平方向の角度、X回りは見下ろし角（+で下向き）
     Vector3 result{};
@@ -465,7 +494,7 @@ Vector3 Camera::CalcLookAtRotation(const Vector3 &target) const
 }
 
 namespace {
-float gShakeScale = 1.0f; // 画面の揺れ全体の倍率（オプション）
+float gShakeScale = 1.0f; // 画面の揺れ全体の倍率
 } // namespace
 
 void Camera::SetShakeScale(float scale)
@@ -486,8 +515,7 @@ void Camera::ApplyToViewProjection()
     viewProjection_.isUseQuaternion_ = useQuaternion_;
     viewProjection_.UpdateMatrix();
 
-    // 外部演出（画面揺れ）のずれはビュー行列へ直接足す。
-    // カメラの位置・向きそのものは動かさないので、演出が終われば元の絵に戻る。
+    // 外部演出（画面揺れ）のずれをビュー行列へ加算
     if ((externalOffset_.LengthSq() > 0.0f || externalPitch_ != 0.0f) && gShakeScale > 0.0f)
     {
         viewProjection_.matView_.m[3][0] += externalOffset_.x * gShakeScale;
@@ -537,7 +565,7 @@ void Camera::DrawImGui()
         SetFovYDegrees(fov);
     }
     ImGui::PopItemWidth();
-    // よく使う画角（狭いほど望遠で、奥行きが詰まって見える）
+    // よく使う画角
     for (float preset : {30.0f, 45.0f, 60.0f, 75.0f, 90.0f})
     {
         const std::string label = std::format("{:.0f}°##fovPreset", preset);
@@ -577,13 +605,13 @@ void Camera::DrawImGui()
 
     if (PrimaryButton(ICON_FA_SAVE " 保存##camerasave"))
     {
-        Save();
+        ConfirmDialog::AskSave("カメラ", [this] { Save(); });
     }
     ImGui::SetItemTooltip("コードからは CameraManager::Find(名前)->Load() で呼び出せます");
     ImGui::SameLine();
     if (NeutralButton(ICON_FA_UPLOAD " 読み込み##cameraload"))
     {
-        Load();
+        ConfirmDialog::AskRevert("保存したカメラを読み込みますか？", "読み込み", [this] { Load(); });
     }
 
     ImGui::PopID();

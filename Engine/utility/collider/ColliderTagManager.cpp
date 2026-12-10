@@ -2,8 +2,8 @@
 
 #ifdef USE_IMGUI
 #include <imgui.h>
-#include "utility/debug/imgui/ImGuiNotification.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 
 namespace Hagine {
 void ColliderTagManager::ImGuiTagManager()

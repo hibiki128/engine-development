@@ -10,7 +10,7 @@
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 
 namespace Hagine {
 namespace {

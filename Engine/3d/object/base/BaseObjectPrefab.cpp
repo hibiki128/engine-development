@@ -1,12 +1,12 @@
 #include "BaseObjectManager.h"
 #include <object/base/BaseObject.h>
 #ifdef USE_IMGUI
-#include "debug/imgui/ImGuizmoManager.h"
+#include "debug/imgui/gizmo/ImGuizmoManager.h"
 #include <asset/AssetPath.h>
 #include <debug/log/Logger.h>
 #include <filesystem>
 #include <fstream>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 
 // プレハブ（よく使う配置を子孫ごとテンプレートとして保存し、別の場所へ置き直す仕組み）。
 // 中身は Undo と同じ「1体ぶんの状態JSON」を並べただけなので、Undo で戻せる項目はプレハブにも残る。

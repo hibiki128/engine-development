@@ -1,12 +1,12 @@
 #include "ParticleCSEditor.h"
 #include <asset/AssetPath.h>
 #include "DirectXCommon.h"
-#include "../utility/debug/imgui/ImGuizmoManager.h"
+#include "../utility/debug/imgui/gizmo/ImGuizmoManager.h"
 // DebugUIHelper.h は ImGui:: を使うので imgui.h（ImGuizmoManager.h 経由）の後に include する
-#include "../utility/debug/imgui/DebugUIHelper.h"
+#include "../utility/debug/imgui/widget/DebugUIHelper.h"
 #include <data/DataHandler.h>
 #include <icon/IconsFontAwesome5.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 #include <algorithm>
 #include <filesystem>
 #include <format>

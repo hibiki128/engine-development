@@ -8,8 +8,8 @@
 #include <format>
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <algorithm>
 #include <icon/IconsFontAwesome5.h>
 #include <vector>

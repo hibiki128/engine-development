@@ -2,8 +2,8 @@
 #ifdef USE_IMGUI
 // シーンビューに重ねて描く部品（ツールバー・名前ラベル・アイコン）が共通で使う小物。
 // ImGuiManagerSceneOverlay.cpp と ImGuiManagerSceneIcons.cpp からだけ include する。
-#include "DebugUIHelper.h"
-#include "ImGuizmoManager.h"
+#include "../widget/DebugUIHelper.h"
+#include "../gizmo/ImGuizmoManager.h"
 #include <imgui.h>
 
 namespace Hagine {

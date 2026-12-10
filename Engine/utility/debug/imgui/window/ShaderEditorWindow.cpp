@@ -1,7 +1,7 @@
 #include "ShaderEditorWindow.h"
 #ifdef USE_IMGUI
-#include "DebugUIHelper.h"
-#include "ImGuiNotification.h"
+#include "../widget/DebugUIHelper.h"
+#include "../widget/ImGuiNotification.h"
 #include <TextEditor.h>
 #include <algorithm>
 #include <asset/AssetPath.h>

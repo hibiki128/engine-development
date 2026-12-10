@@ -8,9 +8,9 @@
 //   ・枠  : 一時停止中・停止中は色付きの枠と札を出す（再生中は何も出さない＝従来どおり）
 // どれも子ウィンドウにしているので、上にマウスがある間はシーンのクリック選択が発火しない
 // （シーン窓の IsWindowHovered が子ウィンドウの上では false になる）。
-#include "DebugUIHelper.h"
-#include "ImGuiNotification.h"
-#include "ImGuizmoManager.h"
+#include "../widget/DebugUIHelper.h"
+#include "../widget/ImGuiNotification.h"
+#include "../gizmo/ImGuizmoManager.h"
 #include "ImGuiManagerSceneOverlayInternal.h"
 #include <Input.h>
 #include <fstream>

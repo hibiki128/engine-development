@@ -6,8 +6,8 @@
 #include <nlohmann/json.hpp>
 #ifdef USE_IMGUI
 #include <imgui.h>
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/scene/SceneSerializer.h"
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <icon/IconsFontAwesome5.h>
 #endif // USE_IMGUI
 
@@ -26,7 +26,7 @@ Camera *CameraManager::Create(const std::string &name)
     auto it = cameras_.find(name);
     if (it != cameras_.end())
     {
-        return it->second.get(); // 同名は作り直さず既存を返す
+        return it->second.get(); // 同名は既存を返す
     }
 
     auto camera = std::make_unique<Camera>();
@@ -34,21 +34,21 @@ Camera *CameraManager::Create(const std::string &name)
     Camera *pCamera = camera.get();
     cameras_[name] = std::move(camera);
 
-    // 描画へ渡す出力用カメラ（アドレス固定）。最初のカメラ生成時に1度だけ作る。
+    // 描画へ渡す出力用カメラ（アドレス固定。最初の生成時に1度だけ作成）
     if (!outputCamera_)
     {
         outputCamera_ = std::make_unique<Camera>();
         outputCamera_->Initialize("__output__");
     }
 
-    // 最初の1台は自動でアクティブにする（1台しか使わないシーンは切り替え操作が要らない）
+    // 最初の1台を自動でアクティブに設定
     if (!pActiveCamera_)
     {
         AssignActive(pCamera);
         selectedName_ = name;
-        RefreshOutput(); // 生成直後に描画されても正しい行列になるようにしておく
+        RefreshOutput(); // 出力用カメラへ反映
     }
-    // シーンの Initialize からすぐ親子付けできるよう生成時にも登録
+    // 親子付けの対象へ登録
     SyncAttachTargets();
     return pCamera;
 }
@@ -67,7 +67,7 @@ void CameraManager::Remove(const std::string &name)
         return;
     }
     Camera *pCamera = it->second.get();
-    // 破棄するカメラを参照していたら参照を切る（ダングリング防止）
+    // 破棄するカメラへの参照を解除
     if (pActiveCamera_ == pCamera)
     {
         pActiveCamera_ = nullptr;
@@ -81,7 +81,7 @@ void CameraManager::Remove(const std::string &name)
     cameras_.erase(it);
     SyncAttachTargets();
 
-    // アクティブが消えたら残っているどれかを繋ぎで有効にする
+    // アクティブが消えたら残りのカメラを有効化
     if (!pActiveCamera_ && !cameras_.empty())
     {
         AssignActive(cameras_.begin()->second.get());
@@ -116,7 +116,7 @@ void CameraManager::SetActive(Camera *pCamera)
     }
     AssignActive(pCamera);
     selectedName_ = pCamera->GetName();
-    // 切り替え途中だった補間は破棄する（即切り替えが優先）
+    // 切り替え途中の補間を破棄
     blending_ = false;
     pBlendFromCamera_ = nullptr;
     pBlendToCamera_ = nullptr;
@@ -134,7 +134,7 @@ void CameraManager::BlendTo(Camera *pCamera, float duration, EasingType easing)
     {
         return;
     }
-    // 現在のカメラが無い、または時間が無いなら即切り替え
+    // 現在のカメラか時間が無ければ即切り替え
     if (!pActiveCamera_ || duration <= 0.0f)
     {
         SetActive(pCamera);
@@ -151,8 +151,7 @@ void CameraManager::BlendTo(Camera *pCamera, float duration, EasingType easing)
         blendFromSnapshot_ = std::make_unique<Camera>();
         blendFromSnapshot_->Initialize("__blendFrom__");
     }
-    // 切り替え元は「今の見た目」で固定する。元カメラが動き続けても始点が揺れない。
-    // 補間の途中から別のカメラへ乗り換えた場合は、補間結果を始点にする（繋がって見える）。
+    // 切り替え元を今の見た目で固定（補間中なら補間結果を始点に使用）
     blendFromSnapshot_->CopyStateFrom(blending_ ? *blendedCamera_ : *pActiveCamera_);
 
     pBlendFromCamera_ = blendFromSnapshot_.get();
@@ -169,10 +168,10 @@ void CameraManager::Update()
 {
     if (cameras_.empty())
     {
-        return; // カメラを使っていないシーンでは何もしない
+        return; // カメラを使っていないシーン
     }
 
-    // 全カメラを更新（アクティブでないカメラもカメラワークを進めておく）
+    // 全カメラを更新（アクティブでないカメラも含む）
     for (auto &[name, camera] : cameras_)
     {
         camera->Update();
@@ -185,7 +184,7 @@ void CameraManager::Update()
         const float duration = (std::max)(blendDuration_, 0.0001f);
         if (blendTime_ >= duration)
         {
-            // 補間終了。切り替え先をアクティブにする
+            // 補間終了、切り替え先をアクティブに設定
             Camera *pTo = pBlendToCamera_;
             blending_ = false;
             pBlendFromCamera_ = nullptr;
@@ -194,7 +193,7 @@ void CameraManager::Update()
         }
         else
         {
-            // 時間はクランプしてから渡す（duration を超えると外挿して行き過ぎる）
+            // 時間をクランプ
             const float time = std::clamp(blendTime_, 0.0f, duration);
             blendRate_ = ApplyEasing(blendEasing_, 0.0f, 1.0f, time, duration);
         }
@@ -205,7 +204,7 @@ void CameraManager::Update()
 
 void CameraManager::SyncOutput()
 {
-    // 切り替え中は今の両カメラで補間し直す
+    // 切り替え中は両カメラで補間
     if (blending_ && blendedCamera_ && pBlendFromCamera_ && pBlendToCamera_)
     {
         blendedCamera_->BlendFrom(*pBlendFromCamera_, *pBlendToCamera_, blendRate_);
@@ -237,16 +236,13 @@ void CameraManager::RefreshOutput()
     {
         return;
     }
-    // 描画に使う状態（アクティブ or 補間結果）を出力用カメラへ写して行列を作り直す。
-    // 出力用カメラのアドレスは変わらないので、ViewProjection のポインタを保持している側は
-    // カメラが切り替わっても持ち替える必要がない。
+    // 描画に使う状態（アクティブか補間結果）を出力用カメラへ反映
     const Camera *pSource = (blending_ && blendedCamera_) ? blendedCamera_.get() : pActiveCamera_;
     if (!pSource)
     {
         return;
     }
-    // CopyStateFrom が行列まで作り直すので Update() は呼ばない
-    // （出力用カメラは映すだけの器。Update するとコピーした揺れが自分のシェイク処理で消える）
+    // 行列は CopyStateFrom 内で作り直し
     outputCamera_->CopyStateFrom(*pSource);
 }
 
@@ -334,7 +330,7 @@ std::vector<std::string> CameraManager::GetCameraNames() const
 void CameraManager::DrawImGui()
 {
 #ifdef USE_IMGUI
-    // 新規追加（保存するとシーンファイルに入り、シーン開始時に生成される。コードからは Find(名前) で取得）
+    // 新規追加
     static std::string newCameraName;
     ImGui::SetNextItemWidth(-90.0f);
     ImGui::InputTextWithHint("##cameranewname", "新しいカメラの名前", &newCameraName);
@@ -356,7 +352,7 @@ void CameraManager::DrawImGui()
         return;
     }
 
-    // 一覧（アクティブなものに印を付ける）
+    // 一覧（アクティブなカメラに印）
     std::vector<std::string> names = GetCameraNames();
     std::sort(names.begin(), names.end());
     std::string pendingRemove;
@@ -365,7 +361,7 @@ void CameraManager::DrawImGui()
     {
         const bool isActive = (pActiveCamera_ && pActiveCamera_->GetName() == name);
         ImGui::PushID(name.c_str());
-        // 使用中は黄色の●、それ以外はカメラの絵
+        // 使用中は黄色の●、それ以外はカメラのアイコン
         ImGui::TextColored(isActive ? DebugTheme::kAccentYellow : DebugTheme::kTextDim, isActive ? ICON_FA_CIRCLE : ICON_FA_VIDEO);
         ImGui::SetItemTooltip(isActive ? "いま画面に映っているカメラ" : "使っていないカメラ");
         ImGui::SameLine();
@@ -388,12 +384,19 @@ void CameraManager::DrawImGui()
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_SAVE " 保存"))
             {
-                Find(name)->Save();
-                SceneSerializer::GetInstance()->SaveCameras(SceneSerializer::CurrentSceneName());
+                ConfirmDialog::AskSave("カメラ「" + name + "」", [this, name] {
+                    if (Camera *camera = Find(name))
+                        camera->Save();
+                });
             }
-            ImGui::SetItemTooltip("このカメラを保存し、今のシーンのカメラ構成（使用中のカメラを含む）もシーンファイルへ書く");
+            ImGui::SetItemTooltip("シーンファイルへ保存");
             if (ImGui::MenuItem(ICON_FA_UPLOAD " 読み込み"))
-                Find(name)->Load();
+            {
+                ConfirmDialog::AskRevert("保存したカメラ「" + name + "」を読み込みますか？", "読み込み", [this, name] {
+                    if (Camera *camera = Find(name))
+                        camera->Load();
+                });
+            }
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_TRASH " 削除"))
                 pendingRemove = name;
@@ -405,7 +408,7 @@ void CameraManager::DrawImGui()
     if (!pendingRemove.empty())
     {
         Remove(pendingRemove);
-        return; // 破棄したので以降は触らない
+        return; // 破棄済み
     }
 
     Camera *pSelected = Find(selectedName_);

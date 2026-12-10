@@ -14,7 +14,7 @@
 #include "light/LightGroup.h"
 #include "object/Object3d.h"
 #include "object/Object3dInstancing.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include "graphics/srv/SrvManager.h"
 #include "SceneViewRenderer.h"
 #include "render/target/RenderTextureManager.h"
@@ -39,7 +39,8 @@
 #ifdef USE_IMGUI
 #include "imgui.h"
 #include "line/LineRenderer.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <vector>
 #endif
 
@@ -680,12 +681,12 @@ void DrawSystem::DrawEntryTable()
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
     if (ConfirmButton("保存", ImVec2(half, 0.0f)))
     {
-        SaveConfig();
+        ConfirmDialog::AskSave("描画の設定", [this] { SaveConfig(); });
     }
     ImGui::SameLine();
     if (NeutralButton("読み込み", ImVec2(half, 0.0f)))
     {
-        LoadConfig();
+        ConfirmDialog::AskRevert("保存した描画の設定を読み込みますか？", "読み込み", [this] { LoadConfig(); });
     }
 #endif // USE_IMGUI
 }

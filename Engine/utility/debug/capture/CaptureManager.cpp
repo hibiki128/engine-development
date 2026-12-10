@@ -5,8 +5,8 @@
 
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include <debug/imgui/DebugUIHelper.h>
-#include <debug/imgui/ImGuiNotification.h>
+#include <debug/imgui/widget/DebugUIHelper.h>
+#include <debug/imgui/widget/ImGuiNotification.h>
 #include <icon/IconsFontAwesome5.h>
 #endif // USE_IMGUI
 

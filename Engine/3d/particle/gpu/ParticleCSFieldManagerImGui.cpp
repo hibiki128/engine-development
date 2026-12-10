@@ -10,8 +10,8 @@
 #ifdef USE_IMGUI
 #include "ParticleCSEditor.h"
 #include "ParticleCSEmitter.h"
-#include "../utility/debug/imgui/ImGuizmoManager.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "../utility/debug/imgui/gizmo/ImGuizmoManager.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -21,7 +21,8 @@
 #include <implot.h>
 #include <numbers>
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include "ParticleCSFieldLayerUI.h"
 #include <edit/undo/ImGuiUndoTracker.h>
 
@@ -599,7 +600,12 @@ void ParticleCSFieldManager::DrawFieldList(float /*height*/)
             if (ImGui::MenuItem(ICON_FA_HEADPHONES " ソロ", nullptr, isSolo))
                 soloIndex_ = isSolo ? -1 : i;
             if (ImGui::MenuItem(ICON_FA_SAVE " 保存"))
-                SaveField(field);
+            {
+                ConfirmDialog::AskSave("フィールド「" + field.name + "」", [this, i] {
+                    if (i < static_cast<int>(fields_.size()))
+                        SaveField(fields_[i]);
+                });
+            }
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_TRASH " 削除"))
                 pendingRemove = i;
@@ -735,7 +741,10 @@ void ParticleCSFieldManager::DrawFieldDetail(int index)
     ImGui::SameLine();
     if (PrimaryButton(ICON_FA_SAVE " 保存"))
     {
-        SaveField(f);
+        ConfirmDialog::AskSave("フィールド「" + f.name + "」", [this, index] {
+            if (index < static_cast<int>(fields_.size()))
+                SaveField(fields_[index]);
+        });
     }
     ImGui::SameLine();
     if (NeutralButton(ICON_FA_MAGIC "##preset"))

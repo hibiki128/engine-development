@@ -2,7 +2,7 @@
 #ifdef USE_IMGUI
 #include "ImGuizmoManager.h"
 #include <object/base/BaseObject.h>
-#include "ImGuiNotification.h"
+#include "../widget/ImGuiNotification.h"
 #include <algorithm>
 #include <format>
 #include <icon/IconsFontAwesome5.h>
@@ -12,7 +12,7 @@
 #include <object/base/BaseObjectManager.h>
 #include <random>
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "DebugUIHelper.h"
+#include "../widget/DebugUIHelper.h"
 #include "ImGuizmoManagerInternal.h"
 
 // =======================================================================

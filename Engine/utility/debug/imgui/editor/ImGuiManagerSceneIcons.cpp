@@ -6,7 +6,7 @@
 //   ・選択中の物は影響範囲を線で描く（点光源=球 / スポット=円錐 / カメラ=視錐台 / フィールド=範囲と向き）
 // クリックはギズモの Update より先に処理し、使ったクリックは ConsumeSceneClick で奥の物の選択に回さない。
 #include "ImGuiManagerSceneOverlayInternal.h"
-#include "ImGuiNotification.h"
+#include "../widget/ImGuiNotification.h"
 #include "ImGuizmo.h"
 #include <MyMath.h>
 #include <algorithm>

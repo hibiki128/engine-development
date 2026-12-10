@@ -7,23 +7,16 @@
 #include <object/base/BaseObjectManager.h>
 #include <object/group/ObjectGroupManager.h>
 #include <scene/SceneManager.h>
-#include <utility/debug/imgui/ImGuiExtras.h> // 再生中インジケータ (imspinner)
-#include <utility/debug/imgui/DebugUIHelper.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <scene/ScenePoseTracker.h>
+#include <utility/debug/imgui/widget/ConfirmDialog.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/ImGuiExtras.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 
 namespace Hagine {
 namespace {
 
-/// <summary>
-/// スナップショットに無いキーを null（＝削除）として足した JSON を作る。
-///
-/// RestoreUndoState は差分適用なので、スナップショットに書いていないものには触れない。
-/// シーンを作り直すと JSON から「保存済みのオブジェクト」が復活するため、
-/// 「再生を押した時点では消していた物」がそのまま残ってしまう。それを消すための補正。
-/// </summary>
-/// <param name="baseline">再生前のスナップショット</param>
-/// <param name="current">作り直した直後の状態</param>
-/// <returns>nlohmann::json: 削除指示を足したスナップショット</returns>
+// 今の状態にだけある物へ削除の指示を足したスナップショットを作成
 nlohmann::json MergeRemovals(const nlohmann::json &baseline, const nlohmann::json &current)
 {
     nlohmann::json merged = baseline;
@@ -54,15 +47,14 @@ void PlayModeManager::CaptureBaseline()
 
 void PlayModeManager::OnSceneChanged()
 {
-    // 前のシーンのスナップショットを持ち越さない。
-    // 持ち越すと、停止したときに前シーンのオブジェクトが今のシーンに生成されてしまう。
+    // 前のシーンの状態を破棄
     objectBaseline_ = nlohmann::json::object();
     spriteBaseline_ = nlohmann::json::object();
     lightBaseline_ = nlohmann::json::object();
     groupBaseline_ = nlohmann::json::array();
     hasBaseline_ = false;
 
-    // シーンが変わったら再生中に戻す（切り替えた先が止まったままだと動かせないため）
+    // 再生中へ戻す
     state_ = State::Playing;
     stepRequested_ = false;
 }
@@ -77,11 +69,9 @@ void PlayModeManager::RestoreBaseline()
     SpriteManager *spriteManager = SpriteManager::GetInstance();
     LightGroup *lightGroup = LightGroup::GetInstance();
 
-    // 今ある物とスナップショットを突き合わせ、余分な物には削除指示を付けてから適用する
+    // 余分な物へ削除の指示を付けて適用
     objectManager->RestoreUndoState(MergeRemovals(objectBaseline_, objectManager->CaptureUndoState()));
     spriteManager->RestoreUndoState(MergeRemovals(spriteBaseline_, spriteManager->CaptureUndoState()));
-    // 光源は作り直しでシーンファイルの保存値に戻るが、保存していない編集までは戻らない
-    // （シーンファイルが無ければ LightGroup はシングルトンなので値を持ち続ける）。ここで明示的に戻す
     lightGroup->RestoreUndoState(MergeRemovals(lightBaseline_, lightGroup->CaptureUndoState()));
     ObjectGroupManager::GetInstance()->FromJson(groupBaseline_);
 }
@@ -92,7 +82,7 @@ void PlayModeManager::Play()
     {
         return;
     }
-    // 一時停止からの再開では控え直さない（停止で戻る先が「最初に再生した時点」のままになるように）
+    // 停止中からの再生だけ状態を控える
     if (state_ == State::Editing)
     {
         CaptureBaseline();
@@ -115,12 +105,21 @@ void PlayModeManager::Pause()
 
 void PlayModeManager::StepOnce()
 {
-    // 再生中に押されたら、まず止めてから1フレームだけ進める
+    // 一時停止してから1フレーム進める
     if (state_ == State::Playing)
     {
         state_ = State::Paused;
     }
     stepRequested_ = true;
+}
+
+void PlayModeManager::RequestStop()
+{
+    if (state_ == State::Editing)
+    {
+        return;
+    }
+    ConfirmDialog::AskRevert("再生前の状態へ戻して停止しますか？", "停止", [this] { Stop(); });
 }
 
 void PlayModeManager::Stop()
@@ -132,18 +131,16 @@ void PlayModeManager::Stop()
     state_ = State::Editing;
     stepRequested_ = false;
 
-    // 起動直後は既定が Playing なので、再生を押さずに停止するとスナップショットが無い。
-    // ここで控えておかないと、次のシーン作り直しで未保存の編集ごと消えてしまう。
+    // 再生を押していなければ今の状態を控え、エディタで動かしていない物はシーン開始時の姿勢へ戻す
     if (!hasBaseline_)
     {
         CaptureBaseline();
+        ScenePoseTracker::GetInstance()->ApplyStartPosesByName(objectBaseline_);
     }
 
-    // シーンを作り直してから、控えたスナップショットを重ねる。
-    // 作り直しでプレイヤー・敵が初期状態に戻り、上から適用することで未保存の編集が残る
+    // シーンを作り直してから控えた状態を適用
     if (!SceneManager::GetInstance()->RequestSceneRebuild([this] { RestoreBaseline(); }))
     {
-        // 作り直せないシーンでは、配置オブジェクトとスプライトだけ戻す
         RestoreBaseline();
     }
 
@@ -152,7 +149,7 @@ void PlayModeManager::Stop()
 
 void PlayModeManager::EndFrame()
 {
-    // ステップ実行はこのフレームで消費する
+    // コマ送りを消費
     stepRequested_ = false;
 }
 
@@ -161,7 +158,7 @@ void PlayModeManager::DrawToolbar()
     const bool isPlaying = (state_ == State::Playing);
     const bool isEditing = (state_ == State::Editing);
 
-    // 再生中は緑、それ以外は通常色。押しているモードが一目で分かるようにする。
+    // 再生中は緑
     ImGui::PushStyleColor(ImGuiCol_Button,
                           isPlaying ? DebugTheme::kBgGreen : ImGui::GetStyle().Colors[ImGuiCol_Button]);
     if (ImGui::Button(isPlaying ? "再生中" : "再生"))
@@ -169,7 +166,7 @@ void PlayModeManager::DrawToolbar()
         Play();
     }
     ImGui::PopStyleColor();
-    ImGui::SetItemTooltip("ゲームの更新を開始します（停止から始めると、この時点の状態を控えます）");
+    ImGui::SetItemTooltip("再生");
 
     ImGui::SameLine();
     ImGui::BeginDisabled(!isPlaying);
@@ -178,7 +175,7 @@ void PlayModeManager::DrawToolbar()
         Pause();
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("ゲームの更新だけ止めます（描画とエディタは動いたままです）");
+    ImGui::SetItemTooltip("一時停止");
 
     ImGui::SameLine();
     ImGui::BeginDisabled(isPlaying);
@@ -187,20 +184,18 @@ void PlayModeManager::DrawToolbar()
         StepOnce();
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("1フレームだけ進めます");
+    ImGui::SetItemTooltip("1フレーム進める");
 
     ImGui::SameLine();
     ImGui::BeginDisabled(isEditing);
     if (ImGui::Button("停止"))
     {
-        Stop();
+        RequestStop();
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("更新を止め、再生を押した時点へ戻します\n"
-                          "（シーンを作り直したうえで、保存していない配置の編集も戻します）");
+    ImGui::SetItemTooltip("再生前の状態へ戻す");
 
-    // 停止のたびにシーンを丸ごと作り直しているので、その所要時間を出しておく。
-    // 「停止した瞬間に一拍ある」の原因がここなのかを、感覚ではなく数字で切り分けられる
+    // 停止で作り直した時間
     SceneManager *sceneManager = SceneManager::GetInstance();
     if (sceneManager->HasRebuildMeasurement())
     {
@@ -209,8 +204,7 @@ void PlayModeManager::DrawToolbar()
         ImGui::PushStyleColor(ImGuiCol_Text, milliseconds > 100.0f ? DebugTheme::kAccentOrange : DebugTheme::kTextDim);
         ImGui::TextUnformatted(std::format("作り直し {:.1f} ms", milliseconds).c_str());
         ImGui::PopStyleColor();
-        ImGui::SetItemTooltip("直近の停止で「シーンの破棄 → 生成 → Initialize → 未保存編集の復元」に\n"
-                              "かかった時間です。100ms を超えると色が変わります");
+        ImGui::SetItemTooltip("直近の停止でシーンを作り直した時間");
     }
 
     ImGui::SameLine();
@@ -220,12 +214,11 @@ void PlayModeManager::DrawToolbar()
                                                                    : DebugTheme::kTextDim);
     StatusBadge(label, stateColor);
 
-    // 再生中だけ回るスピナー。ゲームループが実際に進んでいるかが一目で分かる
-    // （固まったときはここが止まるので、バッジの文字より早く気づける）。
+    // 再生中だけ回るスピナー
     if (isPlaying)
     {
         ImGui::SameLine();
-        // バッジと同じ高さの円に収め、行の中心へ合わせる
+        // 行の中心へ合わせる
         const float frameHeight = ImGui::GetFrameHeight();
         const float radius = frameHeight * 0.30f;
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (frameHeight * 0.5f - radius));

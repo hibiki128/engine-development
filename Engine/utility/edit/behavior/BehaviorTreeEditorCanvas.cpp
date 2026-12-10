@@ -1,8 +1,8 @@
 #ifdef USE_IMGUI
 #include "BehaviorTreeEditor.h"
 #include "BehaviorTreeEditorStyle.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>

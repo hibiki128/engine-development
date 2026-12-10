@@ -6,9 +6,9 @@
 //   ・ワークスペース（作業ごとの窓の組み合わせを一発で切り替える）
 //   ・ステータスバー（シーン・再生状態・選択・最新の通知・FPS を常に見せる）
 //   ・通知の履歴窓 / 外観の設定窓 / コマンドパレット（Ctrl+K）
-#include "DebugUIHelper.h"
-#include "ImGuiNotification.h"
-#include "ImGuizmoManager.h"
+#include "../widget/DebugUIHelper.h"
+#include "../widget/ImGuiNotification.h"
+#include "../gizmo/ImGuizmoManager.h"
 #include <algorithm>
 #include <debug/capture/CaptureManager.h>
 #include <edit/play/PlayModeManager.h>
@@ -678,7 +678,7 @@ void ImGuiManager::BuildPaletteCommands(std::vector<EditorCommand> &out)
                 playMode->Play();
             }
         });
-    add(Kind::Action, ICON_FA_STOP, "停止（再生前の状態へ戻す）", "stop", "Ctrl+Shift+P", [playMode] { playMode->Stop(); });
+    add(Kind::Action, ICON_FA_STOP, "停止（再生前の状態へ戻す）", "stop", "Ctrl+Shift+P", [playMode] { playMode->RequestStop(); });
     add(Kind::Action, ICON_FA_STEP_FORWARD, "コマ送り", "step 1フレーム", "", [playMode] { playMode->StepOnce(); });
 
     // シーンのクリック対象
@@ -708,7 +708,7 @@ void ImGuiManager::BuildPaletteCommands(std::vector<EditorCommand> &out)
             pImGuizmoManager_->GetCategoryMask() == (1u << kGizmoCategoryCount) - 1u);
     }
 
-    add(Kind::Action, ICON_FA_SAVE, "シーンを保存", "save 上書き", "Ctrl+S", [] { SceneSerializer::GetInstance()->SaveCurrentScene(); });
+    add(Kind::Action, ICON_FA_SAVE, "シーンを保存", "save 上書き", "Ctrl+S", [] { SceneSerializer::GetInstance()->RequestSaveCurrentScene(); });
     add(Kind::Action, ICON_FA_DOWNLOAD, "名前を付けてシーンを保存", "save as 別名", "Ctrl+Shift+S", [] { SceneSerializer::GetInstance()->OpenSaveDialog(); });
     add(Kind::Action, ICON_FA_UPLOAD, "シーンを読み込む", "load open", "Ctrl+Shift+L", [] { SceneSerializer::GetInstance()->OpenLoadDialog(); });
     add(Kind::Action, ICON_FA_PLUS, "新規オブジェクト", "create new model", "Ctrl+Shift+N", [this] { pBaseObjectManager_->OpenObjectCreationModal(); });

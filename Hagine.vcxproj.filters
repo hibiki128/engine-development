@@ -259,6 +259,18 @@
     <Filter Include="Engine\utility\debug\imgui">
       <UniqueIdentifier>{0AB5C9BC-ECAA-B936-4C19-D9C0F509D850}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Engine\utility\debug\imgui\editor">
+      <UniqueIdentifier>{BEE8D7B1-94EB-4482-8A77-278464919A91}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Engine\utility\debug\imgui\gizmo">
+      <UniqueIdentifier>{C4701F66-FCE6-4556-8F59-9C058C9613B4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Engine\utility\debug\imgui\widget">
+      <UniqueIdentifier>{7FC7CE16-F33C-4EA0-A4FD-81A60A952E2B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Engine\utility\debug\imgui\window">
+      <UniqueIdentifier>{C33155AB-FE80-465E-8FEE-A15785F959AF}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Engine\utility\debug\leak">
       <UniqueIdentifier>{D4BC1873-DB13-6344-7A1F-DE7A9587C57C}</UniqueIdentifier>
     </Filter>
@@ -858,65 +870,68 @@
     <ClCompile Include="Engine\utility\debug\console\DebugConsole.cpp">
       <Filter>Engine\utility\debug\console</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\EditorAppearance.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\editor\EditorAppearance.cpp">
+      <Filter>Engine\utility\debug\imgui\editor</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\EditorAssetBrowser.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\window\EditorAssetBrowser.cpp">
+      <Filter>Engine\utility\debug\imgui\window</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\EditorCommandPalette.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\window\EditorCommandPalette.cpp">
+      <Filter>Engine\utility\debug\imgui\window</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\EditWidgets.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\widget\EditWidgets.cpp">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\GizmoTarget.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\gizmo\GizmoTarget.cpp">
+      <Filter>Engine\utility\debug\imgui\gizmo</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuiManager.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\editor\ImGuiManager.cpp">
+      <Filter>Engine\utility\debug\imgui\editor</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuiManagerSceneIcons.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\editor\ImGuiManagerSceneIcons.cpp">
+      <Filter>Engine\utility\debug\imgui\editor</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuiManagerSceneOverlay.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\editor\ImGuiManagerSceneOverlay.cpp">
+      <Filter>Engine\utility\debug\imgui\editor</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuiManagerShell.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\editor\ImGuiManagerShell.cpp">
+      <Filter>Engine\utility\debug\imgui\editor</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuiManagerTools.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\editor\ImGuiManagerTools.cpp">
+      <Filter>Engine\utility\debug\imgui\editor</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuiNotification.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\widget\ImGuiNotification.cpp">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuizmoManager.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\gizmo\ImGuizmoManager.cpp">
+      <Filter>Engine\utility\debug\imgui\gizmo</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuizmoManagerDraw.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\gizmo\ImGuizmoManagerDraw.cpp">
+      <Filter>Engine\utility\debug\imgui\gizmo</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuizmoManagerEdit.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\gizmo\ImGuizmoManagerEdit.cpp">
+      <Filter>Engine\utility\debug\imgui\gizmo</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuizmoManagerInspector.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\gizmo\ImGuizmoManagerInspector.cpp">
+      <Filter>Engine\utility\debug\imgui\gizmo</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuizmoManagerPlacement.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\gizmo\ImGuizmoManagerPlacement.cpp">
+      <Filter>Engine\utility\debug\imgui\gizmo</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuizmoManagerSelection.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\gizmo\ImGuizmoManagerSelection.cpp">
+      <Filter>Engine\utility\debug\imgui\gizmo</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ImGuizmoManagerUI.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\gizmo\ImGuizmoManagerUI.cpp">
+      <Filter>Engine\utility\debug\imgui\gizmo</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\SettingsPanel.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\widget\SettingsPanel.cpp">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
     </ClCompile>
-    <ClCompile Include="Engine\utility\debug\imgui\ShaderEditorWindow.cpp">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClCompile Include="Engine\utility\debug\imgui\widget\ConfirmDialog.cpp">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\utility\debug\imgui\window\ShaderEditorWindow.cpp">
+      <Filter>Engine\utility\debug\imgui\window</Filter>
     </ClCompile>
     <ClCompile Include="Engine\utility\debug\leak\D3DResourceLeakChecker.cpp">
       <Filter>Engine\utility\debug\leak</Filter>
@@ -1030,6 +1045,9 @@
       <Filter>Engine\utility\scene</Filter>
     </ClCompile>
     <ClCompile Include="Engine\utility\scene\SceneSerializer.cpp">
+      <Filter>Engine\utility\scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\utility\scene\ScenePoseTracker.cpp">
       <Filter>Engine\utility\scene</Filter>
     </ClCompile>
     <ClCompile Include="Engine\utility\scene\SceneTransition.cpp">
@@ -1592,50 +1610,53 @@
     <ClInclude Include="Engine\utility\debug\console\DebugConsole.h">
       <Filter>Engine\utility\debug\console</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\AssetDragDrop.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\widget\AssetDragDrop.h">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\DebugUIHelper.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\widget\DebugUIHelper.h">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\EditorAppearance.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\editor\EditorAppearance.h">
+      <Filter>Engine\utility\debug\imgui\editor</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\EditorAssetBrowser.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\window\EditorAssetBrowser.h">
+      <Filter>Engine\utility\debug\imgui\window</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\EditorCommandPalette.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\window\EditorCommandPalette.h">
+      <Filter>Engine\utility\debug\imgui\window</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\EditWidgets.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\widget\EditWidgets.h">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\ImGuiExtras.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\widget\ImGuiExtras.h">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\ImGuiManager.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\editor\ImGuiManager.h">
+      <Filter>Engine\utility\debug\imgui\editor</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\ImGuiManagerSceneOverlayInternal.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\editor\ImGuiManagerSceneOverlayInternal.h">
+      <Filter>Engine\utility\debug\imgui\editor</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\ImGuiNotification.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\widget\ImGuiNotification.h">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\ImGuizmoManager.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\gizmo\ImGuizmoManager.h">
+      <Filter>Engine\utility\debug\imgui\gizmo</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\ImGuizmoManagerInternal.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\gizmo\ImGuizmoManagerInternal.h">
+      <Filter>Engine\utility\debug\imgui\gizmo</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\SceneProjector.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\widget\SceneProjector.h">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\SettingsPanel.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\widget\SettingsPanel.h">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\utility\debug\imgui\ShaderEditorWindow.h">
-      <Filter>Engine\utility\debug\imgui</Filter>
+    <ClInclude Include="Engine\utility\debug\imgui\widget\ConfirmDialog.h">
+      <Filter>Engine\utility\debug\imgui\widget</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\utility\debug\imgui\window\ShaderEditorWindow.h">
+      <Filter>Engine\utility\debug\imgui\window</Filter>
     </ClInclude>
     <ClInclude Include="Engine\utility\debug\leak\D3DResourceLeakChecker.h">
       <Filter>Engine\utility\debug\leak</Filter>
@@ -1731,6 +1752,9 @@
       <Filter>Engine\utility\scene</Filter>
     </ClInclude>
     <ClInclude Include="Engine\utility\scene\SceneSerializer.h">
+      <Filter>Engine\utility\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\utility\scene\ScenePoseTracker.h">
       <Filter>Engine\utility\scene</Filter>
     </ClInclude>
     <ClInclude Include="Engine\utility\scene\SceneTransition.h">

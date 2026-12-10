@@ -8,12 +8,12 @@
 #include "model/material/Material.h"
 #include "object/Object3dInstancing.h"
 #include "scene/SceneManager.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <format>
 #include <icon/IconsFontAwesome5.h>
 #ifdef USE_IMGUI
-#include "utility/debug/imgui/AssetDragDrop.h"
+#include "utility/debug/imgui/widget/AssetDragDrop.h"
 #include <asset/AssetPath.h>
 #include <graphics/texture/TextureManager.h>
 #include <imgui_internal.h>

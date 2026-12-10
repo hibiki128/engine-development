@@ -1,6 +1,6 @@
 #include "ObjectGroupManager.h"
 #ifdef USE_IMGUI
-#include "debug/imgui/ImGuizmoManager.h"
+#include "debug/imgui/gizmo/ImGuizmoManager.h"
 #include <algorithm>
 #include <edit/undo/UndoRedoManager.h>
 #include <format>
@@ -8,8 +8,8 @@
 #include <imgui_stdlib.h>
 #include <object/base/BaseObject.h>
 #include <object/base/BaseObjectManager.h>
-#include <utility/debug/imgui/DebugUIHelper.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 #endif // USE_IMGUI
 
 namespace Hagine {

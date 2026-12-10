@@ -39,11 +39,14 @@ class GameParamHub
     /// </summary>
     struct Options
     {
-        float speed = 0.1f;             ///< ドラッグ速度
-        float min = 0.0f;               ///< 最小値（min==maxなら制限なし）
-        float max = 0.0f;               ///< 最大値
-        bool isColor = false;           ///< Vector4 を ColorEdit4 で表示する
-        std::function<void()> onChange; ///< 値変更時コールバック（省略可）
+        float speed = 0.1f;               ///< ドラッグ速度
+        float min = 0.0f;                 ///< 最小値（min==maxなら制限なし）
+        float max = 0.0f;                 ///< 最大値
+        bool isColor = false;             ///< Vector4 を ColorEdit4 で表示する
+        std::function<void()> onChange;   ///< 値変更時コールバック（省略可）
+        std::vector<std::string> choices; ///< int を選択肢で表示する（空なら数値）
+        bool slider = false;              ///< float を min〜max のスライダーで表示する
+        const char *format = nullptr;     ///< float の表示書式（省略時は既定）
     };
 
     /// <summary>

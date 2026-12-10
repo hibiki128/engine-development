@@ -18,12 +18,14 @@
 #include <object/group/ObjectGroupManager.h>
 #include <particle/gpu/ParticleCSSpawner.h>
 #include <render/target/RenderTextureManager.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ConfirmDialog.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
+#include "ScenePoseTracker.h"
 #ifdef USE_IMGUI
 #include <edit/undo/UndoRedoManager.h>
 #include <icon/IconsFontAwesome5.h>
 #include <imgui_stdlib.h>
-#include <utility/debug/imgui/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
 #endif // USE_IMGUI
 
 namespace Hagine {
@@ -31,29 +33,32 @@ namespace {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
-/// <summary>ファイルの先頭に書く目印。別の用途の JSON を間違えて読んだときに気づけるようにする</summary>
-constexpr const char *kFormatName = "HagineScene";
-
-/// <summary>jsons ルートからのシーンファイル置き場</summary>
-constexpr const char *kSceneFolder = "Scenes";
+constexpr const char *kFormatName = "HagineScene"; // ファイル形式の目印
+constexpr const char *kSceneFolder = "Scenes";     // シーンファイルの置き場（jsons ルートからの相対）
 
 const Vector4 kSuccessColor = {0.45f, 0.68f, 0.52f, 1.0f};
 const Vector4 kErrorColor = {0.90f, 0.40f, 0.36f, 1.0f};
 
-/// <summary>UTF-8 の文字列からパスを作る（シーン名に日本語が入っても壊れないように）</summary>
+/// <summary>
+/// UTF-8 文字列からパスを作成
+/// </summary>
 fs::path ToPath(const std::string &utf8)
 {
     return fs::path(std::u8string(utf8.begin(), utf8.end()));
 }
 
-/// <summary>パスを UTF-8 の文字列にする</summary>
+/// <summary>
+/// パスを UTF-8 文字列に変換
+/// </summary>
 std::string ToUtf8(const fs::path &path)
 {
     const std::u8string text = path.u8string();
     return std::string(text.begin(), text.end());
 }
 
-/// <summary>ファイル名に使えない文字を _ に置き換え、前後の空白を落とす</summary>
+/// <summary>
+/// ファイル名に使えない文字を _ に置換し、前後の空白を除去
+/// </summary>
 std::string SanitizeSceneName(const std::string &name)
 {
     std::string result;
@@ -74,8 +79,7 @@ std::string SanitizeSceneName(const std::string &name)
 }
 
 /// <summary>
-/// 一時ファイルへ書いてから置き換える。書いている途中で落ちても元のファイルは残る。
-/// 置き換える前の内容は .bak に1世代だけ残す
+/// 一時ファイル経由でファイルを置き換え（置き換え前の内容は .bak に1世代保存）
 /// </summary>
 /// <param name="path">書き込み先</param>
 /// <param name="text">中身</param>
@@ -107,7 +111,7 @@ bool WriteFileAtomically(const fs::path &path, const std::string &text, std::str
 
     if (fs::exists(path, error))
     {
-        // 残せなくても保存自体は続ける（バックアップは保険でしかない）
+        // バックアップの作成（失敗しても保存は継続）
         fs::path backupPath = path;
         backupPath += ".bak";
         fs::copy_file(path, backupPath, fs::copy_options::overwrite_existing, error);
@@ -125,7 +129,9 @@ bool WriteFileAtomically(const fs::path &path, const std::string &text, std::str
     return true;
 }
 
-/// <summary>JSON ファイルを読む。読めない・壊れている場合は理由を入れて nullopt</summary>
+/// <summary>
+/// シーンファイルを読み込み（読めなければ理由を入れて nullopt）
+/// </summary>
 std::optional<json> ReadJsonFile(const fs::path &path, std::string &outError)
 {
     std::ifstream in(path, std::ios::binary);
@@ -167,6 +173,28 @@ std::string SceneSerializer::CurrentSceneName()
     return SceneManager::GetInstance()->GetCurrentSceneName();
 }
 
+std::string SceneSerializer::SceneDataFolder(const std::string &category)
+{
+    const std::string sceneName = SanitizeSceneName(CurrentSceneName());
+    return sceneName.empty() ? category : category + "/" + sceneName;
+}
+
+std::string SceneSerializer::SceneDataReadFolder(const std::string &category, const std::string &fileName)
+{
+    const std::string sceneFolder = SceneDataFolder(category);
+    std::error_code error;
+    if (fs::is_regular_file(ToPath(AssetPath::Json(sceneFolder + "/" + fileName + ".json")), error))
+    {
+        return sceneFolder;
+    }
+    // シーンごとに分ける前の保存
+    if (fs::is_regular_file(ToPath(AssetPath::Json(category + "/" + fileName + ".json")), error))
+    {
+        return category;
+    }
+    return sceneFolder;
+}
+
 bool SceneSerializer::Exists(const std::string &sceneName) const
 {
     if (SanitizeSceneName(sceneName).empty())
@@ -188,7 +216,7 @@ std::vector<std::string> SceneSerializer::ListScenes() const
     }
     for (const fs::directory_entry &entry : fs::directory_iterator(folder, error))
     {
-        // .json だけを拾う（.json.tmp / .json.bak は拡張子が違うので入らない）
+        // .json だけを列挙
         if (entry.is_regular_file() && entry.path().extension() == ".json")
         {
             names.push_back(ToUtf8(entry.path().stem()));
@@ -198,7 +226,7 @@ std::vector<std::string> SceneSerializer::ListScenes() const
     return names;
 }
 
-bool SceneSerializer::Save(const std::string &sceneName)
+bool SceneSerializer::Save(const std::string &sceneName, bool keepStartPose)
 {
     const std::string name = SanitizeSceneName(sceneName);
     if (name.empty())
@@ -213,6 +241,11 @@ bool SceneSerializer::Save(const std::string &sceneName)
     document["version"] = kVersion;
     document["scene"] = name;
     document["objects"] = BaseObjectManager::GetInstance()->SerializeSceneObjects();
+    if (keepStartPose)
+    {
+        // エディタで動かしていない物はシーン開始時の姿勢
+        ScenePoseTracker::GetInstance()->ApplyStartPoses(document["objects"]);
+    }
     document["lights"] = LightGroup::GetInstance()->ToJson();
     document["attachments"] = AttachmentManager::GetInstance()->ToJson();
     document["particles"] = ParticleCSSpawner::GetInstance()->ToJson();
@@ -229,7 +262,7 @@ bool SceneSerializer::Save(const std::string &sceneName)
     }
     catch (const json::exception &e)
     {
-        // 名前などに壊れた UTF-8 が混ざっていると dump が投げる
+        // 不正な UTF-8 を含む場合
         Logger::Error(std::string("[Scene] JSON にできませんでした: ") + e.what());
         ImGuiNotification::Post("シーンを保存できませんでした（ログを確認してください）", kErrorColor);
         return false;
@@ -243,6 +276,7 @@ bool SceneSerializer::Save(const std::string &sceneName)
         ImGuiNotification::Post("シーンを保存できませんでした: " + error, kErrorColor);
         return false;
     }
+    ScenePoseTracker::GetInstance()->CommitSaved(BaseObjectManager::GetInstance()->GetObjects(), keepStartPose);
 
     Logger::Info("[Scene] 保存しました: " + filePath + " (オブジェクト " + std::to_string(objectCount) +
                  " 個・パーティクル " + std::to_string(particleCount) + " 個)");
@@ -262,7 +296,7 @@ bool SceneSerializer::SavePart(const std::string &sceneName, const std::string &
         return false;
     }
 
-    // 既存のファイルは指定の項目以外をそのまま残す
+    // 既存ファイルの読み込み（指定の項目以外は維持）
     const std::string filePath = FilePath(name);
     json document = json::object();
     std::string error;
@@ -341,6 +375,21 @@ bool SceneSerializer::Load(const std::string &sceneName)
     return LoadInternal(sceneName, true);
 }
 
+nlohmann::json SceneSerializer::LoadPart(const std::string &sceneName, const std::string &key) const
+{
+    if (!Exists(sceneName))
+    {
+        return json();
+    }
+    std::string error;
+    const std::optional<json> document = ReadJsonFile(ToPath(FilePath(sceneName)), error);
+    if (!document)
+    {
+        return json();
+    }
+    return document->value(key, json());
+}
+
 bool SceneSerializer::LoadIfExists(const std::string &sceneName)
 {
     if (!Exists(sceneName))
@@ -364,7 +413,7 @@ bool SceneSerializer::LoadInternal(const std::string &sceneName, bool notify)
         return false;
     }
 
-    // 先に全部読んで確かめてから置き換える。壊れたファイルで今の配置を消さないため
+    // ファイル全体の読み込みと検証
     std::string error;
     const std::optional<json> document = ReadJsonFile(ToPath(filePath), error);
     if (!document)
@@ -387,25 +436,24 @@ bool SceneSerializer::LoadInternal(const std::string &sceneName, bool notify)
     int createdCount = 0;
     int particleCount = 0;
     {
-        // 1体ごとの「追加しました」は人が押した操作ではないので止める（最後にまとめて1回知らせる）
+        // 個別の通知を抑制
         ImGuiNotification::ScopedMute mute;
-        // 描画テクスチャ（オブジェクトより先に作る）
+        // 描画テクスチャ（オブジェクトより先に生成）
         RenderTextureManager::GetInstance()->FromJson(document->value("renderTextures", json::array()));
         createdCount = BaseObjectManager::GetInstance()->DeserializeSceneObjects((*document)["objects"]);
         // グループの復元
         ObjectGroupManager::GetInstance()->FromJson(document->value("groups", json::array()));
         if (document->contains("lights"))
         {
-            // 光源はシーンをまたいで残るシングルトンなので、書いてあるときだけ置き換える
+            // 光源（項目があるときだけ置き換え）
             LightGroup::GetInstance()->FromJson((*document)["lights"]);
         }
         if (document->contains("attachments"))
         {
-            // リンクは名前で解決されるので、相手（光源・パーティクル）がこの後で作られても構わない
+            // 親子付け
             AttachmentManager::GetInstance()->FromJson((*document)["attachments"]);
         }
-        // パーティクルはオブジェクトと同じくシーンの物なので、書いていない（古い）ファイルでも
-        // 前に置いた保存対象は消してから出し直す
+        // パーティクル（項目が無くても保存対象は出し直し）
         particleCount = ParticleCSSpawner::GetInstance()->FromJson(document->value("particles", json::array()));
         if (document->contains("cameras"))
         {
@@ -424,13 +472,13 @@ bool SceneSerializer::LoadInternal(const std::string &sceneName, bool notify)
     return true;
 }
 
-void SceneSerializer::SaveCurrentScene()
+void SceneSerializer::SaveCurrentScene(bool keepStartPose)
 {
-    if (!Save(CurrentSceneName()))
+    if (!Save(CurrentSceneName(), keepStartPose))
     {
         return;
     }
-    // スプライトと UI アニメーションはシーンごとではなく全シーン共通の保存先を持っている
+    // スプライトと UI アニメーション（シーンファイルとは別の保存先）
     if (saveSprites_)
     {
         SpriteManager::GetInstance()->SaveAllSprites();
@@ -441,12 +489,31 @@ void SceneSerializer::SaveCurrentScene()
     }
 }
 
+void SceneSerializer::RequestSaveCurrentScene()
+{
+    ConfirmDialogDesc desc;
+    desc.title = "シーンを保存";
+    desc.message = std::format("シーン「{}」を保存しますか？", CurrentSceneName());
+    desc.buttons.push_back({"保存", [this] { SaveCurrentScene(true); }, ConfirmDialogStyle::Confirm});
+
+    // ゲームで動いた物があれば、今の位置で保存する選択肢も出す
+    const int moved = ScenePoseTracker::GetInstance()->CountMovedByGame(BaseObjectManager::GetInstance()->GetObjects());
+    if (moved > 0)
+    {
+        desc.message += std::format("\nゲームで動いた {} 個は開始時の位置で保存", moved);
+        desc.buttons.push_back({"今の位置で保存", [this] { SaveCurrentScene(false); }, ConfirmDialogStyle::Neutral});
+    }
+    ConfirmDialog::Open(std::move(desc));
+}
+
 #ifdef USE_IMGUI
 namespace {
 constexpr const char *kSavePopup = "シーン保存##SceneSerializer";
 constexpr const char *kLoadPopup = "シーン読み込み##SceneSerializer";
 
-/// <summary>ファイルの更新日時を「10/02 12:34」の形にする</summary>
+/// <summary>
+/// ファイルの更新日時を「10/02 12:34」の形式に変換
+/// </summary>
 std::string FormatModifiedTime(const fs::path &path)
 {
     std::error_code error;
@@ -483,7 +550,7 @@ void SceneSerializer::DrawImGui()
     if (requestOpenSave_)
     {
         requestOpenSave_ = false;
-        // 上書き保存が大半なので、今のシーン名を初期値にする
+        // 今のシーン名を初期値に設定
         saveNameBuffer_ = CurrentSceneName();
         ImGui::OpenPopup(kSavePopup);
     }
@@ -501,7 +568,7 @@ void SceneSerializer::DrawImGui()
 void SceneSerializer::DrawSaveDialog()
 {
     ImGui::SetNextWindowSizeConstraints(ImVec2(460.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
-    ImGui::SetNextWindowBgAlpha(1.0f); // 後ろの窓が透けると文字が重なって読めない
+    ImGui::SetNextWindowBgAlpha(1.0f); // 背景を不透明に
     if (!ImGui::BeginPopupModal(kSavePopup, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         return;
@@ -517,7 +584,7 @@ void SceneSerializer::DrawSaveDialog()
     }
     ImGui::InputTextWithHint("##sceneName", "シーン名", &saveNameBuffer_);
 
-    // 保存先と、上書きかどうか
+    // 保存先と上書きの有無
     ImGui::PushStyleColor(ImGuiCol_Text, DebugTheme::kTextDim);
     ImGui::TextWrapped("保存先: %s", targetName.empty() ? "（シーン名を入れてください）" : FilePath(targetName).c_str());
     ImGui::PopStyleColor();
@@ -542,15 +609,14 @@ void SceneSerializer::DrawSaveDialog()
     }
 
     ImGui::Separator();
-    ImGui::TextDisabled("一緒に保存する（どちらも全シーン共通の保存先）");
+    ImGui::TextDisabled("一緒に保存する");
     ImGui::Checkbox("スプライト", &saveSprites_);
     ImGui::SameLine();
     ImGui::Checkbox("UIアニメーション", &saveUIAnimation_);
     ImGui::Separator();
 
     const bool canSave = !targetName.empty();
-    // 開いた最初のフレームの Enter は無視する（コマンドパレットで Enter を押して開いたとき、
-    // その同じ Enter で確認する間もなく保存されてしまうため）
+    // 開いた最初のフレームの Enter は無視
     const bool enterPressed = !ImGui::IsWindowAppearing() &&
                               (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
     const bool savePressed = canSave ? ConfirmButton(ICON_FA_SAVE " 保存", ImVec2(140, 0))
@@ -582,7 +648,7 @@ void SceneSerializer::DrawSaveTargetList()
 {
     BaseObjectManager *manager = BaseObjectManager::GetInstance();
 
-    // 所有オブジェクトを階層どおりに並べる。ゲーム側の物は数だけ出す
+    // 所有オブジェクトを階層順に並べ、ゲーム側の物は数だけ表示
     std::vector<BaseObject *> roots;
     std::vector<std::string> gameObjects;
     int saveCount = 0;
@@ -633,7 +699,7 @@ void SceneSerializer::DrawSaveTargetList()
         }
     }
 
-    // 一覧（チェックを外した物は子ごと保存されない）
+    // 保存対象の一覧（チェックを外した物は子ごと除外）
     ImGui::BeginChild("##sceneSaveTargets", ImVec2(0.0f, 220.0f), ImGuiChildFlags_Borders);
     if (roots.empty())
     {
@@ -642,7 +708,7 @@ void SceneSerializer::DrawSaveTargetList()
     std::function<void(BaseObject *, bool)> drawNode = [&](BaseObject *obj, bool parentSaved) {
         ImGui::PushID(obj);
         bool shouldSave = obj->GetShouldSave();
-        // 親を保存しないなら子は書かれない。チェックは触れるが薄く出して分かるようにする
+        // 親を保存しない子は薄く表示
         if (!parentSaved)
         {
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
@@ -715,7 +781,7 @@ void SceneSerializer::RefreshLoadList()
         {
             info.objectCount = static_cast<int>((*document)["objects"].size());
         }
-        // 今のシーンのファイルを最初から選んでおく（読み直しが一番多い）
+        // 今のシーンのファイルを初期選択
         if (name == currentScene)
         {
             loadSelected_ = static_cast<int>(loadList_.size());
@@ -727,7 +793,7 @@ void SceneSerializer::RefreshLoadList()
 void SceneSerializer::DrawLoadDialog()
 {
     ImGui::SetNextWindowSizeConstraints(ImVec2(460.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
-    ImGui::SetNextWindowBgAlpha(1.0f); // 後ろの窓が透けると文字が重なって読めない
+    ImGui::SetNextWindowBgAlpha(1.0f); // 背景を不透明に
     if (!ImGui::BeginPopupModal(kLoadPopup, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         return;
@@ -759,7 +825,7 @@ void SceneSerializer::DrawLoadDialog()
             }
             if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
             {
-                doubleClicked = true; // 行のダブルクリックでそのまま読み込む
+                doubleClicked = true; // ダブルクリックで読み込み
             }
             ImGui::TableNextColumn();
             if (info.objectCount >= 0)
@@ -777,7 +843,7 @@ void SceneSerializer::DrawLoadDialog()
     }
     ImGui::EndChild();
 
-    ImGui::TextDisabled("一緒に読み込む（どちらも全シーン共通の保存先）");
+    ImGui::TextDisabled("一緒に読み込む");
     ImGui::Checkbox("スプライト", &loadSprites_);
     ImGui::SameLine();
     ImGui::Checkbox("UIアニメーション", &loadUIAnimation_);
@@ -802,7 +868,7 @@ void SceneSerializer::DrawLoadDialog()
             {
                 UIAnimator::GetInstance()->Load();
             }
-            // 読み込む前の配置を指した Undo 履歴は、置き換えた後では意味を持たない
+            // Undo 履歴を破棄
             UndoRedoManager::GetInstance()->Clear();
             ImGui::CloseCurrentPopup();
         }

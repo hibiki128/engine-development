@@ -3,8 +3,9 @@
 #include "../SpriteManager.h"
 #include "WinApp.h"
 #include "imgui.h"
-#include "utility/debug/imgui/AssetDragDrop.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/AssetDragDrop.h"
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <asset/AssetPath.h>
 #include <graphics/texture/TextureManager.h>
 #include <imgui_stdlib.h>
@@ -262,22 +263,26 @@ void BubbleManager::DrawEditor()
     // 保存・読み直し
     if (ImGui::Button(dirty_ ? "保存 *" : "保存"))
     {
-        if (library.Save())
-        {
-            dirty_ = false;
-            ImGuiNotification::Post("吹き出しを保存しました: " + BubbleLibrary::FilePath());
-        }
-        else
-        {
-            ImGuiNotification::Post("吹き出しを保存できませんでした", {0.85f, 0.42f, 0.42f, 1.0f});
-        }
+        ConfirmDialog::AskSave("吹き出し", [this] {
+            if (GetLibrary().Save())
+            {
+                dirty_ = false;
+                ImGuiNotification::Post("吹き出しを保存しました: " + BubbleLibrary::FilePath());
+            }
+            else
+            {
+                ImGuiNotification::Post("吹き出しを保存できませんでした", {0.85f, 0.42f, 0.42f, 1.0f});
+            }
+        });
     }
     ImGui::SameLine();
     if (ImGui::Button("読み直す"))
     {
-        library.Load();
-        dirty_ = false;
-        previewSignature_.clear();
+        ConfirmDialog::AskRevert("保存した吹き出しを読み直しますか？", "読み直す", [this] {
+            GetLibrary().Load();
+            dirty_ = false;
+            previewSignature_.clear();
+        });
     }
     ImGui::SameLine();
     if (ImGui::Button("表示中を全部消す"))

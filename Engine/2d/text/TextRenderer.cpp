@@ -11,9 +11,7 @@
 #ifdef USE_IMGUI
 #include <imgui.h>
 #endif // USE_IMGUI
-#include <string/StringUtility.h>
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -22,7 +20,7 @@
 
 namespace Hagine {
 const std::string TextRenderer::kSaveFolderRelative = "Text";
-// LoadTexture が引く相対パス("Text/...")と同じルートへ保存されるよう AssetPath 経由で解決する。
+// LoadTexture と同じルートへ保存するため AssetPath で解決
 const std::string TextRenderer::kSaveFolder = AssetPath::Image(TextRenderer::kSaveFolderRelative);
 
 // --------------------------------------------------------------------------
@@ -30,8 +28,7 @@ const std::string TextRenderer::kSaveFolder = AssetPath::Image(TextRenderer::kSa
 // --------------------------------------------------------------------------
 
 /// <summary>
-/// コードポイントをUTF-8文字列に変換する。
-/// サロゲートペアを構成する必要があるBMP外文字にも対応する。
+/// コードポイントを UTF-8 文字列に変換（BMP 外の文字にも対応）
 /// </summary>
 static std::string CodepointToUtf8(uint32_t codepoint)
 {
@@ -44,7 +41,7 @@ static std::string CodepointToUtf8(uint32_t codepoint)
     }
     else
     {
-        // BMP外文字はUTF-16サロゲートペアとしてエンコードする
+        // BMP 外の文字はサロゲートペアに変換
         const uint32_t cp = codepoint - 0x10000;
         wBuf[0] = static_cast<wchar_t>(0xD800 + (cp >> 10));
         wBuf[1] = static_cast<wchar_t>(0xDC00 + (cp & 0x3FF));
@@ -56,8 +53,7 @@ static std::string CodepointToUtf8(uint32_t codepoint)
 }
 
 /// <summary>
-/// UTF-8文字列をコードポイントの配列に変換する。
-/// サロゲートペア（BMP外文字）にも対応する。
+/// UTF-8 文字列をコードポイントの配列に変換（サロゲートペアにも対応）
 /// </summary>
 static std::vector<uint32_t> Utf8ToCodepoints(const std::string &utf8)
 {
@@ -80,6 +76,15 @@ static std::vector<uint32_t> Utf8ToCodepoints(const std::string &utf8)
     return codepoints;
 }
 
+/// <summary>
+/// フォントキー（"ファイル名_サイズ"）からファイル名を取得
+/// </summary>
+static std::string FontFileOf(const std::string &fontKey)
+{
+    const size_t separator = fontKey.rfind('_');
+    return separator == std::string::npos ? fontKey : fontKey.substr(0, separator);
+}
+
 // --------------------------------------------------------------------------
 // 公開メソッド
 // --------------------------------------------------------------------------
@@ -94,20 +99,65 @@ void TextRenderer::CreateTextSprite(
     float outlineThickness,
     Vector4 outlineColor)
 {
-    // 同名スプライトが存在する場合は再生成のために先に削除する
-    if (SpriteManager::GetInstance()->GetSprite(spriteName) != nullptr)
+    const std::string relPath = RenderTextToFile(spriteName, text, fontKey, outlineEnabled, outlineThickness, outlineColor);
+    if (relPath.empty())
     {
-        SpriteManager::GetInstance()->UnregisterSprite(spriteName);
+        return;
     }
 
-    // テキストをPNGとして保存し、TextureManagerへロードして相対パスを受け取る
-    const std::string relPath = RenderTextToFile(spriteName, text, fontKey, outlineEnabled, outlineThickness, outlineColor);
-
-    // SpriteManagerにスプライトとして登録する
+    // 同名スプライトは置き換え
+    SpriteManager *spriteManager = SpriteManager::GetInstance();
+    if (spriteManager->GetSprite(spriteName) != nullptr)
+    {
+        spriteManager->UnregisterSprite(spriteName);
+    }
     SpriteTransform transform;
     transform.position = position;
     transform.color = color;
-    SpriteManager::GetInstance()->RegisterSprite(spriteName, relPath, transform);
+    spriteManager->RegisterSprite(spriteName, relPath, transform);
+
+    // 作り直し用に作成設定を記録
+    if (SpriteData *sprite = spriteManager->GetSprite(spriteName))
+    {
+        sprite->textSource.text = text;
+        sprite->textSource.font = FontFileOf(fontKey);
+        sprite->textSource.outlineEnabled = outlineEnabled;
+        sprite->textSource.outlineThickness = outlineThickness;
+        sprite->textSource.outlineColor = outlineColor;
+    }
+}
+
+bool TextRenderer::RebakeTextSprite(const std::string &spriteName, const TextSpriteSource &source, bool keepScale)
+{
+    SpriteData *sprite = SpriteManager::GetInstance()->GetSprite(spriteName);
+    TextureManager *textureManager = TextureManager::GetInstance();
+    const std::string fontKey = textureManager->FindFontKey(source.font);
+    if (!sprite || !sprite->sprite || source.text.empty() || fontKey.empty())
+    {
+        return false;
+    }
+
+    // 拡大率の維持用に作り直す前の画像の大きさを保持
+    const DirectX::TexMetadata &oldMetadata = textureManager->GetMetaData(sprite->textureFilePath);
+    const Vector2 oldTexture = {static_cast<float>(oldMetadata.width), static_cast<float>(oldMetadata.height)};
+    const Vector2 oldSize = sprite->sprite->GetSize();
+
+    const std::string relPath = RenderTextToFile(spriteName, source.text, fontKey, source.outlineEnabled,
+                                                 source.outlineThickness, source.outlineColor);
+    if (relPath.empty())
+    {
+        return false;
+    }
+    sprite->textureFilePath = relPath;
+    sprite->sprite->SetTexturePath(relPath);
+    sprite->textSource = source;
+
+    if (keepScale && oldTexture.x > 0.0f && oldTexture.y > 0.0f)
+    {
+        const Vector2 newTexture = sprite->sprite->GetSize();
+        sprite->sprite->SetSize({oldSize.x * newTexture.x / oldTexture.x, oldSize.y * newTexture.y / oldTexture.y});
+    }
+    return true;
 }
 
 void TextRenderer::CreateCharacterAtlasSprite(
@@ -122,30 +172,31 @@ void TextRenderer::CreateCharacterAtlasSprite(
     float outlineThickness,
     Vector4 outlineColor)
 {
-    // 同名スプライトが存在する場合は再生成のために先に削除する
-    if (SpriteManager::GetInstance()->GetSprite(spriteName) != nullptr)
-    {
-        SpriteManager::GetInstance()->UnregisterSprite(spriteName);
-    }
-
-    // 入力文字列をコードポイント列に変換する
     const std::vector<uint32_t> codepoints = Utf8ToCodepoints(chars);
     if (codepoints.empty())
     {
         return;
     }
 
-    // アトラステクスチャをPNGとして保存し、TextureManagerへロードして相対パスを受け取る
     const std::string relPath = RenderCharacterAtlasToFile(
         spriteName, codepoints, fontKey,
         cellWidth, cellHeight,
         outlineEnabled, outlineThickness, outlineColor);
+    if (relPath.empty())
+    {
+        return;
+    }
 
-    // SpriteManagerにスプライトとして登録する
+    // 同名スプライトは置き換え
+    SpriteManager *spriteManager = SpriteManager::GetInstance();
+    if (spriteManager->GetSprite(spriteName) != nullptr)
+    {
+        spriteManager->UnregisterSprite(spriteName);
+    }
     SpriteTransform transform;
     transform.position = position;
     transform.color = color;
-    SpriteManager::GetInstance()->RegisterSprite(spriteName, relPath, transform);
+    spriteManager->RegisterSprite(spriteName, relPath, transform);
 }
 
 void TextRenderer::UpdateImGui()
@@ -162,7 +213,7 @@ void TextRenderer::UpdateImGui()
 void TextRenderer::DrawImGuiContents()
 {
 #ifdef USE_IMGUI
-    // 作成モードを RadioButton で切り替える（くすみ緑のアクセント）
+    // 作成モードの切り替え
     ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(0.45f, 0.68f, 0.52f, 1.0f));
     ImGui::RadioButton("テキストスプライト", &imguiMode_, 0);
     ImGui::SameLine();
@@ -208,9 +259,7 @@ void TextRenderer::DrawImGuiContents()
             ImGui::TextDisabled("フォントがありません。TextureManager::LoadFontTexture()を呼んでください。");
         }
 
-        // --- フォントの解像度 ---
-        // ここで焼いたピクセル数が、そのまま生成される文字画像の高さになる。
-        // 画面で拡大して使うなら大きく取っておくとぼやけない
+        // フォントの解像度（焼いたサイズが文字画像の高さ）
         if (!fontKeys.empty())
         {
             ImGui::SeparatorText("フォントの解像度");
@@ -220,7 +269,7 @@ void TextRenderer::DrawImGuiContents()
                 TextureManager::GetInstance()->GetFontData(selectedKey);
             const int currentSize = selectedFont ? static_cast<int>(selectedFont->fontSize) : 0;
 
-            // 選んでいるフォントが変わったら、入力欄も今のサイズへ合わせ直す
+            // フォントが変わったら入力欄を今のサイズに合わせる
             if (imguiFontSizeSource_ != selectedKey)
             {
                 imguiFontSizeSource_ = selectedKey;
@@ -236,13 +285,13 @@ void TextRenderer::DrawImGuiContents()
 
             if (ImGui::Button("このサイズで焼き直す"))
             {
-                // キーは "<ファイル名>_<サイズ>"。最後の '_' より前がファイル名
+                // キーは "<ファイル名>_<サイズ>"（最後の '_' より前がファイル名）
                 const size_t separator = selectedKey.rfind('_');
                 if (separator != std::string::npos)
                 {
                     TextureManager::GetInstance()->ReloadFontTexture(
                         selectedKey.substr(0, separator), static_cast<float>(imguiFontSize_));
-                    imguiFontSizeSource_.clear(); // キーが変わるので次のフレームで取り直す
+                    imguiFontSizeSource_.clear(); // キーが変わるため次のフレームで取り直し
                 }
             }
             ImGui::SameLine();
@@ -273,7 +322,7 @@ void TextRenderer::DrawImGuiContents()
             ImGui::EndDisabled();
         }
 
-        // 入力欄の下にプレビューを表示する
+        // プレビュー
         DrawPreview(0, fontKeys.empty() ? std::string() : fontKeys[imguiFontIndex_]);
 
         ImGui::Separator();
@@ -305,9 +354,7 @@ void TextRenderer::DrawImGuiContents()
     }
 
     // ================================================================
-    // アトラススプライト作成
-    // 全文字を1枚のテクスチャに固定セルで横並びに配置する
-    // UV操作による文字の切り出しは呼び出し側で行う
+    // アトラススプライト作成（UV で1文字ずつ切り出して使用）
     // ================================================================
     if (imguiMode_ == 1)
     {
@@ -348,7 +395,7 @@ void TextRenderer::DrawImGuiContents()
         ImGui::DragInt("セル幅 (px)", &imguiAtlasCellWidth_, 1.0f, 8, 512);
         ImGui::DragInt("セル高さ (px)", &imguiAtlasCellHeight_, 1.0f, 8, 512);
 
-        // 生成されるテクスチャサイズをプレビュー表示する
+        // 生成される画像の大きさ
         const int charCount = static_cast<int>(strlen(imguiAtlasChars_));
         ImGui::TextDisabled(
             "生成テクスチャサイズ: %d x %d px (%d 文字)",
@@ -376,7 +423,7 @@ void TextRenderer::DrawImGuiContents()
             ImGui::EndDisabled();
         }
 
-        // 入力欄の下にプレビューを表示する
+        // プレビュー
         DrawPreview(1, fontKeys.empty() ? std::string() : fontKeys[imguiAtlasFontIndex_]);
 
         ImGui::Separator();
@@ -418,7 +465,7 @@ void TextRenderer::DrawImGuiContents()
 #ifdef USE_IMGUI
 void TextRenderer::DrawPreview(int mode, const std::string &fontKey)
 {
-    // 文字色をプレビューへ焼き込む（実際の描画はスプライトの色乗算に相当するため見た目が一致する）
+    // 文字色をプレビューへ乗算（スプライトの色乗算と同じ見た目）
     auto applyTint = [](std::vector<uint8_t> &rgba, const float col[4]) {
         const float r = std::clamp(col[0], 0.0f, 1.0f);
         const float g = std::clamp(col[1], 0.0f, 1.0f);
@@ -433,7 +480,7 @@ void TextRenderer::DrawPreview(int mode, const std::string &fontKey)
         }
     };
 
-    // 画像をウィンドウ幅・一定高さに収めて等比表示する
+    // 窓の幅と一定の高さに収めて等比表示
     auto drawImage = [](D3D12_GPU_DESCRIPTOR_HANDLE handle, int w, int h) {
         if (handle.ptr == 0 || w <= 0 || h <= 0)
         {
@@ -450,7 +497,7 @@ void TextRenderer::DrawPreview(int mode, const std::string &fontKey)
         const float s = std::min(sx, sy);
         dispW *= s;
         dispH *= s;
-        // 透明部分が分かるよう枠付きで表示する
+        // 透明部分が分かるよう枠付きで表示
         ImGui::Image(static_cast<ImTextureID>(handle.ptr), ImVec2(dispW, dispH),
                      ImVec2(0, 0), ImVec2(1, 1));
         ImGui::GetWindowDrawList()->AddRect(
@@ -462,7 +509,7 @@ void TextRenderer::DrawPreview(int mode, const std::string &fontKey)
 
     if (mode == 0)
     {
-        // 入力シグネチャ（テキスト・フォント・色・アウトライン設定）が変わったときだけ再生成する
+        // 入力（文章・フォント・色・縁取り）が変わったときだけ再生成
         std::string sig = std::string(imguiText_) + "|" + fontKey + "|" +
                           std::to_string(imguiColor_[0]) + "," + std::to_string(imguiColor_[1]) + "," +
                           std::to_string(imguiColor_[2]) + "," + std::to_string(imguiColor_[3]) + "|" +
@@ -561,9 +608,7 @@ std::vector<uint8_t> TextRenderer::BuildTextRGBA(
     const TextureManager::FontData *fontData = TextureManager::GetInstance()->GetFontData(fontKey);
     if (fontData == nullptr || fontData->ttfBuffer == nullptr)
     {
-        // ここで落ちるのはたいてい「LoadFontTexture に渡したサイズ」と
-        // 「使う側が組み立てたキーのサイズ」が食い違っているとき。
-        // 呼び出し側からは原因が見えないので、キー名をそのまま出しておく
+        // LoadFontTexture のサイズとキーのサイズの不一致が主な原因のためキー名を出力
         Logger::Error("Font not loaded for key: \"" + fontKey +
                       "\". LoadFontTexture() のサイズと、キーを作るときのサイズが一致しているか確認すること");
         return {};
@@ -583,28 +628,9 @@ std::vector<uint8_t> TextRenderer::BuildTextRGBA(
     int maxAscent = static_cast<int>(std::round(ascent * scale));
     int maxDescent = static_cast<int>(std::round(-descent * scale));
 
-    // StringUtilityを使ってUTF-8(std::string)からUTF-16(std::wstring)へ変換
-    std::wstring wText = StringUtility::ConvertString(text);
+    const std::vector<uint32_t> codepoints = Utf8ToCodepoints(text);
 
-    // std::wstring からコードポイントの配列を抽出（サロゲートペア対応）
-    std::vector<uint32_t> codepoints;
-    for (size_t i = 0; i < wText.length(); ++i)
-    {
-        uint32_t cp = static_cast<uint32_t>(wText[i]);
-        // 絵文字や一部の難しい漢字など（サロゲートペア）の処理
-        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < wText.length())
-        {
-            uint32_t low = static_cast<uint32_t>(wText[i + 1]);
-            if (low >= 0xDC00 && low <= 0xDFFF)
-            {
-                cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
-                ++i;
-            }
-        }
-        codepoints.push_back(cp);
-    }
-
-    // テクスチャの全体横幅を計算する
+    // 画像全体の横幅を計算
     float totalWidth = 0.0f;
     for (size_t i = 0; i < codepoints.size(); ++i)
     {
@@ -618,7 +644,7 @@ std::vector<uint8_t> TextRenderer::BuildTextRGBA(
         }
     }
 
-    // アウトライン有効時はその太さ分のパディングを上下左右に付加してクリッピングを防ぐ
+    // 縁取りが切れないよう太さ分の余白を上下左右に追加
     const int outlinePad = outlineEnabled ? static_cast<int>(std::ceil(outlineThickness)) : 0;
 
     const int texWidth = std::max(1, static_cast<int>(std::ceil(totalWidth)) + outlinePad * 2);
@@ -626,7 +652,7 @@ std::vector<uint8_t> TextRenderer::BuildTextRGBA(
 
     std::vector<uint8_t> pixels(static_cast<size_t>(texWidth * texHeight * 4), 0);
 
-    // 各文字をビットマップ化してピクセルバッファに書き込む
+    // 各文字をビットマップにしてピクセル列へ書き込み
     float cursorX = static_cast<float>(outlinePad);
     for (size_t i = 0; i < codepoints.size(); ++i)
     {
@@ -641,7 +667,7 @@ std::vector<uint8_t> TextRenderer::BuildTextRGBA(
         int glyphW = x1 - x0;
         int glyphH = y1 - y0;
 
-        // パディングを考慮したグリフの描画先座標を計算する
+        // 余白を含めたグリフの描画先
         int dstX = static_cast<int>(std::round(cursorX)) + x0;
         int dstY = maxAscent + y0 + outlinePad;
 
@@ -679,35 +705,32 @@ std::vector<uint8_t> TextRenderer::BuildTextRGBA(
         }
     }
 
-    // アウトライン処理:
-    // グリフが描画済みのピクセルバッファに対して膨張処理（ダイレーション）を行い、
-    // グリフの外周に指定した太さ・色のアウトラインを合成する
+    // 縁取り（グリフを膨張させて外周に色を合成）
     if (outlineEnabled && outlineThickness > 0.0f)
     {
         const int radius = static_cast<int>(std::ceil(outlineThickness));
 
-        // アウトラインピクセルを格納するバッファ（alpha のみ判定に使用）
+        // 縁取りになるピクセルの印
         std::vector<uint8_t> outlineMask(static_cast<size_t>(texWidth * texHeight), 0);
 
-        // グリフが存在しないピクセルに対して近傍探索を行い、
-        // 半径 outlineThickness 以内にグリフピクセルがあればアウトライン候補とする
+        // 半径 outlineThickness 以内にグリフがある空きピクセルを縁取りの候補に設定
         for (int y = 0; y < texHeight; ++y)
         {
             for (int x = 0; x < texWidth; ++x)
             {
                 const int selfIdx = (y * texWidth + x) * 4;
 
-                // グリフが描画済みの箇所はアウトライン不要
+                // グリフの上は縁取り不要
                 if (pixels[selfIdx + 3] > 0)
                     continue;
 
-                // 近傍ピクセルをサーチして半径内にグリフが存在するか確認
+                // 半径内のグリフを探索
                 bool hasNeighbor = false;
                 for (int dy = -radius; dy <= radius && !hasNeighbor; ++dy)
                 {
                     for (int dx = -radius; dx <= radius && !hasNeighbor; ++dx)
                     {
-                        // 円形マスクにするため距離チェック
+                        // 円形にするため距離で判定
                         const float dist = std::sqrt(static_cast<float>(dx * dx + dy * dy));
                         if (dist > outlineThickness)
                             continue;
@@ -730,8 +753,7 @@ std::vector<uint8_t> TextRenderer::BuildTextRGBA(
             }
         }
 
-        // アウトライン色をベースピクセルバッファに書き込む
-        // グリフが存在しないピクセルにのみ上書きすることで、文字の上にはみ出さないようにする
+        // 縁取りの色を書き込み（グリフの上は上書きしない）
         const uint8_t outR = static_cast<uint8_t>(std::clamp(outlineColor.x, 0.0f, 1.0f) * 255.0f);
         const uint8_t outG = static_cast<uint8_t>(std::clamp(outlineColor.y, 0.0f, 1.0f) * 255.0f);
         const uint8_t outB = static_cast<uint8_t>(std::clamp(outlineColor.z, 0.0f, 1.0f) * 255.0f);
@@ -745,7 +767,7 @@ std::vector<uint8_t> TextRenderer::BuildTextRGBA(
                     continue;
 
                 const int idx = (y * texWidth + x) * 4;
-                // グリフピクセルは上書きしない
+                // グリフの上は上書きしない
                 if (pixels[idx + 3] > 0)
                     continue;
 
@@ -772,42 +794,44 @@ std::string TextRenderer::RenderTextToFile(
 {
     int texWidth = 0;
     int texHeight = 0;
-    std::vector<uint8_t> pixels = BuildTextRGBA(text, fontKey, outlineEnabled, outlineThickness, outlineColor, texWidth, texHeight);
-    assert(!pixels.empty());
+    const std::vector<uint8_t> pixels = BuildTextRGBA(text, fontKey, outlineEnabled, outlineThickness, outlineColor, texWidth, texHeight);
+    return SavePng(spriteName, pixels, texWidth, texHeight);
+}
 
-    // DirectXTex による PNG 保存処理
+std::string TextRenderer::SavePng(const std::string &spriteName, const std::vector<uint8_t> &pixels, int width, int height)
+{
+    if (pixels.empty() || width <= 0 || height <= 0)
+    {
+        return {};
+    }
     EnsureOutputDirectory();
 
     DirectX::ScratchImage scratchImage;
-    HRESULT hr = scratchImage.Initialize2D(
-        DXGI_FORMAT_R8G8B8A8_UNORM,
-        static_cast<size_t>(texWidth),
-        static_cast<size_t>(texHeight),
-        1, 1);
-    assert(SUCCEEDED(hr));
-
+    if (FAILED(scratchImage.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM,
+                                         static_cast<size_t>(width), static_cast<size_t>(height), 1, 1)))
+    {
+        return {};
+    }
     const DirectX::Image *img = scratchImage.GetImages();
-    for (int y = 0; y < texHeight; ++y)
+    for (int y = 0; y < height; ++y)
     {
         std::memcpy(
             img->pixels + y * img->rowPitch,
-            pixels.data() + y * texWidth * 4,
-            static_cast<size_t>(texWidth * 4));
+            pixels.data() + static_cast<size_t>(y) * width * 4,
+            static_cast<size_t>(width) * 4);
     }
 
     const std::string fileName = spriteName + ".png";
-    const std::string filePath = kSaveFolder + "/" + fileName;
+    const std::wstring filePath = StringUtility::ConvertString(kSaveFolder + "/" + fileName);
+    if (FAILED(DirectX::SaveToWICFile(*img, DirectX::WIC_FLAGS_NONE, GUID_ContainerFormatPng, filePath.c_str())))
+    {
+        Logger::Error("Failed to save text image: \"" + fileName + "\".");
+        return {};
+    }
+
+    // 起動時に読み込んだ前回の PNG を置き換えるため読み直し
     const std::string loadPath = kSaveFolderRelative + "/" + fileName;
-
-    const std::wstring wFilePath = StringUtility::ConvertString(filePath);
-    hr = DirectX::SaveToWICFile(*img, DirectX::WIC_FLAGS_NONE,
-                                GUID_ContainerFormatPng, wFilePath.c_str());
-    assert(SUCCEEDED(hr));
-
-    // 起動時の LoadAllTextures が前回のPNGを読み込んでいることがあるので、
-    // 作り直した内容を必ず反映させるために読み直す
     TextureManager::GetInstance()->ReloadTexture(loadPath);
-
     return loadPath;
 }
 
@@ -850,14 +874,12 @@ std::vector<uint8_t> TextRenderer::BuildCharacterAtlasRGBA(
     const int scaledDescent = static_cast<int>(std::round(-descent * scale));
     const int textBlockHeight = scaledAscent + scaledDescent;
 
-    // アウトライン半径分をセル内側に余白として確保する
-    // これによりグリフ端のアウトラインがセル境界でクリップされることを防ぐ
+    // 縁取りがセルの端で切れないよう半径分の余白を確保
     const int outlineRadius = outlineEnabled ? static_cast<int>(std::ceil(outlineThickness)) : 0;
     const int effectiveCellWidth = cellWidth - outlineRadius * 2;
     const int effectiveCellHeight = cellHeight - outlineRadius * 2;
 
-    // セル内でのベースラインY座標（垂直中央揃え）
-    // アウトライン余白を起点にして、有効描画領域内でフォントブロックを中央配置する
+    // セル内のベースライン（余白の内側で上下中央揃え）
     const int verticalOffset = outlineRadius + std::max(0, (effectiveCellHeight - textBlockHeight) / 2);
     const int baselineY = verticalOffset + scaledAscent;
 
@@ -865,10 +887,10 @@ std::vector<uint8_t> TextRenderer::BuildCharacterAtlasRGBA(
     const int atlasWidth = cellWidth * numChars;
     const int atlasHeight = cellHeight;
 
-    // アトラス全体のピクセルバッファ（RGBA, 全て透明で初期化）
+    // アトラス全体のピクセル列（透明で初期化）
     std::vector<uint8_t> atlasPixels(static_cast<size_t>(atlasWidth * atlasHeight * 4), 0);
 
-    // アウトライン色を事前にバイト値に変換しておく
+    // 縁取りの色をバイト値に変換
     const uint8_t outR = static_cast<uint8_t>(std::clamp(outlineColor.x, 0.0f, 1.0f) * 255.0f);
     const uint8_t outG = static_cast<uint8_t>(std::clamp(outlineColor.y, 0.0f, 1.0f) * 255.0f);
     const uint8_t outB = static_cast<uint8_t>(std::clamp(outlineColor.z, 0.0f, 1.0f) * 255.0f);
@@ -882,23 +904,22 @@ std::vector<uint8_t> TextRenderer::BuildCharacterAtlasRGBA(
         stbtt_GetCodepointHMetrics(&fontInfo, cp, &advanceWidth, &leftSideBearing);
         const float glyphAdvance = advanceWidth * scale;
 
-        // グリフのバウンディングボックスをスケール済みで取得する
+        // グリフの矩形（スケール済み）
         int x0, y0, x1, y1;
         stbtt_GetCodepointBitmapBox(&fontInfo, cp, scale, scale, &x0, &y0, &x1, &y1);
         const int glyphW = x1 - x0;
         const int glyphH = y1 - y0;
 
-        // セル内水平中央揃え:
-        // アウトライン余白を起点にして有効描画領域内でアドバンス幅を中央配置し、グリフオフセットを加える
+        // 余白の内側でアドバンス幅を左右中央に配置
         const int cellOffsetX = outlineRadius +
                                 static_cast<int>(std::round((effectiveCellWidth - glyphAdvance) / 2.0f)) + x0;
-        // セル内垂直: ベースライン基準でグリフオフセットを加える
+        // 上下はベースライン基準
         const int cellOffsetY = baselineY + y0;
 
-        // セル単位のピクセルバッファ（RGBA）
+        // セル1つ分のピクセル列
         std::vector<uint8_t> cellPixels(static_cast<size_t>(cellWidth * cellHeight * 4), 0);
 
-        // グリフビットマップをセルバッファに書き込む
+        // グリフをセルへ書き込み
         if (glyphW > 0 && glyphH > 0)
         {
             std::vector<uint8_t> glyphBitmap(static_cast<size_t>(glyphW * glyphH));
@@ -926,18 +947,17 @@ std::vector<uint8_t> TextRenderer::BuildCharacterAtlasRGBA(
             }
         }
 
-        // アウトライン処理をセル単位で実行する
-        // セル単位で処理することで隣接セルへのアウトラインのはみ出しを防ぐ
+        // 縁取り（隣のセルへはみ出さないようセル単位で処理）
         if (outlineEnabled && outlineThickness > 0.0f)
         {
             std::vector<uint8_t> outlineMask(static_cast<size_t>(cellWidth * cellHeight), 0);
 
-            // グリフピクセルの近傍を探索してアウトライン候補ピクセルを収集する
+            // 縁取りの候補を収集
             for (int y = 0; y < cellHeight; ++y)
             {
                 for (int x = 0; x < cellWidth; ++x)
                 {
-                    // グリフが描画済みの箇所はアウトライン不要
+                    // グリフの上は縁取り不要
                     if (cellPixels[(y * cellWidth + x) * 4 + 3] > 0)
                         continue;
 
@@ -946,7 +966,7 @@ std::vector<uint8_t> TextRenderer::BuildCharacterAtlasRGBA(
                     {
                         for (int dx = -outlineRadius; dx <= outlineRadius && !hasNeighbor; ++dx)
                         {
-                            // 円形マスクにするため距離チェック
+                            // 円形にするため距離で判定
                             const float dist = std::sqrt(static_cast<float>(dx * dx + dy * dy));
                             if (dist > outlineThickness)
                                 continue;
@@ -968,7 +988,7 @@ std::vector<uint8_t> TextRenderer::BuildCharacterAtlasRGBA(
                 }
             }
 
-            // アウトライン色をセルバッファに書き込む（グリフピクセルは上書きしない）
+            // 縁取りの色を書き込み（グリフの上は上書きしない）
             for (int y = 0; y < cellHeight; ++y)
             {
                 for (int x = 0; x < cellWidth; ++x)
@@ -988,7 +1008,7 @@ std::vector<uint8_t> TextRenderer::BuildCharacterAtlasRGBA(
             }
         }
 
-        // セルのピクセルをアトラスバッファの対応する位置にコピーする
+        // セルをアトラスの対応する位置へコピー
         const int cellStartX = ci * cellWidth;
         for (int y = 0; y < cellHeight; ++y)
         {
@@ -1023,44 +1043,10 @@ std::string TextRenderer::RenderCharacterAtlasToFile(
 {
     int atlasWidth = 0;
     int atlasHeight = 0;
-    std::vector<uint8_t> atlasPixels = BuildCharacterAtlasRGBA(
+    const std::vector<uint8_t> atlasPixels = BuildCharacterAtlasRGBA(
         codepoints, fontKey, cellWidth, cellHeight,
         outlineEnabled, outlineThickness, outlineColor, atlasWidth, atlasHeight);
-    assert(!atlasPixels.empty());
-
-    // DirectXTex による PNG 保存処理
-    EnsureOutputDirectory();
-
-    DirectX::ScratchImage scratchImage;
-    HRESULT hr = scratchImage.Initialize2D(
-        DXGI_FORMAT_R8G8B8A8_UNORM,
-        static_cast<size_t>(atlasWidth),
-        static_cast<size_t>(atlasHeight),
-        1, 1);
-    assert(SUCCEEDED(hr));
-
-    const DirectX::Image *img = scratchImage.GetImages();
-    for (int y = 0; y < atlasHeight; ++y)
-    {
-        std::memcpy(
-            img->pixels + y * img->rowPitch,
-            atlasPixels.data() + y * atlasWidth * 4,
-            static_cast<size_t>(atlasWidth * 4));
-    }
-
-    const std::string fileName = spriteName + ".png";
-    const std::string filePath = kSaveFolder + "/" + fileName;
-    const std::string loadPath = kSaveFolderRelative + "/" + fileName;
-
-    const std::wstring wFilePath = StringUtility::ConvertString(filePath);
-    hr = DirectX::SaveToWICFile(*img, DirectX::WIC_FLAGS_NONE,
-                                GUID_ContainerFormatPng, wFilePath.c_str());
-    assert(SUCCEEDED(hr));
-
-    // テキスト側と同様、作り直した内容を反映させるために読み直す
-    TextureManager::GetInstance()->ReloadTexture(loadPath);
-
-    return loadPath;
+    return SavePng(spriteName, atlasPixels, atlasWidth, atlasHeight);
 }
 
 void TextRenderer::EnsureOutputDirectory()

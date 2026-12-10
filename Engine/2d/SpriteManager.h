@@ -10,10 +10,10 @@
 #include <nlohmann/json.hpp>
 #endif // USE_IMGUI
 
-/// <summary>
-/// インスタンス単位でのSRTデータ構造体
-/// </summary>
 namespace Hagine {
+/// <summary>
+/// インスタンス単位の SRT データ
+/// </summary>
 struct InstanceSRT
 {
     Vector3 scale = {1.0f, 1.0f, 1.0f};       // スケール
@@ -23,7 +23,7 @@ struct InstanceSRT
 };
 
 /// <summary>
-/// スプライト情報を管理する構造体
+/// スプライト登録時の初期設定
 /// </summary>
 struct SpriteTransform
 {
@@ -48,7 +48,19 @@ struct SpriteTransform
 };
 
 /// <summary>
-/// スプライトデータを管理する構造体
+/// 文字から作った画像の作成設定
+/// </summary>
+struct TextSpriteSource
+{
+    std::string text;                                // 文章（空なら未設定）
+    std::string font;                                // フォントのファイル名
+    bool outlineEnabled = false;                     // 縁取りを付けるか
+    float outlineThickness = 2.0f;                   // 縁取りの太さ(px)
+    Vector4 outlineColor = {0.0f, 0.0f, 0.0f, 1.0f}; // 縁取りの色
+};
+
+/// <summary>
+/// スプライトデータ
 /// </summary>
 struct SpriteData
 {
@@ -61,10 +73,11 @@ struct SpriteData
     bool isBackMost = false;                                 // 背面フラグ
     BlendMode blendMode = BlendMode::Normal;                // ブレンドモード
     bool lockAspectRatio = false;                            // アスペクト比維持フラグ
-    std::string drawGroup = "UI";                            // 描画グループ＝描画ステージ（スプライトは既定でUIレイヤー）
+    std::string drawGroup = "UI";                            // 描画グループ（既定は UI レイヤー）
     Vector2 syncedPosition = {0.0f, 0.0f};                   // 先頭インスタンスへ反映済みの基準位置（Sprite::SetPosition の変化検出用）
-    bool drawOverBubbles = false;                            // 吹き出しより手前に描く（吹き出しに付くUIグループが毎フレーム決める）
-    float followTilt = 0.0f;                                 // 付いている吹き出しの傾き（回転に足す。保存しない）[ラジアン]
+    bool drawOverBubbles = false;                            // 吹き出しより手前に描くか（UI グループが毎フレーム設定）
+    float followTilt = 0.0f;                                 // 付いている吹き出しの傾き(ラジアン。保存しない)
+    TextSpriteSource textSource;                             // 文字から作った画像の作成設定
 
     /// <summary>
     /// コンストラクタ
@@ -74,8 +87,7 @@ struct SpriteData
 };
 
 /// <summary>
-/// スプライト管理のシングルトンクラス
-/// 複数のスプライトの登録、更新、描画を一元管理
+/// スプライトの登録・更新・描画・保存を管理するシングルトン
 /// </summary>
 class SpriteManager
 {
@@ -180,40 +192,47 @@ class SpriteManager
     void SetSpriteBlendMode(const std::string &name, BlendMode blendMode);
 
     /// <summary>
-    /// 保存・読み込み関連
+    /// 保存先フォルダのスプライトを全保存
     /// </summary>
     void SaveAllSprites();
+
+    /// <summary>
+    /// 保存先フォルダのスプライトを全読み込み（所有スプライトを置き換え）
+    /// </summary>
     void LoadAllSprites();
+
+    /// <summary>
+    /// 全スプライトを破棄
+    /// </summary>
     void Clear();
 
     /// <summary>
-    /// 指定フォルダのスプライトをすべて読み込み（保存先もそのフォルダに変更）
+    /// 指定フォルダのスプライトを全読み込み（保存先もそのフォルダに変更）
     /// </summary>
-    /// <param name="folderName">Assets/jsons/Sprites 内のフォルダ名</param>
+    /// <param name="folderName">jsons/Sprites 内のフォルダ名</param>
     void LoadFolder(const std::string &folderName);
 
     /// <summary>
-    /// 所有スプライト（RegisterSprite した物）だけを全部消す。
-    /// Clear と違い、ゲーム側が RegisterExternal したスプライトには触れない
+    /// 所有スプライト（RegisterSprite した物）だけを全削除
     /// </summary>
     void RemoveOwnedSprites();
 
     /// <summary>
-    /// 登録済みの名前と重ならないスプライト名を作る（重なったら _1, _2 … と連番を振る）
+    /// 登録済みの名前と重ならないスプライト名を作成（重なったら _1, _2 … と連番）
     /// </summary>
     /// <param name="baseName">付けたい名前</param>
     /// <returns>std::string: 一意な名前</returns>
     std::string MakeUniqueSpriteName(const std::string &baseName);
 
     /// <summary>
-    /// スプライトを複製して、元の1つ手前（描画順の直後）へ置く。少しずらして置くのですぐ掴める
+    /// スプライトを複製して元の1つ手前へ配置（少しずらして配置）
     /// </summary>
     /// <param name="name">複製元の名前</param>
     /// <returns>SpriteData*: 複製した物（元が無ければ nullptr）</returns>
     SpriteData *DuplicateSprite(const std::string &name);
 
     /// <summary>
-    /// 描画順を動かす（手前へ移すほど後から描かれて上に重なる）
+    /// 描画順を移動（手前ほど後から描画）
     /// </summary>
     /// <param name="name">動かすスプライト</param>
     /// <param name="toIndex">移動先の描画順（0 が一番奥。範囲外は端に丸める）</param>
@@ -221,15 +240,13 @@ class SpriteManager
 
 #ifdef USE_IMGUI
     /// <summary>
-    /// Undo用: 全所有スプライトの編集可能状態をJSON化する
-    /// （トップレベル = スプライト名 → 状態、"__order" = 描画順）
+    /// 全所有スプライトの編集可能状態を JSON に変換（Undo 用。"__order" は描画順）
     /// </summary>
     /// <returns>nlohmann::json: 状態JSON</returns>
     nlohmann::json CaptureUndoState();
 
     /// <summary>
-    /// Undo用: CaptureUndoState で得た状態（差分可）を適用する
-    /// null のキーはスプライト削除、存在しない名前は再生成として扱う
+    /// CaptureUndoState の状態（差分可）を適用（Undo 用。null は削除、存在しない名前は再生成）
     /// </summary>
     /// <param name="state">適用する状態JSON</param>
     void RestoreUndoState(const nlohmann::json &state);
@@ -250,16 +267,13 @@ class SpriteManager
     void UpdateSpriteInstances(SpriteData *spriteData);
 #ifdef USE_IMGUI
     /// <summary>
-    /// 指定インスタンスの translation をギズモの操作対象として登録し直す。
-    /// instanceData の再確保（追加・削除・Undo復元）でポインタが無効になるため、
-    /// ギズモ登録は必ずこの関数を経由し gizmoBound_ で現在の登録先を追跡する。
+    /// 指定インスタンスの translation をギズモの操作対象に登録し直し（登録先は gizmoBound_ で追跡）
     /// </summary>
     void SyncGizmoTarget(SpriteData *spriteData, int instanceIndex);
 
   public:
     /// <summary>
-    /// エディタからテクスチャを置く（シーンへ画像をドロップしたとき）。
-    /// 名前は画像のファイル名から付け、基準点を中央にして position へ置き、選択状態にする。Undo に積む
+    /// シーンへドロップした画像をスプライトとして配置（名前は画像のファイル名、基準点は中央。Undo に積む）
     /// </summary>
     /// <param name="texturePath">images ルートからの相対パス</param>
     /// <param name="position">置く位置（仮想解像度のピクセル座標）</param>
@@ -269,24 +283,34 @@ class SpriteManager
     // ---- エディタUI（SpriteManagerImGui.cpp）----
 
     /// <summary>
-    /// 登録して Undo 履歴へ積み、一覧とシーンで選択状態にする（エディタからの生成はすべてここを通る）
+    /// 登録して Undo 履歴へ積み、一覧とシーンで選択（エディタからの生成はすべてここを経由）
     /// </summary>
     void RegisterSpriteFromEditor(const std::string &name, const std::string &texturePath,
                                   const SpriteTransform &transform);
 
-    /// <summary>一覧（描画順。上が手前）</summary>
+    /// <summary>
+    /// 一覧（描画順。上が手前）
+    /// </summary>
     void DrawSpriteList();
 
-    /// <summary>選択中スプライトの詳細</summary>
+    /// <summary>
+    /// 選択中スプライトの詳細
+    /// </summary>
     void DrawSpriteDetails(SpriteData *spriteData);
 
-    /// <summary>詳細の「配置」（位置・拡大・回転・インスタンス）</summary>
+    /// <summary>
+    /// 詳細の「配置」（位置・拡大・回転・インスタンス）
+    /// </summary>
     void DrawSpritePlacement(SpriteData *spriteData);
 
-    /// <summary>詳細の「見た目」（サイズ・色・基準点・反転・ブレンド）</summary>
+    /// <summary>
+    /// 詳細の「見た目」（サイズ・色・基準点・反転・ブレンド）
+    /// </summary>
     void DrawSpriteAppearance(SpriteData *spriteData);
 
-    /// <summary>詳細の「UV」</summary>
+    /// <summary>
+    /// 詳細の「UV」
+    /// </summary>
     void DrawSpriteUV(SpriteData *spriteData);
 
     /// <summary>
@@ -294,7 +318,14 @@ class SpriteManager
     /// </summary>
     void DrawSpriteEffect(SpriteData *spriteData);
 
-    /// <summary>保存・読み込み（全シーン共通の保存先）</summary>
+    /// <summary>
+    /// 詳細の「文字」（文章・フォント・縁取りを変えて画像を作り直し）
+    /// </summary>
+    void DrawSpriteText(SpriteData *spriteData);
+
+    /// <summary>
+    /// 保存・読み込み
+    /// </summary>
     void DrawSpriteFileSection();
 
     /// <summary>
@@ -313,6 +344,9 @@ class SpriteManager
     std::string lastGizmoPick_;           // シーンで最後に掴んだスプライト（一覧へ反映済みか）
     std::unordered_map<std::string, int> selectedInstance_; // スプライトごとの編集中インスタンス
     std::string listFilter_;              // 一覧の絞り込み
+    std::string textEditName_;            // 「文字」で編集中のスプライト名
+    TextSpriteSource textEdit_;           // 「文字」の入力内容
+    TextSpriteSource textEditLoaded_;     // 「文字」の入力欄へ読み込んだ設定
 #endif // USE_IMGUI
 
   private:
@@ -323,9 +357,9 @@ class SpriteManager
     std::vector<Sprite *> externalSprites_;            // 外部所有スプライトリスト（非所有）
     bool showSpriteCreationModal_ = false;             // 作成モーダル表示フラグ
     std::string texturePath_ = "";                     // テクスチャパス
-    std::string saveFolder_ = "Sprite";                // 保存先フォルダ
+    std::string saveFolder_ = "Sprite";                // 保存先フォルダ（シーン開始時にシーン名へ変更）
 #ifdef USE_IMGUI
     std::unordered_map<std::string, Vector3 *> gizmoBound_; // ギズモに登録中の平行移動ポインタ（スプライト名 → instanceData 内アドレス）
-#endif                                                       // _DEBUG
+#endif // USE_IMGUI
 };
 } // namespace Hagine

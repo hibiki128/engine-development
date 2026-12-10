@@ -1,5 +1,5 @@
 #include "Framework.h"
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include "utility/scene/SceneRegistry.h"
 #include "utility/scene/SceneSerializer.h"
 #include <2d/bubble/BubbleManager.h>
@@ -33,6 +33,7 @@
 #include <shadow/ShadowMap.h>
 #ifdef USE_IMGUI
 #include <edit/undo/UndoRedoManager.h>
+#include <scene/ScenePoseTracker.h>
 #include <imgui.h>
 #endif // USE_IMGUI
 
@@ -410,7 +411,7 @@ void Framework::RegisterShortcutKey() {
     });
     // 停止（再生前の状態へ戻す）
     shortcutManager_->RegisterShortcut("PlayStop", {DIK_LCONTROL, DIK_LSHIFT, DIK_P}, []() {
-        PlayModeManager::GetInstance()->Stop();
+        PlayModeManager::GetInstance()->RequestStop();
     });
     // デバッグカメラ切り替え（シーン設定ウィンドウのチェックボックスと同じ操作）
     shortcutManager_->RegisterShortcut("DebugCamera", DIK_F3, [this]() {
@@ -432,9 +433,9 @@ void Framework::RegisterShortcutKey() {
     shortcutManager_->RegisterShortcut("End", {DIK_LALT, DIK_F4}, [this]() {
         winApp_->ClosedWindow();
     });
-    // シーンを上書き保存（今のシーン名のファイルへ。確認ダイアログは出さない）
+    // シーンを上書き保存（確認を出す）
     shortcutManager_->RegisterShortcut("SceneSave", {DIK_LCONTROL, DIK_LSHIFT, DIK_S}, []() {
-        SceneSerializer::GetInstance()->SaveCurrentScene();
+        SceneSerializer::GetInstance()->RequestSaveCurrentScene();
     });
     // 名前を付けて保存（保存する物の確認もここで行う）
     shortcutManager_->RegisterShortcut("SceneSaveAs", {DIK_LCONTROL, DIK_LSHIFT, DIK_F}, []() {
@@ -492,7 +493,7 @@ void Framework::RegisterShortcutKey() {
         pImGuizmoManager_->PasteObjects();
     });
     // 複製（コピーバッファを経由せずその場で増やす。並べる作業はこちらの方が速い）
-    shortcutManager_->RegisterShortcut("Duplicate", {DIK_LCONTROL, DIK_D}, [this]() {
+    shortcutManager_->RegisterShortcut("Duplicate", {DIK_LCONTROL, DIK_G}, [this]() {
         pImGuizmoManager_->DuplicateSelectedObjects();
     });
     // デリート
@@ -552,6 +553,11 @@ void Framework::Update() {
     const bool updateGameWorld = true;
 #endif // USE_IMGUI
 
+#ifdef USE_IMGUI
+    // エディタで動かした物を記録
+    ScenePoseTracker::GetInstance()->DetectEditorEdits(pBaseObjectManager_->GetObjects());
+#endif // USE_IMGUI
+
     if (updateGameWorld) {
         HAGINE_CPU_PROFILE("Update/ParticleField");
         pParticleCSFieldManager_->Update();
@@ -605,6 +611,10 @@ void Framework::Update() {
         // 親子付けで動いたカメラを描画用の出力へ反映
         CameraManager::GetInstance()->SyncOutput();
     }
+#ifdef USE_IMGUI
+    // ゲームの更新を終えた姿勢を記録
+    ScenePoseTracker::GetInstance()->RecordFramePoses(pBaseObjectManager_->GetObjects());
+#endif // USE_IMGUI
     {
         HAGINE_CPU_PROFILE("Update/Light");
         LightGroup::GetInstance()->Update(*pSceneManager_->GetBaseScene()->GetViewProjection());

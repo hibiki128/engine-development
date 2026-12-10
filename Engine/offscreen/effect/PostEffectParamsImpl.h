@@ -11,8 +11,8 @@
 #include <cmath>
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include "utility/debug/imgui/AssetDragDrop.h"  // テクスチャのD&D設定（ドロップ先）
-#include "utility/debug/imgui/DebugUIHelper.h" // 色は役割で選ぶ（DebugTheme）
+#include "utility/debug/imgui/widget/AssetDragDrop.h"  // テクスチャのD&D設定（ドロップ先）
+#include "utility/debug/imgui/widget/DebugUIHelper.h" // 色は役割で選ぶ（DebugTheme）
 #endif
 
 // ============================================================

@@ -4,8 +4,9 @@
 #include <Frame.h>
 #include <Input.h>
 #include <asset/AssetPath.h>
-#include <debug/imgui/DebugUIHelper.h>
-#include <debug/imgui/ImGuiNotification.h>
+#include <debug/imgui/widget/ConfirmDialog.h>
+#include <debug/imgui/widget/DebugUIHelper.h>
+#include <debug/imgui/widget/ImGuiNotification.h>
 #include <icon/IconsFontAwesome5.h>
 
 #include <algorithm>
@@ -403,20 +404,23 @@ void MusicEditor::DrawProjectDialogs()
     ImGui::SameLine();
     if (ConfirmButton(ICON_FA_SAVE " 保存"))
     {
-        const std::string path = ProjectDirectory() + "/" + projectFileName_ + ".json";
-        std::string error;
-        engine->SetProjectName(projectFileName_);
-        if (engine->SaveProject(path, &error))
-        {
-            statusMessage_ = "保存しました: " + projectFileName_;
-            statusTimer_ = 3.0f;
-            ImGuiNotification::Post("曲を保存しました: " + projectFileName_);
-            projectFiles_.clear();
-        }
-        else
-        {
-            ImGuiNotification::Post(error, {0.9f, 0.4f, 0.4f, 1.0f});
-        }
+        ConfirmDialog::AskSave("曲「" + projectFileName_ + "」", [this] {
+            MusicEngine *musicEngine = MusicEngine::GetInstance();
+            const std::string path = ProjectDirectory() + "/" + projectFileName_ + ".json";
+            std::string error;
+            musicEngine->SetProjectName(projectFileName_);
+            if (musicEngine->SaveProject(path, &error))
+            {
+                statusMessage_ = "保存しました: " + projectFileName_;
+                statusTimer_ = 3.0f;
+                ImGuiNotification::Post("曲を保存しました: " + projectFileName_);
+                projectFiles_.clear();
+            }
+            else
+            {
+                ImGuiNotification::Post(error, {0.9f, 0.4f, 0.4f, 1.0f});
+            }
+        });
     }
 
     // 保存済みの一覧（初回と保存直後に作り直す）

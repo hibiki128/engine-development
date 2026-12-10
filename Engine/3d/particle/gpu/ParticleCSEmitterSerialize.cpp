@@ -12,8 +12,8 @@
 #include <debug/profiler/GpuProfiler.h>
 #include <algorithm>
 #include <random>
-#include "../utility/debug/imgui/ImGuizmoManager.h"
-#include "../utility/debug/imgui/ImGuiNotification.h"
+#include "../utility/debug/imgui/gizmo/ImGuizmoManager.h"
+#include "../utility/debug/imgui/widget/ImGuiNotification.h"
 #include <object/base/BaseObject.h>
 #include <transform/WorldTransform.h>
 

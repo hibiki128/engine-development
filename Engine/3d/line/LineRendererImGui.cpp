@@ -7,7 +7,7 @@
 #include <icon/IconsFontAwesome5.h>
 #include <imgui.h>
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 
 // =======================================================================
 // LineRenderer: 「デバッグ線」窓（種類ごとの本数とオン/オフ）

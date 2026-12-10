@@ -2,8 +2,9 @@
 #ifdef USE_IMGUI
 
 #include <asset/AssetPath.h>
-#include <debug/imgui/DebugUIHelper.h>
-#include <debug/imgui/ImGuiNotification.h>
+#include <debug/imgui/widget/ConfirmDialog.h>
+#include <debug/imgui/widget/DebugUIHelper.h>
+#include <debug/imgui/widget/ImGuiNotification.h>
 #include <icon/IconsFontAwesome5.h>
 
 #include <algorithm>
@@ -194,9 +195,11 @@ void MusicEditor::DrawDrumPanel(DrumMachineInstrument *drum)
     }
     if (NeutralButton(ICON_FA_SYNC_ALT " 標準キットに戻す", ImVec2(-1.0f, 0.0f)))
     {
-        MusicEngine::ScopedLock lock;
-        drum->ResetToDefaultKit();
-        selectedPad_ = 0;
+        ConfirmDialog::AskRevert("パッドを標準キットに戻しますか？", "戻す", [this, drum] {
+            MusicEngine::ScopedLock lock;
+            drum->ResetToDefaultKit();
+            selectedPad_ = 0;
+        });
     }
 
     if (selectedPad_ < 0 || selectedPad_ >= static_cast<int>(pads.size()))
@@ -422,16 +425,18 @@ void MusicEditor::DrawSamplerPanel(SamplerInstrument *sampler)
         if (ConfirmButton(ICON_FA_SAVE " 加工結果を wav で保存", ImVec2(-1.0f, 0.0f)))
         {
             const std::string path = AssetPath::SoundRoot() + "/music/" + slot.name + "_edit.wav";
-            std::string error;
-            if (WavFile::Save(path, slot.clip, 16, &error))
-            {
-                ImGuiNotification::Post("保存しました: " + path);
-                wavScanned_ = false;
-            }
-            else
-            {
-                ImGuiNotification::Post(error, {0.9f, 0.4f, 0.4f, 1.0f});
-            }
+            ConfirmDialog::AskSave(slot.name + "_edit.wav", [this, path, clip = slot.clip] {
+                std::string error;
+                if (WavFile::Save(path, clip, 16, &error))
+                {
+                    ImGuiNotification::Post("保存しました: " + path);
+                    wavScanned_ = false;
+                }
+                else
+                {
+                    ImGuiNotification::Post(error, {0.9f, 0.4f, 0.4f, 1.0f});
+                }
+            });
         }
     }
 

@@ -2,7 +2,7 @@
 #ifdef USE_IMGUI
 #include "ImGuizmoManager.h"
 #include <object/base/BaseObject.h>
-#include "ImGuiNotification.h"
+#include "../widget/ImGuiNotification.h"
 #include <Mymath.h>
 #include <algorithm>
 #include <edit/undo/UndoRedoManager.h>
@@ -14,7 +14,7 @@
 #include <object/base/BaseObjectManager.h>
 #include <transform/WorldTransform.h>
 // DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
-#include "DebugUIHelper.h"
+#include "../widget/DebugUIHelper.h"
 
 // =======================================================================
 // ImGuizmoManager: インスペクタ窓（選択中の物の詳細・複数選択のまとめて編集）

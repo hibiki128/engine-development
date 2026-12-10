@@ -12,10 +12,11 @@
 #include <debug/profiler/GpuProfiler.h>
 #include <algorithm>
 #include <random>
-#include "../utility/debug/imgui/ImGuizmoManager.h"
-#include "../utility/debug/imgui/ImGuiNotification.h"
+#include "../utility/debug/imgui/gizmo/ImGuizmoManager.h"
+#include "../utility/debug/imgui/widget/ImGuiNotification.h"
 // DebugUIHelper.h は ImGui:: を使うので imgui.h（ImGuizmoManager.h 経由）の後に include する
-#include "../utility/debug/imgui/DebugUIHelper.h"
+#include "../utility/debug/imgui/widget/ConfirmDialog.h"
+#include "../utility/debug/imgui/widget/DebugUIHelper.h"
 #include <format>
 #include <icon/IconsFontAwesome5.h>
 #include "ParticleCSFieldLayerUI.h"
@@ -43,10 +44,12 @@ void ParticleCSEmitter::DrawImGui()
     ImGui::SameLine();
     if (ImGui::SmallButton(ICON_FA_SAVE " 保存##emitterSaveTop"))
     {
-        SaveSetting();
-        std::unique_ptr<DataHandler> data = std::make_unique<DataHandler>("ParticleCS", name_);
-        data->Flush();
-        ImGuiNotification::Post("パーティクル設定を保存しました", {0.2f, 0.8f, 0.2f, 1.0f});
+        ConfirmDialog::AskSave("パーティクル設定", [this] {
+            SaveSetting();
+            std::unique_ptr<DataHandler> data = std::make_unique<DataHandler>("ParticleCS", name_);
+            data->Flush();
+            ImGuiNotification::Post("パーティクル設定を保存しました", {0.2f, 0.8f, 0.2f, 1.0f});
+        });
     }
     ImGui::SetItemTooltip("このエミッターと、付いているグループの設定を保存します");
     ImGui::Spacing();

@@ -10,14 +10,15 @@
 #ifdef USE_IMGUI
 #include "2d/text/TextRenderer.h"
 #include "2d/ui/UIAnimator.h"
-#include "AssetDragDrop.h"
+#include "../widget/AssetDragDrop.h"
 #include <edit/play/PlayModeManager.h>
 #include <browser/ShowFolder.h>
-#include "DebugUIHelper.h"
-#include "ImGuiNotification.h"
+#include "../widget/ConfirmDialog.h"
+#include "../widget/DebugUIHelper.h"
+#include "../widget/ImGuiNotification.h"
 #include "ImGuizmo.h"
-#include "ImGuizmoManager.h"
-#include "ShaderEditorWindow.h"
+#include "../gizmo/ImGuizmoManager.h"
+#include "../window/ShaderEditorWindow.h"
 #include "collider/CollisionManager.h"
 #include "edit/motion/MotionEditor.h"
 #include "edit/behavior/BehaviorTreeEditor.h"
@@ -514,6 +515,7 @@ void ImGuiManager::Begin() {
 }
 
 void ImGuiManager::End() {
+    ConfirmDialog::Draw();
     ImGuiNotification::Draw();
     // 描画前準備
     ImGui::Render();
@@ -599,7 +601,7 @@ void ImGuiManager::ShowMainMenu() {
             SceneSerializer *sceneSerializer = SceneSerializer::GetInstance();
             const std::string saveLabel = std::format(ICON_FA_SAVE " シーンを保存（{}）", SceneSerializer::CurrentSceneName());
             if (ImGui::MenuItem(saveLabel.c_str(), "Ctrl+S")) {
-                sceneSerializer->SaveCurrentScene();
+                sceneSerializer->RequestSaveCurrentScene();
             }
             if (ImGui::MenuItem(ICON_FA_DOWNLOAD " 名前を付けて保存...", "Ctrl+Shift+S")) {
                 sceneSerializer->OpenSaveDialog();

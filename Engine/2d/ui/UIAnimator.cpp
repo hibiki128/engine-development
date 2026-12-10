@@ -4,12 +4,14 @@
 #include <algorithm>
 #include <cmath>
 #include <data/DataHandler.h>
+#include <scene/SceneSerializer.h>
 #ifdef USE_IMGUI
 #include <imgui.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
-#include "utility/debug/imgui/ImGuizmoManager.h"
-// DebugUIHelper.h は ImGui:: を使うので imgui.h の後に include する
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
+#include "utility/debug/imgui/gizmo/ImGuizmoManager.h"
+// DebugUIHelper.h は imgui.h の後に include
+#include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <cstdio>
 #include <format>
 #include <icon/IconsFontAwesome5.h>
@@ -20,7 +22,7 @@ namespace Hagine {
 
 namespace {
 /// <summary>
-/// 点を原点まわりに回す
+/// 点を原点まわりに回転
 /// </summary>
 Vector2 RotatePoint(const Vector2 &v, float angle)
 {
@@ -47,14 +49,14 @@ const char *kEasingNames[] = {
     "InBounce", "OutBounce", "InOutBounce"};
 constexpr int kEasingCount = static_cast<int>(sizeof(kEasingNames) / sizeof(kEasingNames[0]));
 
-// UIChannel の並びに対応する表示名（Count は含めない）
+// UIChannel の並びに対応する表示名（Count を除く）
 const char *kChannelNames[] = {"位置X", "位置Y", "スケールX", "スケールY", "回転Z", "不透明度"};
 constexpr int kChannelCount = static_cast<int>(UIChannel::Count);
 
 // UITargetKind の並びに対応する表示名
 const char *kKindNames[] = {"スプライト", "グループ"};
 
-// UITweenMode の並びに対応する表示名と説明（Count は含めない）
+// UITweenMode の並びに対応する表示名と説明（Count を除く）
 const char *kModeNames[] = {"片道", "往復", "揺れ"};
 const char *kModeTooltips[] = {
     "開始の値から目標の値へ動いて止まる",
@@ -160,7 +162,7 @@ void UIAnimator::Show(const std::string &groupName)
 #endif // USE_IMGUI
         return;
     }
-    // 出しているときは何もしない（毎フレーム呼んでもクリップを頭から再生し直さない）
+    // 表示中は何もしない
     if (group->shown_ == 1 && !group->hiding_)
     {
         return;
@@ -189,7 +191,7 @@ void UIAnimator::Hide(const std::string &groupName)
     {
         Stop(group->showClip);
     }
-    // 隠すクリップがあれば、再生し終えたところで Update が隠す
+    // 隠すクリップを再生（再生後に Update で非表示）
     if (!group->hideClip.empty() && FindClip(group->hideClip))
     {
         Play(group->hideClip);
@@ -247,7 +249,7 @@ void UIAnimator::Update(float deltaTime)
         }
     }
 
-    // 隠すクリップを再生し終えたグループを隠す
+    // 隠すクリップを再生し終えたグループを非表示
     for (auto &g : groups_)
     {
         if (g.hiding_ && !IsPlaying(g.hideClip))
@@ -257,12 +259,14 @@ void UIAnimator::Update(float deltaTime)
         }
     }
 
-    // グループの相対位置をメンバーへ反映（束としてまとまって動く）
+    // グループの相対位置をメンバーへ反映
     ApplyGroups();
 }
 
 namespace {
-/// <summary>同じ対象の同じ値を動かすトゥイーンか</summary>
+/// <summary>
+/// 同じ対象の同じ値を動かすトゥイーンか
+/// </summary>
 bool IsSameTarget(const UITween &a, const UITween &b)
 {
     return a.targetKind == b.targetKind && a.channel == b.channel && a.targetName == b.targetName;
@@ -273,7 +277,7 @@ void UIAnimator::RewindClip(UIClip &clip)
 {
     clip.time_ = 0.0f;
 
-    // 始まる順（同時なら一覧の順）に初期値を決める
+    // 開始順（同時なら一覧の順）に初期値を決定
     std::vector<int> order(clip.tweens.size());
     for (int i = 0; i < static_cast<int>(order.size()); ++i)
         order[i] = i;
@@ -288,7 +292,7 @@ void UIAnimator::RewindClip(UIClip &clip)
             tween.resolvedStart_ = tween.startValue;
             continue;
         }
-        // 今の値から: 直前に同じ値を動かしていたトゥイーンの、始まる時刻での値
+        // 今の値から開始: 直前に同じ値を動かすトゥイーンの開始時刻での値
         const UITween *previous = nullptr;
         for (size_t m = k; m-- > 0;)
         {
@@ -312,14 +316,14 @@ void UIAnimator::ApplyClipAt(const UIClip &clip, float time, float previousTime)
         if (head.targetName.empty())
             continue;
 
-        // 同じ対象・同じ値は最初に出てくるトゥイーンでまとめて扱う
+        // 同じ対象・同じ値は最初のトゥイーンでまとめて処理
         bool handled = false;
         for (int j = 0; j < i && !handled; ++j)
             handled = IsSameTarget(clip.tweens[j], head);
         if (handled)
             continue;
 
-        // 始まっている中で最後に始まった物が担当、どれもまだなら最初に始まる物
+        // 開始済みで最後に始まった物、未開始なら最初に始まる物を採用
         const UITween *active = nullptr;
         const UITween *waiting = nullptr;
         for (int j = i; j < count; ++j)
@@ -340,13 +344,13 @@ void UIAnimator::ApplyClipAt(const UIClip &clip, float time, float previousTime)
 
         if (active)
         {
-            // 終わって止まった値は書き込まない
+            // 終了済みの値は書き込まない
             if (previousTime <= active->EndTime())
                 ApplyChannel(head.targetKind, head.targetName, head.channel, active->Evaluate(time - active->delay));
         }
         else if (waiting)
         {
-            // 始まるまでは初期値で待つ
+            // 開始までは初期値
             ApplyChannel(head.targetKind, head.targetName, head.channel, waiting->resolvedStart_);
         }
     }
@@ -372,7 +376,7 @@ float UITween::Ratio(float progress) const
     {
     case UITweenMode::PingPong:
     {
-        // 往復の回数ぶん 0→1→0 を繰り返す
+        // 往復の回数分 0→1→0 を繰り返し
         float bounce = 0.0f;
         if (progress < 1.0f)
         {
@@ -422,7 +426,7 @@ float UIAnimator::GetChannelValue(UITargetKind kind, const std::string &target, 
             return g->origin.x;
         if (ch == UIChannel::PositionY)
             return g->origin.y;
-        // その他は先頭メンバーの値を代表値として返す
+        // その他は先頭メンバーの値を代表値に使用
         if (!g->members.empty())
             return GetChannelValue(UITargetKind::Sprite, g->members[0].spriteName, ch);
         return 0.0f;
@@ -471,7 +475,7 @@ void UIAnimator::ApplyChannel(UITargetKind kind, const std::string &target, UICh
             return;
         if (ch == UIChannel::PositionX)
         {
-            g->origin.x = value; // ApplyGroups がメンバーへ反映する
+            g->origin.x = value; // メンバーへの反映は ApplyGroups
         }
         else if (ch == UIChannel::PositionY)
         {
@@ -479,7 +483,7 @@ void UIAnimator::ApplyChannel(UITargetKind kind, const std::string &target, UICh
         }
         else
         {
-            // スケール・回転・不透明度は各メンバーへ同じ値を適用する
+            // スケール・回転・不透明度は各メンバーへ同じ値を適用
             for (auto &m : g->members)
                 ApplyChannel(UITargetKind::Sprite, m.spriteName, ch, value);
         }
@@ -556,7 +560,7 @@ void UIAnimator::ApplyGroups()
 {
     SpriteManager *sm = SpriteManager::GetInstance();
 
-    // 吹き出しに付くメンバーは吹き出しの傾きを足し、吹き出しより手前に描く（グループから外れた物も戻るよう毎フレーム付け直す）
+    // 吹き出し追従の状態をリセット（毎フレーム付け直し）
     for (SpriteData *sprite : sm->GetAllSprites())
     {
         sprite->drawOverBubbles = false;
@@ -565,7 +569,7 @@ void UIAnimator::ApplyGroups()
 
     for (auto &g : groups_)
     {
-        // 追従先の点（出方・揺れ込み）を原点に足し、ずれも吹き出しの傾きで回す（追従先が出ていなければ隠す）
+        // 追従先の点を原点に加算し、ずれを吹き出しの傾きで回転（追従先が非表示なら隠す）
         bool followShown = true;
         float tilt = 0.0f;
         const bool followBubble = g.followKind == UIFollowKind::Bubble;
@@ -590,7 +594,7 @@ void UIAnimator::ApplyGroups()
             g.base_ = g.origin;
         }
 
-        // 出し隠しの指定も追従もなければ、表示はスプライトの設定のまま
+        // 出し隠しの指定も追従も無ければスプライトの表示設定のまま
         const bool controlVisible = g.shown_ >= 0 || g.followKind != UIFollowKind::None;
         const int visible = (g.shown_ != 0 && followShown) ? 1 : 0;
 
@@ -600,13 +604,13 @@ void UIAnimator::ApplyGroups()
             const InstanceSRT *current = sm->GetInstanceSRT(m.spriteName, 0);
             if (!sprite || !current)
             {
-                m.hasApplied_ = false; // 今のシーンに居ない。戻ってきたら置き直す
+                m.hasApplied_ = false; // 今のシーンに居ないメンバー
                 m.appliedVisible_ = -1;
                 continue;
             }
             sprite->drawOverBubbles = followBubble;
             sprite->followTilt = tilt;
-            // 表示は変わったときだけ書く（スプライトの窓での切り替えを毎フレーム上書きしない）
+            // 表示は変化したときだけ反映
             if (controlVisible && m.appliedVisible_ != visible)
             {
                 sm->SetSpriteVisible(m.spriteName, visible == 1);
@@ -614,13 +618,12 @@ void UIAnimator::ApplyGroups()
             }
             else if (!controlVisible && m.appliedVisible_ >= 0)
             {
-                // 指定が外れたら、隠していた物を戻して手放す
+                // 指定が外れたら隠していた物を表示に戻す
                 if (m.appliedVisible_ == 0)
                     sm->SetSpriteVisible(m.spriteName, true);
                 m.appliedVisible_ = -1;
             }
-            // 前のフレームに置いた所から動いていたら、ギズモやトゥイーンで外から動かされた。
-            // 毎フレーム原点+相対へ引き戻すと掴んでも動かせないので、動いた先を新しい相対位置にする
+            // 外から動かされていたら動いた先を新しい相対位置に設定
             if (m.hasApplied_ &&
                 (current->translation.x != m.lastApplied_.x || current->translation.y != m.lastApplied_.y))
             {
@@ -641,7 +644,7 @@ void UIAnimator::ApplyGroups()
 
 void UIAnimator::Save()
 {
-    DataHandler data("UI", "UIAnimation");
+    DataHandler data(SceneSerializer::SceneDataFolder("UI"), "UIAnimation");
     const json all = ToJson();
     data.Save("groups", all["groups"]);
     data.Save("clips", all["clips"]);
@@ -717,9 +720,9 @@ nlohmann::json UIAnimator::ToJson() const
 
 void UIAnimator::Load()
 {
-    loaded_ = true; // 再入防止（EnsureLoaded から）
+    loaded_ = true; // EnsureLoaded からの再入防止
 
-    DataHandler data("UI", "UIAnimation");
+    DataHandler data(SceneSerializer::SceneDataFolder("UI"), "UIAnimation");
 
     groups_.clear();
     clips_.clear();
@@ -803,7 +806,9 @@ void UIAnimator::Load()
 namespace {
 constexpr float kRadToDeg = 180.0f / 3.14159265358979f;
 
-/// <summary>チャンネルごとの見せ方（回転は度で見せ、内部はラジアンのまま持つ）</summary>
+/// <summary>
+/// チャンネルごとの表示形式（回転は度で表示、内部はラジアン）
+/// </summary>
 struct ChannelDisplay
 {
     float scale;        // 内部値 → 表示値の倍率
@@ -831,7 +836,9 @@ ChannelDisplay GetChannelDisplay(UIChannel channel)
     }
 }
 
-/// <summary>揺れに切り替えたときの振れ幅の初期値</summary>
+/// <summary>
+/// 揺れに切り替えたときの振れ幅の初期値
+/// </summary>
 float DefaultShakeAmplitude(UIChannel channel)
 {
     switch (channel)
@@ -850,7 +857,9 @@ float DefaultShakeAmplitude(UIChannel channel)
     }
 }
 
-/// <summary>チャンネルの単位で値を文字にする（一覧の要約用）</summary>
+/// <summary>
+/// チャンネルの単位で値を文字列に変換（一覧の要約用）
+/// </summary>
 std::string FormatChannelValue(UIChannel channel, float value)
 {
     const ChannelDisplay display = GetChannelDisplay(channel);
@@ -859,7 +868,9 @@ std::string FormatChannelValue(UIChannel channel, float value)
     return buffer;
 }
 
-/// <summary>トゥイーンの動きを文字にする（一覧の要約用）</summary>
+/// <summary>
+/// トゥイーンの動きを文字列に変換（一覧の要約用）
+/// </summary>
 std::string FormatTweenMotion(const UITween &tween)
 {
     const std::string start = tween.fromCurrent ? std::string("今の値") : FormatChannelValue(tween.channel, tween.startValue);
@@ -878,7 +889,9 @@ std::string FormatTweenMotion(const UITween &tween)
     }
 }
 
-/// <summary>チャンネルの単位で値を編集する欄</summary>
+/// <summary>
+/// チャンネルの単位で値を編集する欄
+/// </summary>
 bool ChannelValueField(const char *id, UIChannel channel, float &value)
 {
     const ChannelDisplay display = GetChannelDisplay(channel);
@@ -892,7 +905,9 @@ bool ChannelValueField(const char *id, UIChannel channel, float &value)
     return false;
 }
 
-/// <summary>左にラベル、右に入力欄を並べる行の頭（入力欄の幅は残り全部）</summary>
+/// <summary>
+/// 左にラベル、右に入力欄を並べる行の先頭（入力欄の幅は残り全部）
+/// </summary>
 void RowLabel(const char *label)
 {
     const float labelX = ImGui::GetCursorPosX();
@@ -904,7 +919,9 @@ void RowLabel(const char *label)
     ImGui::SetNextItemWidth(-FLT_MIN);
 }
 
-/// <summary>トゥイーンの形を小さなグラフで描く（横が時間、縦が進み具合）</summary>
+/// <summary>
+/// トゥイーンの形を小さなグラフで描画（横が時間、縦が進み具合）
+/// </summary>
 void TweenCurve(const char *id, const UITween &tween, const ImVec2 &size)
 {
     const ImVec2 min = ImGui::GetCursorScreenPos();
@@ -944,7 +961,7 @@ void TweenCurve(const char *id, const UITween &tween, const ImVec2 &size)
     }
 }
 
-// 対象名のコンボ（スプライト名一覧またはグループ名一覧から選ぶ）
+// 対象名のコンボ（スプライト名一覧かグループ名一覧から選択）
 bool TargetNameCombo(const char *label, UITargetKind kind, std::string &target,
                      const std::vector<UIGroup> &groups)
 {
@@ -987,7 +1004,9 @@ bool TargetNameCombo(const char *label, UITargetKind kind, std::string &target,
     return changed;
 }
 
-/// <summary>名前が既に使われていたら _2, _3 … を付けて重ならない名前にする</summary>
+/// <summary>
+/// 使用済みの名前に _2, _3 … を付けて重ならない名前を作成
+/// </summary>
 template <typename Exists>
 std::string MakeUniqueName(const std::string &base, Exists exists)
 {
@@ -1005,14 +1024,18 @@ std::string MakeUniqueName(const std::string &base, Exists exists)
     }
 }
 
-/// <summary>直前のアイテムの右へ、窓の右端に寄せて次のアイテムを置く（重なるときは直後に置く）</summary>
+/// <summary>
+/// 直前のアイテムの右、窓の右端に寄せて次のアイテムを配置（重なるときは直後）
+/// </summary>
 void SameLineRightAligned(float width)
 {
     const float lastEnd = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x;
     ImGui::SameLine(std::max(lastEnd, ImGui::GetContentRegionMax().x - width));
 }
 
-/// <summary>シーンで今選んでいるスプライトの名前（無ければ空）</summary>
+/// <summary>
+/// シーンで今選んでいるスプライトの名前（無ければ空）
+/// </summary>
 std::vector<std::string> PickedSpriteNames()
 {
     std::vector<std::string> names;
@@ -1031,13 +1054,13 @@ std::vector<std::string> PickedSpriteNames()
 
 std::string UIAnimator::SuggestTweenTarget(const UIClip &clip) const
 {
-    // シーンで掴んでいるスプライトが最優先（「これを動かしたい」と思って選んでいるはず）
+    // シーンで掴んでいるスプライトを優先
     const std::vector<std::string> picked = PickedSpriteNames();
     if (!picked.empty())
     {
         return picked.front();
     }
-    // 次は直前のトゥイーンと同じ相手（同じ物の X と Y を続けて足すことが多い）
+    // 次は直前のトゥイーンと同じ相手
     if (!clip.tweens.empty())
     {
         return clip.tweens.back().targetName;
@@ -1060,14 +1083,20 @@ void UIAnimator::DrawImGui(bool *open)
     const bool savePressed = dirty ? ConfirmButton(ICON_FA_SAVE " 保存") : NeutralButton(ICON_FA_SAVE " 保存");
     if (savePressed)
     {
-        Save();
+        ConfirmDialog::AskSave("UI アニメーション", [this] { Save(); });
     }
-    ImGui::SetItemTooltip("jsons/UI/UIAnimation.json へ保存（全シーン共通）");
+    ImGui::SetItemTooltip("jsons/UI/シーン名/UIAnimation.json へ保存");
     ImGui::SameLine();
     ImGui::BeginDisabled(!dirty);
     if (NeutralButton(ICON_FA_UNDO " 保存した状態へ戻す"))
     {
-        ImGui::OpenPopup("保存した状態へ戻す##uiRevert");
+        ConfirmDialog::AskRevert("保存していない変更を捨てて読み直しますか？", "戻す", [this] {
+            StopAll();
+            selectedGroup_ = -1;
+            selectedClip_ = -1;
+            selectedTween_ = -1;
+            Load();
+        });
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
@@ -1081,29 +1110,7 @@ void UIAnimator::DrawImGui(bool *open)
         ImGui::TextDisabled("保存済み");
     }
 
-    if (ImGui::BeginPopupModal("保存した状態へ戻す##uiRevert", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
-    {
-        ImGui::TextUnformatted("保存していない変更を捨てて、保存した内容を読み直しますか？");
-        ImGui::Separator();
-        if (DangerButton("戻す", ImVec2(120.0f, 0.0f)))
-        {
-            StopAll();
-            selectedGroup_ = -1;
-            selectedClip_ = -1;
-            selectedTween_ = -1;
-            Load();
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (NeutralButton("キャンセル", ImVec2(120.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
-        {
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
-    }
-
-    // このエディタで扱えるのは SpriteManager に登録済み(所有)のスプライトだけ。
-    // 一覧が空になる主因（未登録・外部所有）を明示して迷わせない
+    // 扱えるのは SpriteManager 所有のスプライトのみ
     const int spriteCount = static_cast<int>(SpriteManager::GetInstance()->GetAllSprites().size());
     if (spriteCount == 0)
     {
@@ -1152,8 +1159,7 @@ void UIAnimator::DrawGroupTab()
     {
         UIGroup group;
         group.name = newGroupName_;
-        // シーンでスプライトを選んでいたら、それをそのままメンバーにする（選ぶ → 作る の流れで済むように）。
-        // 既に他のグループに入っている物は入れない（2つのグループが位置を取り合ってしまう）
+        // シーンで選んでいるスプライトをメンバーに追加（他のグループに入っている物は除外）
         for (const std::string &name : PickedSpriteNames())
         {
             bool grouped = false;
@@ -1205,7 +1211,7 @@ void UIAnimator::DrawGroupTab()
     ImGui::EndChild();
 
     // ---- 削除の確認 ----
-    // 削除ボタンは子ウィンドウの中にあって ID の階層が違うので、開くのはここで一度だけ行う
+    // 子ウィンドウ外でポップアップを開く
     if (deleteGroupRequest_ >= 0 && !ImGui::IsPopupOpen("グループを消す##uiGroupDelete"))
     {
         ImGui::OpenPopup("グループを消す##uiGroupDelete");
@@ -1217,7 +1223,7 @@ void UIAnimator::DrawGroupTab()
         {
             const std::string &name = groups_[deleteGroupRequest_].name;
             ImGui::Text("グループ「%s」を消しますか？（メンバーのスプライトは消えません）", name.c_str());
-            // このグループを動かしているトゥイーンがあると、消した後は空振りになる
+            // このグループを動かすトゥイーンの数
             int users = 0;
             for (const UIClip &clip : clips_)
             {
@@ -1277,7 +1283,7 @@ void UIAnimator::DrawGroupDetail(UIGroup &group)
     RowLabel("");
     if (ImGui::SmallButton("原点をメンバーの中心へ") && !group.members.empty())
     {
-        // 見た目は動かさず、原点だけをメンバーの真ん中へ移す（トゥイーンで拡大・移動させるときの基準にしやすい）
+        // 見た目を維持したまま原点をメンバーの中心へ移動
         Vector2 low = {FLT_MAX, FLT_MAX};
         Vector2 high = {-FLT_MAX, -FLT_MAX};
         for (const UIGroupMember &member : group.members)
@@ -1409,8 +1415,7 @@ void UIAnimator::DrawGroupDetail(UIGroup &group)
     }
 
     // ---- メンバーを足す ----
-    // 2つのグループに同じスプライトが入ると、毎フレーム取り合って位置が決まらない。
-    // どのグループにも入っていないスプライトだけを候補に出す
+    // どのグループにも入っていないスプライトだけを候補に表示
     std::vector<std::string> candidates;
     for (SpriteData *sprite : sm->GetAllSprites())
     {
@@ -1564,11 +1569,11 @@ void UIAnimator::DrawClipTab()
             deleteClipRequest_ = selectedClip_;
         }
 
-        // タイムライン（再生・停止・途中の確認・プレビュー前に戻す）
+        // タイムライン（再生・停止・途中の確認・プレビュー前への復帰）
         DrawClipTimeline(clip);
         ImGui::Spacing();
 
-        // ---- トゥイーンの一覧（1行の要約。押すと下に設定が出る）----
+        // ---- トゥイーンの一覧（押すと下に設定を表示）----
         SectionHeader(std::format("トゥイーン（{} 本）", clip.tweens.size()).c_str(), DebugTheme::kAccentBlue);
         int moveFrom = -1;
         int moveTo = -1;
@@ -1616,7 +1621,7 @@ void UIAnimator::DrawClipTab()
         if (PrimaryButton(ICON_FA_PLUS " トゥイーンを足す"))
         {
             UITween tween;
-            // 直前の物と同じ相手・同じ値から始めると、続けて足すときに選び直さずに済む
+            // 直前の物と同じ相手・同じ値で開始
             if (!clip.tweens.empty())
             {
                 const UITween &previous = clip.tweens.back();
@@ -1635,7 +1640,7 @@ void UIAnimator::DrawClipTab()
             if (!PickedSpriteNames().empty())
                 tween.targetKind = UITargetKind::Sprite;
             tween.targetName = target;
-            // 何もしない動き（今の値 → 今の値）から始め、目標だけ書き換えれば済むようにする
+            // 今の値 → 今の値の動きで開始
             if (!target.empty())
             {
                 tween.startValue = GetChannelValue(tween.targetKind, target, tween.channel);
@@ -1646,7 +1651,7 @@ void UIAnimator::DrawClipTab()
         }
         ImGui::SetItemTooltip("シーンでスプライトを選んでいれば、それが対象になります");
 
-        // 一覧の操作は描き終えてから行う
+        // 一覧の操作は描画後に実行
         if (duplicateTween >= 0)
         {
             UITween copy = clip.tweens[duplicateTween];
@@ -1685,7 +1690,7 @@ void UIAnimator::DrawClipTab()
     ImGui::EndChild();
 
     // ---- 削除の確認 ----
-    // 削除の要求は子ウィンドウの中から来るので、開くのはここで一度だけ行う
+    // 子ウィンドウ外でポップアップを開く
     if (deleteClipRequest_ >= 0 && !ImGui::IsPopupOpen("クリップを消す##uiClipDelete"))
     {
         ImGui::OpenPopup("クリップを消す##uiClipDelete");
@@ -1770,7 +1775,7 @@ void UIAnimator::DrawTweenEditor(UITween &tween)
     const bool shake = tween.mode == UITweenMode::Shake;
     const bool pingPong = tween.mode == UITweenMode::PingPong;
 
-    // ---- 開始・目標（チャンネルの単位で見せる。「今の値」で対象の今の値を取り込める）----
+    // ---- 開始・目標（チャンネルの単位で表示）----
     const bool hasTarget = !tween.targetName.empty();
     const float captureWidth = ImGui::CalcTextSize("今の値").x + ImGui::GetStyle().FramePadding.x * 2.0f;
 
@@ -1833,7 +1838,7 @@ void UIAnimator::DrawTweenEditor(UITween &tween)
         ImGui::DragInt("##shakeCount", &tween.shakeCount, 0.1f, 1, 200, "%d 回揺れる", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SetItemTooltip("長さの秒数の間に揺れる回数（多いほど細かく速い揺れ）");
 
-        // ---- 減衰（形をグラフで見せる）----
+        // ---- 減衰（形をグラフで表示）----
         RowLabel("減衰");
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - curveSize.x - spacing);
         ImGui::SliderFloat("##shakeDamping", &tween.shakeDamping, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
@@ -1844,7 +1849,7 @@ void UIAnimator::DrawTweenEditor(UITween &tween)
         return;
     }
 
-    // ---- イージング（形をグラフで見せる）----
+    // ---- イージング（形をグラフで表示）----
     RowLabel("イージング");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - curveSize.x - spacing);
     int easing = static_cast<int>(tween.easing);

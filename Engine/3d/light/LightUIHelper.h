@@ -6,7 +6,7 @@
 #include <cctype>
 #include <string>
 #include <type/Vector4.h>
-#include <utility/debug/imgui/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
 
 // ============================================================
 //  光源まわりのImGuiで共通して使う小物。

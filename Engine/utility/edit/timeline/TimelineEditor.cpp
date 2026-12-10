@@ -4,8 +4,8 @@
 #include <Frame.h>
 #include <camera/Camera.h>
 #include <camera/CameraManager.h>
-#include <debug/imgui/DebugUIHelper.h>
-#include <debug/imgui/ImGuiNotification.h>
+#include <debug/imgui/widget/DebugUIHelper.h>
+#include <debug/imgui/widget/ImGuiNotification.h>
 #include <icon/IconsFontAwesome5.h>
 #include <object/base/BaseObject.h>
 #include <object/base/BaseObjectManager.h>
@@ -13,7 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <debug/imgui/AssetDragDrop.h>
+#include <debug/imgui/widget/AssetDragDrop.h>
 #include <format>
 #include <numbers>
 

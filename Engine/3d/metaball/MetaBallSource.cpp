@@ -5,7 +5,7 @@
 #include "browser/ShowFolder.h"
 #include "data/DataHandler.h"
 #include "object/base/BaseObject.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #include <algorithm>
 #include <cmath>
 #ifdef USE_IMGUI

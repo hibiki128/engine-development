@@ -1,12 +1,12 @@
 #include "GameParamHub.h"
 #include <utility/data/DataHandler.h>
-#include <utility/debug/imgui/ImGuiNotification.h>
+#include <utility/debug/imgui/widget/ImGuiNotification.h>
 #include <algorithm>
 #include <type_traits>
 #ifdef USE_IMGUI
 #include <imgui.h>
 // DebugUIHelper.h は ImGui:: を使うので imgui.h の後に include する
-#include <utility/debug/imgui/DebugUIHelper.h>
+#include <utility/debug/imgui/widget/DebugUIHelper.h>
 #include <icon/IconsFontAwesome5.h>
 #endif // USE_IMGUI
 
@@ -593,12 +593,35 @@ void GameParamHub::DrawParamWidget(Entry &entry)
 
         if constexpr (std::is_same_v<Ptr, float *>)
         {
-            changed = ImGui::DragFloat(label.c_str(), p, o.speed, o.min, o.max);
+            const char *format = o.format ? o.format : "%.3f";
+            changed = o.slider ? ImGui::SliderFloat(label.c_str(), p, o.min, o.max, format)
+                               : ImGui::DragFloat(label.c_str(), p, o.speed, o.min, o.max, format);
             changed |= FloatNContextMenu("##valueMenu", p, 1, original);
         }
         else if constexpr (std::is_same_v<Ptr, int *>)
         {
-            changed = ImGui::DragInt(label.c_str(), p, o.speed, static_cast<int>(o.min), static_cast<int>(o.max));
+            if (o.choices.empty())
+            {
+                changed = ImGui::DragInt(label.c_str(), p, o.speed, static_cast<int>(o.min), static_cast<int>(o.max));
+            }
+            else
+            {
+                // 選択肢で表示
+                const int count = static_cast<int>(o.choices.size());
+                const int current = std::clamp(*p, 0, count - 1);
+                if (ImGui::BeginCombo(label.c_str(), o.choices[current].c_str()))
+                {
+                    for (int i = 0; i < count; ++i)
+                    {
+                        if (ImGui::Selectable(o.choices[i].c_str(), i == current))
+                        {
+                            *p = i;
+                            changed = true;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+            }
         }
         else if constexpr (std::is_same_v<Ptr, bool *>)
         {
@@ -628,7 +651,9 @@ void GameParamHub::DrawParamWidget(Entry &entry)
         }
         else if constexpr (std::is_same_v<Ptr, const float *>)
         {
-            ImGui::Text("%s: %.3f", entry.name.c_str(), *p);
+            ImGui::Text("%s:", entry.name.c_str());
+            ImGui::SameLine();
+            ImGui::Text(o.format ? o.format : "%.3f", *p);
         }
         else if constexpr (std::is_same_v<Ptr, const int *>)
         {
@@ -1060,12 +1085,12 @@ void GameParamHub::DrawHubWindow(bool *open)
     // ── ツールバー ──
     if (ImGui::Button("仕分けを保存"))
     {
-        SaveLayout();
+        RequestConfirm("仕分けを保存しますか？", [this] { SaveLayout(); });
     }
     ImGui::SameLine();
     if (ImGui::Button("再読込"))
     {
-        LoadLayout();
+        RequestConfirm("保存した仕分けを読み直しますか？", [this] { LoadLayout(); });
     }
     if (layoutDirty_)
     {

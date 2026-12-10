@@ -11,32 +11,20 @@ namespace Hagine {
 class WorldTransform;
 
 /// <summary>
-/// カメラワークの1区間（この位置・向きへ、この時間をかけて動く）
+/// カメラワークの1区間
 /// </summary>
 struct CameraWorkKey
 {
     Vector3 position{};                        // 目標位置
     Vector3 rotation{};                        // 目標の向き（オイラー角・ラジアン）
-    float duration = 1.0f;                     // ここへ移動するのにかける時間(秒)
+    float duration = 1.0f;                     // 移動にかける時間(秒)
     float wait = 0.0f;                         // 到着後の待ち時間(秒)
     EasingType easing = EasingType::InOutSine; // 補間のしかた
-    bool lookAtTarget = false;                 // true なら rotation を使わず注視点(SetTarget)を向く
+    bool lookAtTarget = false;                 // rotation の代わりに注視点(SetTarget)を向くか
 };
 
 /// <summary>
-/// カメラクラス
-///
-/// ViewProjection を内包し、「位置・向き・画角」を直感的に扱えるようにしたもの。
-/// 描画系は従来どおり ViewProjection を受け取るので、GetViewProjection() を渡せばよい。
-///
-/// できること:
-///   ・位置/回転の設定、前後左右の移動、注視(LookAt)、周回(Orbit)
-///   ・画角/クリップ距離の設定
-///   ・カメラワーク: 1区間のイージング移動(EaseTo) / 複数区間の連続再生(PlayCameraWork)
-///   ・揺れ(Shake)
-///   ・他カメラとの補間(Blend) … カメラ切り替え演出に使う
-///
-/// 生成・切り替えは CameraManager から行うと名前で扱えて楽（単体でも使える）。
+/// ViewProjection を内包し、位置・向き・画角・カメラワーク・揺れ・補間を扱うカメラ
 /// </summary>
 class Camera
 {
@@ -51,21 +39,21 @@ class Camera
     /// <summary>
     /// 初期化
     /// </summary>
-    /// <param name="name">カメラ名（保存/読み込みのJSON名にも使う）</param>
+    /// <param name="name">カメラ名</param>
     void Initialize(const std::string &name = "Camera");
 
     /// <summary>
-    /// 更新（カメラワーク・シェイクを進め、行列を作り直す）
+    /// 更新（カメラワーク・シェイクを進めて行列を作り直し）
     /// </summary>
     void Update();
 
     /// <summary>
-    /// ImGuiでの編集UIを表示する
+    /// ImGui の編集UIを表示
     /// </summary>
     void DrawImGui();
 
     /// <summary>
-    /// 専用ウィンドウを開いて編集UIを表示する（旧 ViewProjection::ShowDebugInfo 相当）
+    /// 専用ウィンドウで編集UIを表示
     /// </summary>
     void ShowDebugWindow();
 
@@ -73,86 +61,126 @@ class Camera
     /// 位置・向き
     /// ===================================================
 
-    /// <summary>位置を設定する（行列は即座に作り直されるので同フレームで参照できる）</summary>
+    /// <summary>
+    /// 位置を設定（行列も即時に作り直し）
+    /// </summary>
     void SetPosition(const Vector3 &position);
-    /// <summary>位置を取得する</summary>
+
+    /// <summary>
+    /// 位置を取得
+    /// </summary>
     const Vector3 &GetPosition() const { return position_; }
 
-    /// <summary>向きをオイラー角(ラジアン)で設定する</summary>
+    /// <summary>
+    /// 向きをオイラー角(ラジアン)で設定
+    /// </summary>
     void SetRotation(const Vector3 &eulerRadians);
-    /// <summary>向きをオイラー角(ラジアン)で取得する</summary>
+
+    /// <summary>
+    /// 向きをオイラー角(ラジアン)で取得
+    /// </summary>
     const Vector3 &GetRotation() const { return rotation_; }
 
-    /// <summary>向きをクォータニオンで設定する（以降クォータニオン運用になる）</summary>
+    /// <summary>
+    /// 向きをクォータニオンで設定（以降クォータニオン運用）
+    /// </summary>
     void SetQuaternion(const Quaternion &rotation);
-    /// <summary>向きをクォータニオンで取得する（クォータニオン運用中の生値）</summary>
+
+    /// <summary>
+    /// 向きをクォータニオンで取得（クォータニオン運用中の生値）
+    /// </summary>
     const Quaternion &GetQuaternion() const { return quaternion_; }
 
     /// <summary>
-    /// 今の向きをクォータニオンで取得する。
-    /// オイラー角で動かしているカメラでも変換して返すので、運用方法を気にしなくてよい。
+    /// 今の向きをクォータニオンで取得（オイラー角運用でも変換して返す）
     /// </summary>
     /// <returns>Quaternion: 現在の向き</returns>
     Quaternion GetRotationQuaternion() const;
 
-    /// <summary>ワールド座標のぶんだけ動かす</summary>
+    /// <summary>
+    /// ワールド座標の分だけ移動
+    /// </summary>
     void Translate(const Vector3 &worldDelta);
 
-    /// <summary>カメラ基準（右/上/前）で動かす。前進は z を正にする</summary>
+    /// <summary>
+    /// カメラ基準（右/上/前）で移動（前進は z が正）
+    /// </summary>
     void MoveLocal(const Vector3 &localDelta);
 
     /// <summary>
-    /// 指定座標を向く（1回だけ）。以降も向き続けたい場合は SetTarget を使う。
+    /// 指定座標を1回だけ向く（向き続ける場合は SetTarget）
     /// </summary>
     /// <param name="target">注視するワールド座標</param>
     void LookAt(const Vector3 &target);
 
     /// <summary>
-    /// 注視点を設定する。設定中は Update のたびにその点を向き続ける。
+    /// 注視点を設定（設定中は Update のたびにその点を向く）
     /// </summary>
     /// <param name="target">注視するワールド座標</param>
     void SetTarget(const Vector3 &target);
 
     /// <summary>
-    /// 追従する注視対象を設定する（毎フレーム対象のワールド座標を向く）。
-    /// nullptr を渡すと解除。
+    /// 追従する注視対象を設定（nullptr で解除）
     /// </summary>
     /// <param name="pTarget">注視対象のワールド変換</param>
     void SetTargetTransform(const WorldTransform *pTarget) { pTargetTransform_ = pTarget; }
 
-    /// <summary>注視をやめる（向きは手動設定に戻る）</summary>
+    /// <summary>
+    /// 注視を解除
+    /// </summary>
     void ClearTarget();
 
-    /// <summary>注視点か注視対象を設定中か</summary>
+    /// <summary>
+    /// 注視点か注視対象を設定中か
+    /// </summary>
     bool HasTarget() const { return hasTarget_ || pTargetTransform_ != nullptr; }
 
     /// <summary>
-    /// 中心の周りを回る位置へ移動して中心を向く（周回カメラ）。
+    /// 中心の周りを回る位置へ移動して中心を向く（周回カメラ）
     /// </summary>
     /// <param name="center">中心のワールド座標</param>
     /// <param name="yaw">水平角(ラジアン)</param>
-    /// <param name="pitch">仰角(ラジアン)。正で見下ろし</param>
+    /// <param name="pitch">仰角(ラジアン。正で見下ろし)</param>
     /// <param name="distance">中心からの距離</param>
     void Orbit(const Vector3 &center, float yaw, float pitch, float distance);
 
-    /// <summary>カメラの前方向（ワールド）を取得する</summary>
+    /// <summary>
+    /// カメラの前方向（ワールド）を取得
+    /// </summary>
     Vector3 GetForward() const;
-    /// <summary>カメラの右方向（ワールド）を取得する</summary>
+
+    /// <summary>
+    /// カメラの右方向（ワールド）を取得
+    /// </summary>
     Vector3 GetRight() const;
-    /// <summary>カメラの上方向（ワールド）を取得する</summary>
+
+    /// <summary>
+    /// カメラの上方向（ワールド）を取得
+    /// </summary>
     Vector3 GetUp() const;
 
     /// ===================================================
     /// レンズ
     /// ===================================================
 
-    /// <summary>垂直画角を度で設定する</summary>
+    /// <summary>
+    /// 垂直画角を度で設定
+    /// </summary>
     void SetFovYDegrees(float degrees);
-    /// <summary>垂直画角を度で取得する</summary>
+
+    /// <summary>
+    /// 垂直画角を度で取得
+    /// </summary>
     float GetFovYDegrees() const;
-    /// <summary>近面・遠面のクリップ距離を設定する</summary>
+
+    /// <summary>
+    /// 近面・遠面のクリップ距離を設定
+    /// </summary>
     void SetClipRange(float nearZ, float farZ);
-    /// <summary>アスペクト比を設定する（既定は画面の仮想解像度から算出）</summary>
+
+    /// <summary>
+    /// アスペクト比を設定（既定は画面の仮想解像度から算出）
+    /// </summary>
     void SetAspectRatio(float aspectRatio);
 
     /// ===================================================
@@ -160,7 +188,7 @@ class Camera
     /// ===================================================
 
     /// <summary>
-    /// 今の位置・向きから、指定の位置・向きへイージングで移動する
+    /// 今の位置・向きから指定の位置・向きへイージング移動
     /// </summary>
     /// <param name="position">目標位置</param>
     /// <param name="eulerRadians">目標の向き(オイラー角・ラジアン)</param>
@@ -170,38 +198,42 @@ class Camera
                 float duration, EasingType easing = EasingType::InOutSine);
 
     /// <summary>
-    /// キーを順に辿るカメラワークを再生する（今の位置が開始点になる）
+    /// キーを順に辿るカメラワークを再生（今の位置が開始点）
     /// </summary>
     /// <param name="keys">辿る区間の列</param>
     /// <param name="loop">最後まで再生したら先頭へ戻るか</param>
     void PlayCameraWork(const std::vector<CameraWorkKey> &keys, bool loop = false);
 
-    /// <summary>カメラワークを止める（その場で停止）</summary>
+    /// <summary>
+    /// カメラワークをその場で停止
+    /// </summary>
     void StopCameraWork();
 
-    /// <summary>カメラワーク（EaseTo を含む）を再生中か</summary>
+    /// <summary>
+    /// カメラワーク（EaseTo を含む）を再生中か
+    /// </summary>
     bool IsCameraWorkPlaying() const { return workPlaying_; }
 
     /// <summary>
-    /// カメラを揺らす（衝撃演出用）。位置に対してランダムなオフセットを乗せる。
+    /// 位置にランダムなオフセットを乗せて揺らす（衝撃演出用）
     /// </summary>
     /// <param name="duration">揺れる時間(秒)</param>
     /// <param name="strength">揺れ幅（ワールド単位）</param>
     void Shake(float duration, float strength);
 
     /// <summary>
-    /// 画面の揺れ全体の倍率（オプション画面の設定。0で揺らさない）。
-    /// Shake と SetExternalOffset（ゲーム側の揺れ演出）の両方に掛かる
+    /// 画面の揺れ全体の倍率を設定（0で揺らさない。Shake と SetExternalOffset の両方に適用）
     /// </summary>
     static void SetShakeScale(float scale);
     static float GetShakeScale();
 
-    /// <summary>揺れを即座に止める</summary>
+    /// <summary>
+    /// 揺れを即時に停止
+    /// </summary>
     void StopShake();
 
     /// <summary>
-    /// 外部の演出（画面揺れなど）による一時的なずれを設定する。
-    /// 毎フレーム上書きされるので、効かせ続けたい間は毎フレーム呼ぶこと。
+    /// 外部の演出（画面揺れなど）による一時的なずれを設定（効かせる間は毎フレーム呼ぶ）
     /// </summary>
     /// <param name="positionOffset">ビュー空間での位置のずれ</param>
     /// <param name="pitchOffset">ビュー空間での傾き(ラジアン)</param>
@@ -211,11 +243,13 @@ class Camera
     /// カメラ同士の合成（切り替え演出）
     /// ===================================================
 
-    /// <summary>他のカメラの位置・向き・レンズをそのままコピーする</summary>
+    /// <summary>
+    /// 他のカメラの位置・向き・レンズをコピー
+    /// </summary>
     void CopyStateFrom(const Camera &other);
 
     /// <summary>
-    /// 2つのカメラの間を補間して自分に反映する（0で from、1で to）
+    /// 2つのカメラの間を補間して自分に反映（0で from、1で to）
     /// </summary>
     /// <param name="from">開始カメラ</param>
     /// <param name="to">終了カメラ</param>
@@ -223,32 +257,36 @@ class Camera
     void BlendFrom(const Camera &from, const Camera &to, float t);
 
     /// ===================================================
-    /// 保存・読み込み（Assets/jsons/Camera/&lt;name&gt;.json）
+    /// 保存・読み込み
     /// ===================================================
 
-    /// <summary>現在の位置・向き・レンズを保存する</summary>
-    /// <param name="jsonName">保存名（省略時はカメラ名）</param>
+    /// <summary>
+    /// 現在の位置・向き・レンズを保存（名前省略時はシーンファイル、指定時は jsons/Camera/シーン名/名前.json）
+    /// </summary>
+    /// <param name="jsonName">構図の保存名</param>
     void Save(const std::string &jsonName = {}) const;
 
-    /// <summary>保存済みの位置・向き・レンズを読み込む</summary>
-    /// <param name="jsonName">読み込み名（省略時はカメラ名）</param>
+    /// <summary>
+    /// 保存済みの位置・向き・レンズを読み込み（名前省略時はシーンファイル、指定時は jsons/Camera/シーン名/名前.json）
+    /// </summary>
+    /// <param name="jsonName">構図の保存名</param>
     void Load(const std::string &jsonName = {});
 
     /// <summary>
-    /// 保存済みのカメラ位置・向きへイージング移動する（保存した構図へ寄せる演出）
+    /// 保存済みの構図の位置・向きへイージング移動
     /// </summary>
-    /// <param name="jsonName">読み込み名</param>
+    /// <param name="jsonName">構図の保存名</param>
     /// <param name="duration">かける時間(秒)</param>
     /// <param name="easing">補間のしかた</param>
     void EaseToSaved(const std::string &jsonName, float duration, EasingType easing = EasingType::InOutSine);
 
     /// <summary>
-    /// 位置・向き・レンズを JSON にまとめる（キーは Save と同じ）
+    /// 位置・向き・レンズを JSON に変換
     /// </summary>
     nlohmann::json ToJson() const;
 
     /// <summary>
-    /// ToJson の結果から位置・向き・レンズを戻す
+    /// ToJson の結果から位置・向き・レンズを復元
     /// </summary>
     void FromJson(const nlohmann::json &state);
 
@@ -256,7 +294,9 @@ class Camera
     /// Getter / Setter
     /// ===================================================
 
-    /// <summary>描画系へ渡すビュープロジェクションを取得する</summary>
+    /// <summary>
+    /// 描画系へ渡すビュープロジェクションを取得
+    /// </summary>
     ViewProjection &GetViewProjection() { return viewProjection_; }
     const ViewProjection &GetViewProjection() const { return viewProjection_; }
 
@@ -274,15 +314,29 @@ class Camera
     /// private method
     /// ===================================================
 
-    /// <summary>カメラワークの進行を1フレームぶん進める</summary>
+    /// <summary>
+    /// カメラワークを1フレーム分進める
+    /// </summary>
     void UpdateCameraWork(float deltaTime);
-    /// <summary>シェイクの進行を1フレームぶん進める</summary>
+
+    /// <summary>
+    /// シェイクを1フレーム分進める
+    /// </summary>
     void UpdateShake(float deltaTime);
-    /// <summary>注視対象がいる場合にそちらを向く</summary>
+
+    /// <summary>
+    /// 注視対象がいれば向きを合わせる
+    /// </summary>
     void UpdateLookAt();
-    /// <summary>位置・向きから行列を作り直して ViewProjection へ反映する</summary>
+
+    /// <summary>
+    /// 位置・向きから行列を作り直して ViewProjection へ反映
+    /// </summary>
     void ApplyToViewProjection();
-    /// <summary>指定座標を向くオイラー角を求める</summary>
+
+    /// <summary>
+    /// 指定座標を向くオイラー角を算出
+    /// </summary>
     Vector3 CalcLookAtRotation(const Vector3 &target) const;
 
   private:
@@ -290,21 +344,20 @@ class Camera
     /// private variables
     /// ===================================================
 
-    std::string name_ = "Camera";
-    bool shouldSave_ = true; // シーンファイルへ保存するか
+    std::string name_ = "Camera"; // カメラ名
+    bool shouldSave_ = true;      // シーンファイルへ保存するか
 
-    // 描画系へ渡す本体（行列と定数バッファはこの中で管理される）
-    ViewProjection viewProjection_;
+    ViewProjection viewProjection_; // 描画系へ渡す行列と定数バッファ
 
     Vector3 position_ = {0.0f, 0.0f, -10.0f};                    // 位置
     Vector3 rotation_ = {0.0f, 0.0f, 0.0f};                      // 向き（オイラー角・ラジアン）
     Quaternion quaternion_ = Quaternion::IdentityQuaternion();   // 向き（クォータニオン）
-    bool useQuaternion_ = false;                                 // true ならクォータニオンで向きを決める
+    bool useQuaternion_ = false;                                 // クォータニオンで向きを決めるか
 
     // 注視
     bool hasTarget_ = false;                            // 注視点を使うか
     Vector3 target_{};                                  // 注視点（ワールド座標）
-    const WorldTransform *pTargetTransform_ = nullptr;  // 追従する注視対象（あれば target_ より優先）
+    const WorldTransform *pTargetTransform_ = nullptr;  // 追従する注視対象（target_ より優先）
 
     // カメラワーク
     std::vector<CameraWorkKey> workKeys_; // 再生中のキー列
@@ -322,8 +375,8 @@ class Camera
     float shakeStrength_ = 0.0f; // 揺れ幅
     Vector3 shakeOffset_{};      // 今フレームの揺れオフセット
 
-    // 外部演出（画面揺れクラスなど）から毎フレーム渡されるビュー空間のずれ
-    Vector3 externalOffset_{};
-    float externalPitch_ = 0.0f;
+    // 外部演出から毎フレーム渡されるビュー空間のずれ
+    Vector3 externalOffset_{}; // 位置のずれ
+    float externalPitch_ = 0.0f; // 傾き
 };
 } // namespace Hagine

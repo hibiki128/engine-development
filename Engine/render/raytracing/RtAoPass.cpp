@@ -10,8 +10,9 @@
 #include <vector>
 #ifdef USE_IMGUI
 #include "imgui.h"
-#include <debug/imgui/DebugUIHelper.h>
-#include <debug/imgui/ImGuiNotification.h>
+#include <debug/imgui/widget/ConfirmDialog.h>
+#include <debug/imgui/widget/DebugUIHelper.h>
+#include <debug/imgui/widget/ImGuiNotification.h>
 #endif // USE_IMGUI
 
 namespace Hagine {
@@ -366,8 +367,10 @@ void RtAoPass::DrawImGui()
 
     if (ConfirmButton("保存##rtAo", ImVec2(-1.0f, 0.0f)))
     {
-        SaveData(kDataFileName);
-        ImGuiNotification::Post("RT AOの設定を保存しました");
+        ConfirmDialog::AskSave("RT AO の設定", [this] {
+            SaveData(kDataFileName);
+            ImGuiNotification::Post("RT AOの設定を保存しました");
+        });
     }
 #endif // USE_IMGUI
 }

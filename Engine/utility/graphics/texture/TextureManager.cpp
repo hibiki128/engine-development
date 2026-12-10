@@ -4,7 +4,7 @@
 #include "DirectXCommon.h"
 #include <asset/AssetPath.h>
 #include <asset/AssetReport.h>
-#include "utility/debug/imgui/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <debug/log/Logger.h>
 #include <string/StringUtility.h>
 #include <cstdio>

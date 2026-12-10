@@ -9,8 +9,8 @@
 #include <imgui.h>
 #include <string>
 #include <vector>
-#include "utility/debug/imgui/ImGuiNotification.h"
-#include "utility/debug/imgui/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/ImGuiNotification.h"
+#include "utility/debug/imgui/widget/DebugUIHelper.h"
 #endif
 
 namespace Hagine {
