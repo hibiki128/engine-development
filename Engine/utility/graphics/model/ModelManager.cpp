@@ -1,48 +1,48 @@
 #include "ModelManager.h"
 #include <asset/AssetPath.h>
 #include "utility/debug/imgui/widget/ImGuiNotification.h"
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstring>
+#include <debug/log/Logger.h>
+#include <filesystem>
 #include <fstream>
 #include <functional>
+#include <graphics/texture/TextureManager.h>
 #include <render/raytracing/RaytracingScene.h>
 #include <sstream>
 
 namespace Hagine {
 std::string ModelManager::LoadModel(const std::string &filePath)
 {
-    // .gltf は呼ぶたびに別の実体を作る。
-    // スキンの出力頂点バッファとパレットSRVを Model が持っていて、描画のときに
-    // そこから引いているので、同じファイルでも体ごとに分けないと
-    // 「最後にバインドした1体のポーズ」を全員が使うことになる
+    // gltf は呼ぶたびに別の実体を生成
     if (filePath.substr(filePath.find_last_of(".") + 1) == "gltf")
     {
-        // 新しいユニークな識別子を生成する（例えば、インデックスなど）
         static int modelIndex = 0;
         std::string uniqueKey = filePath + "_" + std::to_string(modelIndex++);
 
-        // モデルの生成とファイル読み込み、初期化
+        // モデルを生成して読み込み
         std::unique_ptr<Model> model = std::make_unique<Model>();
         model->Initialize(pModelCommon_);
         model->CreateModel(AssetPath::ModelsRoot(filePath), filePath);
         model->SetSrv(pSrvManager_);
-        // 読めなかったときは Model 側が「見つかりません」を出しているので、成功の通知は出さない
         if (!model->IsLoadFailed())
         {
             ImGuiNotification::Post("モデルを読み込みました: " + filePath, {0.2f, 0.8f, 0.8f, 1.0f});
         }
 
-        // モデルをmapコンテナに格納する
         models_.insert(std::make_pair(uniqueKey, std::move(model)));
         return uniqueKey;
     }
 
-    // .gltf以外のファイルは元のパスで検索（重複チェック）
+    // 読み込み済みならそのキーを返す
     if (models_.contains(filePath))
     {
         return filePath;
     }
 
+    // モデルを生成して読み込み
     std::unique_ptr<Model> model = std::make_unique<Model>();
     model->Initialize(pModelCommon_);
     model->CreateModel(AssetPath::ModelsRoot(filePath), filePath);
@@ -55,15 +55,95 @@ std::string ModelManager::LoadModel(const std::string &filePath)
     return filePath;
 }
 
+int ModelManager::LoadAllModels(const std::string &folder)
+{
+    namespace fs = std::filesystem;
+
+    // UTF-8 の文字列とパスの相互変換
+    auto toPath = [](const std::string &utf8) { return fs::path(std::u8string(utf8.begin(), utf8.end())); };
+    auto toUtf8 = [](const fs::path &path) {
+        const std::u8string text = path.generic_u8string();
+        return std::string(text.begin(), text.end());
+    };
+
+    // 探すフォルダ（debug から始まればエンジン側）
+    const fs::path baseDir = toPath(AssetPath::ModelsRoot(folder));
+    const fs::path searchDir = folder.empty() ? baseDir : baseDir / toPath(folder);
+    std::error_code error;
+    if (!fs::is_directory(searchDir, error))
+    {
+        Logger::Warn("[ModelManager] フォルダが見つかりません: " + toUtf8(searchDir));
+        return 0;
+    }
+
+    int loadedCount = 0;
+    {
+        // 1件ずつの通知を抑制
+        ImGuiNotification::ScopedMute mute;
+
+        for (fs::recursive_directory_iterator it(searchDir, fs::directory_options::skip_permission_denied, error), end;
+             !error && it != end; it.increment(error))
+        {
+            if (!it->is_regular_file(error))
+            {
+                continue;
+            }
+
+            // 対応形式（.obj・.gltf）だけ
+            std::string extension = it->path().extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            const bool isGltf = extension == ".gltf";
+            if (!isGltf && extension != ".obj")
+            {
+                continue;
+            }
+
+            // models ルートからの相対パス
+            const std::string filePath = toUtf8(it->path().lexically_relative(baseDir));
+
+            // 読み込み済みは飛ばす（gltf は1ファイル1体を保持）
+            if (isGltf ? preloadedGltfFiles_.contains(filePath) : models_.contains(filePath))
+            {
+                continue;
+            }
+            if (isGltf)
+            {
+                preloadedGltfFiles_.insert(filePath);
+            }
+
+            const Model *model = FindModelByKey(LoadModel(filePath));
+            if (!model || model->IsLoadFailed())
+            {
+                continue;
+            }
+            ++loadedCount;
+
+            // マテリアルのテクスチャを読み込み
+            for (const MaterialData &material : model->GetModelData().materials)
+            {
+                if (!material.textureFilePath.empty())
+                {
+                    TextureManager::GetInstance()->LoadTexture(material.textureFilePath);
+                }
+                if (!material.normalMapFilePath.empty())
+                {
+                    TextureManager::GetInstance()->LoadTexture(material.normalMapFilePath);
+                }
+            }
+        }
+    }
+
+    // まとめて通知
+    const std::string message = "モデルを " + std::to_string(loadedCount) + " 個読み込みました: " + toUtf8(searchDir);
+    ImGuiNotification::Post(message, {0.2f, 0.8f, 0.8f, 1.0f});
+    Logger::Info("[ModelManager] " + message);
+    return loadedCount;
+}
+
 std::string ModelManager::CreatePrimitiveModel(PrimitiveType type, std::string texPath)
 {
-    // 形は PrimitiveType だけで決まる（テクスチャとマテリアルは Object3d 側が1体ずつ持つ）。
-    // なので同じ形はモデル実体を共有する。共有すると2つ効く:
-    //   ・頂点／インデックスバッファが形ごとに1本で済む。
-    //     以前は呼ぶたびに作っていて、しかもプリミティブのモデルは RemoveModel されないので、
-    //     シーンを読み込み直すたびに置きっぱなしのモデルが増え続けていた
-    //   ・Object3dInstancing がモデルのポインタでバッチをまとめるので、
-    //     同じ形のオブジェクトが1回の描画にまとまるようになる
+    // 同じ形は実体を共有
     const std::string key = MakePrimitiveKey(type);
     if (models_.find(key) != models_.end())
     {
@@ -81,33 +161,31 @@ std::string ModelManager::CreatePrimitiveModel(PrimitiveType type, std::string t
 
 std::string ModelManager::CreatePrimitiveModel(PrimitiveType type, std::string texPath, const PrimitiveParams &params)
 {
-    // パラメータ版も形が同じなら共有する。分割数のスライダーを動かすと毎フレーム呼ばれるので、
-    // 作り捨てにすると触っただけモデルが積み上がっていた
+    // 同じ形は実体を共有
     const std::string key = MakePrimitiveKey(type, params);
     if (models_.find(key) != models_.end())
     {
         return key;
     }
 
+    // 通知は出さない
     std::unique_ptr<Model> model = std::make_unique<Model>();
     model->Initialize(pModelCommon_);
     model->CreatePrimitiveModel(type, texPath, params);
     model->SetSrv(pSrvManager_);
     models_.insert(std::make_pair(key, std::move(model)));
-    // パラメータ版は頻繁に呼ばれるので通知は出さない
     return key;
 }
 
 std::string ModelManager::MakePrimitiveKey(PrimitiveType type)
 {
-    // 「.」を含めないこと。LoadModel が拡張子で gltf 判定をしているため
+    // 「.」は含めない（LoadModel の拡張子判定と区別）
     return "PrimitiveModel_" + std::to_string(static_cast<int>(type));
 }
 
 std::string ModelManager::MakePrimitiveKey(PrimitiveType type, const PrimitiveParams &params)
 {
-    // 形が変わる値だけをキーに混ぜる。小数はビット列にして、
-    // 表示桁で丸めた別の形が同じキーにならないようにする
+    // 形が変わる値だけをキーに混ぜる（小数はビット列）
     auto bits = [](float value) {
         uint32_t raw = 0;
         std::memcpy(&raw, &value, sizeof(raw));
@@ -116,7 +194,7 @@ std::string ModelManager::MakePrimitiveKey(PrimitiveType type, const PrimitivePa
     return "PrimitiveParamModel_" + std::to_string(static_cast<int>(type)) + "_" +
            std::to_string(params.divide) + "_" + std::to_string(params.heightDivide) + "_" +
            bits(params.ringOuterRadius) + "_" + bits(params.ringInnerRadius) + "_" +
-           // 岩は種とノイズ設定で形が変わるので、これらもキーに混ぜる
+           // 岩の種とノイズ設定
            std::to_string(params.rockSeed) + "_" + bits(params.rockNoiseScale) + "_" +
            bits(params.rockNoiseAmount) + "_" + std::to_string(params.rockOctaves) + "_" +
            bits(params.rockFlattenY);
@@ -128,7 +206,7 @@ std::string ModelManager::CreateDynamicModel(uint32_t vertexCapacity, uint32_t i
     model->Initialize(pModelCommon_);
     model->CreateDynamicModel(vertexCapacity, indexCapacity);
     model->SetSrv(pSrvManager_);
-    // 動的モデルはオブジェクトごとに 1 個できるので通知は出さない
+    // 通知は出さない
     static int dynamicModelIndex = 0;
     std::string uniqueKey = "DynamicModel_" + std::to_string(dynamicModelIndex++);
     models_.insert(std::make_pair(uniqueKey, std::move(model)));
@@ -141,7 +219,7 @@ std::string ModelManager::CreateGpuWritableModel(uint32_t maxVertexCount)
     model->Initialize(pModelCommon_);
     model->CreateGpuWritableModel(maxVertexCount);
     model->SetSrv(pSrvManager_);
-    // 動的モデルと同じくオブジェクトごとに 1 個できるので通知は出さない
+    // 通知は出さない
     static int gpuModelIndex = 0;
     std::string uniqueKey = "GpuWritableModel_" + std::to_string(gpuModelIndex++);
     models_.insert(std::make_pair(uniqueKey, std::move(model)));
@@ -156,8 +234,7 @@ void ModelManager::RemoveModel(const std::string &key)
         return;
     }
 
-    // 一覧からは今すぐ外す（以降 FindModelByKey では引けない）。
-    // 実体は GPU が触り終わるまで持っておく
+    // 一覧から外し、実体は GPU が使い終わるまで保持
     pendingRelease_.push_back({std::move(it->second), kReleaseDelayFrames});
     models_.erase(it);
 }
@@ -165,10 +242,8 @@ void ModelManager::RemoveModel(const std::string &key)
 void ModelManager::ForgetModelFile(const std::string &filePath)
 {
     Model::ForgetSharedSource(filePath);
-    // .gltf 以外はパスがそのままキー。キーを空けておけば次の LoadModel が新しく読む。
-    // 古い実体は捨てずに別のキーへ移して残す: BaseObject 以外（ゲーム側が直接持つ Object3d など）が
-    // まだ指しているかもしれず、捨てるとそこが解放済みを触る。ホットリロードはエディタで
-    // 時々やるだけなので、古い形が少し残るのは許す（終了時にまとめて捨てる）
+
+    // 古い実体は破棄せず別のキーへ退避
     auto it = models_.find(filePath);
     if (it == models_.end())
     {
@@ -190,29 +265,15 @@ void ModelManager::Update()
             continue;
         }
 
-        // レイトレの加速構造は BLAS を Model* で覚えている。
-        // 実体を捨てたあと、後から作られた別のモデルが同じアドレスに乗ることがあり、
-        // そのとき古い形のBLASが引き当てられてしまう。捨てる直前に必ず外す。
-        //
-        // 外すのを「一覧から消した時点」ではなくここにしているのは、BLAS自体も
-        // GPUリソースだから。猶予フレームを待った今なら、このモデルを使った
-        // 描画コマンドは GPU 側で完了している
+        // レイトレの BLAS から外してから破棄
         RaytracingScene::GetInstance()->OnModelDestroyed(it->model.get());
-
-        it = pendingRelease_.erase(it); // ここで実体が解放される
+        it = pendingRelease_.erase(it);
     }
 }
 
 Model *ModelManager::FindModelByKey(const std::string &key) const
 {
-    // キーは LoadModel / CreatePrimitiveModel / CreateDynamicModel の戻り値。
-    //
-    // 以前はここでファイルパスの部分一致を取り、当てはまった中の1つを返していた。
-    // models_ は unordered_map で並びが不定なので、**読み込んだ直後でも別の実体が
-    // 返ってくることがあり**、同じ gltf を使うキャラ同士が1つの Model を共有していた。
-    // Model はスキン（出力頂点バッファとパレット）を指しているので、共有すると
-    // 後からバインドしたほうのポーズで全員が描かれる（プレイヤーが敵と同じ動きをする）。
-    // キーの完全一致にして、この曖昧さごと無くしてある
+    // キーの完全一致で検索
     auto it = models_.find(key);
     return (it == models_.end()) ? nullptr : it->second.get();
 }
@@ -227,5 +288,6 @@ void ModelManager::Finalize()
 {
     models_.clear();
     pendingRelease_.clear();
+    preloadedGltfFiles_.clear();
 }
 } // namespace Hagine

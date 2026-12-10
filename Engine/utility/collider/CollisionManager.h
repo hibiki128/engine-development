@@ -102,6 +102,11 @@ class CollisionManager
     void Update();
 
     /// <summary>
+    /// 停止中の更新（ワールド変換と当たっている表示のみ、押し出し・コールバックなし）
+    /// </summary>
+    void UpdateWhileStopped();
+
+    /// <summary>
     /// 全コライダーのデバッグ描画
     /// </summary>
     /// <param name="viewProjection">ビュープロジェクション</param>
@@ -311,14 +316,16 @@ class CollisionManager
     /// <summary>
     /// 衝突対象となるペアを総当たりで判定
     /// </summary>
-    void CheckCollisions();
+    /// <param name="fireCallbacks">false なら当たっている表示のみ</param>
+    void CheckCollisions(bool fireCallbacks);
 
     /// <summary>
     /// コライダーペアの衝突状態を判定しコールバックを発火
     /// </summary>
     /// <param name="a">コライダーA</param>
     /// <param name="b">コライダーB</param>
-    void CheckCollisionPair(ColliderBase *a, ColliderBase *b);
+    /// <param name="fireCallbacks">false なら当たっている表示のみ（衝突状態も更新しない）</param>
+    void CheckCollisionPair(ColliderBase *a, ColliderBase *b, bool fireCallbacks);
 
     /// <summary>
     /// 2つのコライダーの形状に応じた衝突判定を実行

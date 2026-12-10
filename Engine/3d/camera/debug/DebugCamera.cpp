@@ -15,7 +15,7 @@
 namespace Hagine {
 void DebugCamera::Initialize()
 {
-    // デバッグ専用のカメラを1台登録しておく。有効化されたときだけこのカメラへ切り替える。
+    // デバッグ専用のカメラを登録
     CameraManager *cameraManager = CameraManager::GetInstance();
     pCamera_ = cameraManager->Create("デバッグカメラ");
     pCamera_->SetShouldSave(false);
@@ -47,7 +47,7 @@ void DebugCamera::Update()
     {
         if (isActive_)
         {
-            // 直前のカメラを覚えておき、その構図から操作を始める（切り替えた瞬間に視点が飛ばない）
+            // 直前のカメラを記録し、その構図から開始
             pPreviousCamera_ = cameraManager->GetActive();
             if (pPreviousCamera_ && pPreviousCamera_ != pCamera_)
             {
@@ -85,8 +85,7 @@ void DebugCamera::Update()
         }
 
 #ifdef USE_IMGUI
-        // ギズモ側の F キー（選択オブジェクトへ寄る）要求を処理する。
-        // 向きは変えず、対象が画面に収まる距離まで前後させるだけにして視点が飛ばないようにする。
+        // F キーで選択物が画面に収まる距離まで前後（向きは維持）
         Vector3 focusTarget{};
         float focusRadius = 1.0f;
         if (ImGuizmoManager::GetInstance()->ConsumeFocusRequest(focusTarget, focusRadius))
@@ -94,13 +93,12 @@ void DebugCamera::Update()
             Matrix4x4 matRot = isUseQuaternion_
                                    ? QuaternionToMatrix4x4(quaternionRotation_)
                                    : MakeRotateXMatrix(eulerRotation_.x) * MakeRotateYMatrix(eulerRotation_.y);
-            // CameraMove の forward は {0,0,-2} 方向なので、視線方向はその反対になる
+            // 視線方向（CameraMove の forward の逆）
             Vector3 viewDirection = TransformNormal({0.0f, 0.0f, 1.0f}, matRot).Normalize();
             translation_ = focusTarget - viewDirection * (focusRadius * 3.0f + 2.0f);
         }
 
-        // シーンビューの軸表示から「正面・上・横から見る」を選ばれたら、
-        // 注視点（選択物の重心。無ければ今見ている前方の点）を中心に回り込む
+        // 軸表示で選んだ向きへ注視点を中心に回り込み
         float alignPitch = 0.0f;
         float alignYaw = 0.0f;
         bool hasPivot = false;
@@ -119,7 +117,7 @@ void DebugCamera::Update()
                 pivot = translation_ + currentDirection * distance;
             }
 
-            // 真上・真下はマウス操作の上下制限と同じだけ手前で止める（ジンバルの特異点を避ける）
+            // 真上・真下はマウス操作と同じ上下制限
             const float pitchLimit = std::numbers::pi_v<float> / 2.0f - 0.01f;
             eulerRotation_ = {std::clamp(alignPitch, -pitchLimit, pitchLimit), alignYaw, 0.0f};
             quaternionRotation_ = Quaternion::FromEulerAngles(eulerRotation_);
@@ -130,7 +128,7 @@ void DebugCamera::Update()
         }
 #endif // USE_IMGUI
 
-        // 操作結果をカメラへ反映する（行列の生成はカメラ側が行う）
+        // 操作結果をカメラへ反映
         pCamera_->SetPosition(translation_);
         if (isUseQuaternion_)
         {
@@ -145,8 +143,7 @@ void DebugCamera::Update()
 
 void DebugCamera::SetView(const Vector3 &position, const Vector3 &rotation)
 {
-    // 有効化と同じフレームに呼ばれると、有効化時の「直前のカメラの構図を写す」で上書きされる。
-    // 実際に置くのは Update の中（有効化の処理の後）にする
+    // 視点は Update で設定（有効化の処理の後）
     pendingViewPosition_ = position;
     pendingViewRotation_ = rotation;
     hasPendingView_ = true;
@@ -196,33 +193,34 @@ void DebugCamera::CameraMove(Vector3 &cameraRotate, Vector3 &cameraTranslate, Ve
         translation_ += move * speed;
     }
 
-    // ---------- マウスによるカメラ移動 ----------
+    // マウスによる移動（速さは移動速度に比例）
     if (useMouse_)
     {
-        // ホイールクリックによるXY移動
+        const float mouseMoveSpeed = moveZspeed_ * kMouseMoveScale;
+
+        // 中ドラッグで上下左右に平行移動
         if (Input::GetInstance()->IsPressMouse(2))
         {
             Vector2 currentMousePos = Input::GetInstance()->GetMousePos();
             float deltaX = static_cast<float>(currentMousePos.x - clickPosition.x);
             float deltaY = static_cast<float>(currentMousePos.y - clickPosition.y);
 
-            // X方向（右）とY方向（上）にカメラを平行移動
-            translation_ -= right * deltaX * mouseSensitivity_;
-            translation_ += up * deltaY * mouseSensitivity_;
+            translation_ -= right * deltaX * mouseMoveSpeed;
+            translation_ += up * deltaY * mouseMoveSpeed;
 
             // マウス位置更新
             clickPosition = currentMousePos;
         }
 
-        // ホイール回転でカメラの前後移動（Z軸）
+        // ホイールで前後移動
         int wheel = Input::GetInstance()->GetWheel();
         if (wheel != 0)
         {
-            translation_ -= forward * static_cast<float>(wheel) * mouseSensitivity_;
+            translation_ -= forward * static_cast<float>(wheel) * mouseMoveSpeed;
         }
     }
 
-    // ---------- マウス右クリックによる視点回転 ----------
+    // 右ドラッグで視点回転
     if (Input::GetInstance()->IsPressMouse(1))
     {
         Vector2 currentMousePos = Input::GetInstance()->GetMousePos();
@@ -270,7 +268,7 @@ void DebugCamera::DrawImGui()
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5, 3));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
 
-    // ---- Active toggle (always visible) ----
+    // 使用の切り替え
     {
         ImGui::PushStyleColor(ImGuiCol_CheckMark,
                               isActive_ ? DebugTheme::kAccentGreen : DebugTheme::kAccentRed);
@@ -280,7 +278,7 @@ void DebugCamera::DrawImGui()
         StatusBadge(isActive_ ? "使用中" : "未使用",
                     isActive_ ? DebugTheme::kAccentGreen : DebugTheme::kTextDim);
 
-        // 視錐台カリングの確認（メインカメラの視界で判定し、外から見る）
+        // 視錐台カリングをメインカメラで判定
         bool inspect = RenderCulling::IsInspectWithMainCamera();
         if (ImGui::Checkbox("カリングをメインカメラで判定##dbcCull", &inspect))
         {
@@ -296,25 +294,23 @@ void DebugCamera::DrawImGui()
         ImGui::TextUnformatted("  カメラは無効です。");
         ImGui::PopStyleColor();
         ImGui::PopStyleVar(3);
-        return; // ここで終了 → 以降の重複セクションは表示されない
+        return; // 無効なら以降は表示しない
     }
 
     ImGui::Separator();
     ImGui::BeginChild("CamBody", ImVec2(0, 0), false);
 
-    // ====================================================
-    // [1] Position / Rotation
-    // ====================================================
+    // 位置 / 回転
     const bool posOpen = ThemedHeader("位置 / 回転##campr", DebugTheme::kAccentBlue, true);
 
     if (posOpen)
     {
         ImGui::Indent(6.0f);
 
-        // ---- Position ----
+        // 位置
         SectionHeader("[ 位置 ]", DebugTheme::kAccentBlue);
 
-        // ラベルを上に、スライダーは全幅
+        // ラベルを上、スライダーは全幅
         LabeledDrag3("移動 (X / Y / Z)", "##camtrans",
                      &translation_.x, 0.01f, -1000.f, 1000.f, "%.2f",
                      DebugTheme::kBgBlue);
@@ -366,7 +362,7 @@ void DebugCamera::DrawImGui()
 
         ImGui::Spacing();
 
-        // ---- Rotation ----
+        // 回転
         SectionHeader("[ 回転 ]", DebugTheme::kAccentCyan);
 
         ImGui::PushStyleColor(ImGuiCol_CheckMark, DebugTheme::kAccentCyan);
@@ -376,7 +372,7 @@ void DebugCamera::DrawImGui()
 
         if (isUseQuaternion_)
         {
-            // ラベルを上に置いてから全幅 DragFloat4
+            // ラベルを上、DragFloat4 は全幅
             ImGui::PushStyleColor(ImGuiCol_Text, DebugTheme::kTextDim);
             ImGui::TextUnformatted("クォータニオン (X / Y / Z / W)");
             ImGui::PopStyleColor();
@@ -393,7 +389,7 @@ void DebugCamera::DrawImGui()
         }
         else
         {
-            // ラベルを上に置いてから全幅 DragFloat3
+            // ラベルを上、DragFloat3 は全幅
             ImGui::PushStyleColor(ImGuiCol_Text, DebugTheme::kTextDim);
             ImGui::TextUnformatted("オイラー角 (度)  X / Y / Z");
             ImGui::PopStyleColor();
@@ -429,22 +425,20 @@ void DebugCamera::DrawImGui()
         ImGui::Spacing();
     }
 
-    // ====================================================
-    // [2] Move Speed
-    // ====================================================
+    // 速度
     const bool moveOpen = ThemedHeader("移動速度##cammv", DebugTheme::kAccentOrange, true);
 
     if (moveOpen)
     {
         ImGui::Indent(6.0f);
 
-        // ラベルを上に → スライダーが全幅を使えて見切れない
+        // ラベルを上、スライダーは全幅
         ImGui::PushStyleColor(ImGuiCol_FrameBg, DebugTheme::kBgOrange);
         ImGui::PushStyleColor(ImGuiCol_SliderGrab, DebugTheme::kAccentOrange);
         ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, DebugTheme::kAccentOrange);
 
         ImGui::PushStyleColor(ImGuiCol_Text, DebugTheme::kTextDim);
-        ImGui::TextUnformatted("カメラ移動速度 (Z軸)");
+        ImGui::TextUnformatted("移動速度");
         ImGui::PopStyleColor();
         ImGui::SetNextItemWidth(-1);
         ImGui::SliderFloat("##camspd", &moveZspeed_, 0.001f, 1.0f, "%.3f");
@@ -452,7 +446,7 @@ void DebugCamera::DrawImGui()
         ImGui::Spacing();
 
         ImGui::PushStyleColor(ImGuiCol_Text, DebugTheme::kTextDim);
-        ImGui::TextUnformatted("マウス感度 (回転ドラッグ)");
+        ImGui::TextUnformatted("回転の感度");
         ImGui::PopStyleColor();
         ImGui::SetNextItemWidth(-1);
         ImGui::SliderFloat("##camsen", &mouseSensitivity_, 0.001f, 0.1f, "%.3f");
@@ -468,9 +462,7 @@ void DebugCamera::DrawImGui()
         ImGui::Spacing();
     }
 
-    // ====================================================
-    // [3] Input / Control
-    // ====================================================
+    // 入力 / 操作
     const bool ctrlOpen = ThemedHeader("入力 / 操作##camctl", DebugTheme::kAccentPurple, true);
 
     if (ctrlOpen)
@@ -519,9 +511,7 @@ void DebugCamera::DrawImGui()
         ImGui::Spacing();
     }
 
-    // ====================================================
-    // [4] Status (compact read-only table)
-    // ====================================================
+    // ステータス
     const bool stOpen = ThemedHeader("ステータス##camst", DebugTheme::kAccentGreen);
 
     if (stOpen)

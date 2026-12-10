@@ -17,17 +17,7 @@ namespace Hagine {
 
 
 namespace {
-/// <summary>
-/// 軸平行な箱とレイの判定（スラブ法）。OBB は自身のローカル空間へ移してからここへ渡す。
-/// 法線は「一番遅く入った軸」の向きで決まる
-/// </summary>
-/// <param name="box">判定する箱</param>
-/// <param name="origin">レイの始点</param>
-/// <param name="direction">レイの方向（正規化済み）</param>
-/// <param name="maxDistance">判定する最大距離</param>
-/// <param name="outDistance">始点からの距離</param>
-/// <param name="outNormal">当たった面の法線（レイと向かい合う側）</param>
-/// <returns>bool: 当たったら true</returns>
+// 軸平行な箱とレイの判定（スラブ法）
 bool RaycastAABB(const AABB &box, const Vector3 &origin, const Vector3 &direction, float maxDistance,
                  float &outDistance, Vector3 &outNormal)
 {
@@ -45,7 +35,7 @@ bool RaycastAABB(const AABB &box, const Vector3 &origin, const Vector3 &directio
     {
         if (std::abs(rayDirection[axis]) < 1e-8f)
         {
-            // この軸に進んでいない。範囲の外にいるなら当たりようがない
+            // この軸と平行で範囲外なら当たらない
             if (rayOrigin[axis] < boxMin[axis] || rayOrigin[axis] > boxMax[axis])
             {
                 return false;
@@ -93,25 +83,13 @@ bool RaycastAABB(const AABB &box, const Vector3 &origin, const Vector3 &directio
     }
     else
     {
-        // 始点が箱の中：面を特定できないのでレイの逆向きを返す
+        // 始点が箱の中ならレイの逆向きを法線にする
         outNormal = -direction;
     }
     return true;
 }
 
-/// <summary>
-/// レイとY軸に直立した円柱（側面＋上下のふた）の交差判定。
-/// 円柱コライダーは押し出しでも「Y軸直立」として扱っているので、それと同じ形で当てる
-/// </summary>
-/// <param name="center">円柱の中心</param>
-/// <param name="radius">半径</param>
-/// <param name="halfHeight">高さの半分</param>
-/// <param name="origin">レイの始点</param>
-/// <param name="direction">レイの方向（正規化済み）</param>
-/// <param name="maxDistance">判定する最大距離</param>
-/// <param name="outDistance">始点からの距離</param>
-/// <param name="outNormal">当たった面の法線（レイと向かい合う側）</param>
-/// <returns>bool: 当たったら true</returns>
+// レイとY軸に直立した円柱（側面＋上下のふた）の判定
 bool RaycastUprightCylinder(const Vector3 &center, float radius, float halfHeight, const Vector3 &origin,
                             const Vector3 &direction, float maxDistance, float &outDistance, Vector3 &outNormal)
 {
@@ -123,7 +101,7 @@ bool RaycastUprightCylinder(const Vector3 &center, float radius, float halfHeigh
     float bestT = maxDistance;
     Vector3 bestNormal{};
 
-    // ---- 側面: XZ 平面の円とレイの交点を解き、高さの範囲に入る物だけ採る ----
+    // 側面（XZ 平面の円との交点のうち高さの範囲内）
     const float ox = origin.x - center.x;
     const float oz = origin.z - center.z;
     const float a = direction.x * direction.x + direction.z * direction.z;
@@ -149,12 +127,12 @@ bool RaycastUprightCylinder(const Vector3 &center, float radius, float halfHeigh
                 bestT = t;
                 bestNormal = Vector3{ox + direction.x * t, 0.0f, oz + direction.z * t} / radius;
                 hit = true;
-                break; // 手前の解が採れたら奥の解は要らない
+                break; // 手前の解を採用
             }
         }
     }
 
-    // ---- 上下のふた: 平面との交点が円の中に入るか ----
+    // 上下のふた（平面との交点が円の中か）
     if (std::abs(direction.y) > 1e-8f)
     {
         for (const float sign : {1.0f, -1.0f})
@@ -181,12 +159,12 @@ bool RaycastUprightCylinder(const Vector3 &center, float radius, float halfHeigh
         return false;
     }
     outDistance = bestT;
-    // 始点が中にあって奥の面に当たったときは、レイと向かい合う側へ裏返す
+    // レイと向かい合う側へ法線を反転
     outNormal = bestNormal.Dot(direction) > 0.0f ? -bestNormal : bestNormal;
     return true;
 }
 
-/// <summary>円柱をAABBで近似する（メッシュ判定用の簡易変換）</summary>
+// 円柱をAABBで近似（メッシュ判定用）
 AABB CylinderToAABB(CylinderCollider *cyl)
 {
     Vector3 c = cyl->GetCenterPosition();
@@ -195,7 +173,7 @@ AABB CylinderToAABB(CylinderCollider *cyl)
     return {c - Vector3(r, halfH, r), c + Vector3(r, halfH, r)};
 }
 
-/// <summary>メッシュと任意形状のヒット判定（円柱はAABB近似）</summary>
+// メッシュと任意形状のヒット判定（円柱はAABB近似）
 bool MeshIntersectShape(MeshCollider *pMesh, ColliderBase *other)
 {
     switch (other->GetType())
@@ -215,7 +193,7 @@ bool MeshIntersectShape(MeshCollider *pMesh, ColliderBase *other)
     }
 }
 
-/// <summary>形状をメッシュから押し出すMTV（円柱はAABB近似）。MTVは形状側を押し出す向き</summary>
+// 形状をメッシュから押し出すMTV（形状側を押し出す向き、円柱はAABB近似）
 bool DepenetrateShapeFromMesh(ColliderBase *shape, MeshCollider *pMesh, Vector3 &outMTV)
 {
     switch (shape->GetType())
@@ -233,12 +211,9 @@ bool DepenetrateShapeFromMesh(ColliderBase *shape, MeshCollider *pMesh, Vector3 
     }
 }
 
-/// ===================================================
-/// プリミティブ同士の押し戻し（MTVは「第1引数を第2引数から押し出す向き」で統一。
-/// 戻り値が true のとき outMTV を第1引数の形状へ加算するとめり込みが解消される）
-/// ===================================================
+// プリミティブ同士の押し戻し（MTV は第1引数を第2引数から押し出す向き）
 
-/// <summary>球Aを球Bから押し出すMTV</summary>
+// 球Aを球Bから押し出すMTV
 bool DepenetrateSphereSphere(const Sphere &a, const Sphere &b, Vector3 &outMTV)
 {
     Vector3 d = a.center - b.center;
@@ -247,16 +222,13 @@ bool DepenetrateSphereSphere(const Sphere &a, const Sphere &b, Vector3 &outMTV)
     if (distSq >= rsum * rsum)
         return false;
     float dist = std::sqrt(distSq);
-    // 中心が完全一致のときは適当な向き（上）へ逃がす
+    // 中心が一致したら上へ押し出す
     Vector3 dir = (dist > 1e-6f) ? (d / dist) : Vector3{0.0f, 1.0f, 0.0f};
     outMTV = dir * (rsum - dist);
     return true;
 }
 
-/// <summary>
-/// 球をボックス（中心C・単位軸u[3]・半径extent e[3]）から押し出すMTV。
-/// AABBは u に world軸、OBBは u に orientations を渡すことで共通化する。
-/// </summary>
+// 球をボックスから押し出すMTV（AABB は u に world 軸、OBB は orientations）
 bool DepenetrateSphereBox(const Vector3 &sc, float r, const Vector3 &C, const Vector3 u[3], const float e[3], Vector3 &outMTV)
 {
     // 球中心をボックスのローカル空間へ
@@ -275,7 +247,7 @@ bool DepenetrateSphereBox(const Vector3 &sc, float r, const Vector3 &C, const Ve
 
     if (distSq > 1e-12f)
     {
-        // 球中心はボックス外。最近点から球中心への向きへ押し出す
+        // 球中心がボックス外なら最近点から球中心の向きへ押し出す
         float dist = std::sqrt(distSq);
         Vector3 nLocal = diff / dist;
         float pen = r - dist;
@@ -284,7 +256,7 @@ bool DepenetrateSphereBox(const Vector3 &sc, float r, const Vector3 &C, const Ve
     }
     else
     {
-        // 球中心がボックス内部。最も浅い面へ押し出す
+        // 球中心がボックス内なら最も浅い面へ押し出す
         float px = e[0] - std::abs(local.x);
         float py = e[1] - std::abs(local.y);
         float pz = e[2] - std::abs(local.z);
@@ -300,10 +272,7 @@ bool DepenetrateSphereBox(const Vector3 &sc, float r, const Vector3 &C, const Ve
     return true;
 }
 
-/// <summary>
-/// ボックスAをボックスBから押し出すMTV（SAT 15軸、貫通最小の軸を選ぶ）。
-/// AABBは u に world軸を渡せばOBBと共通に扱える。e は半径extent。
-/// </summary>
+// ボックスAをボックスBから押し出すMTV（SAT 15軸で貫通最小の軸）
 bool DepenetrateBoxBox(const Vector3 &cA, const Vector3 uA[3], const float eA[3],
                        const Vector3 &cB, const Vector3 uB[3], const float eB[3], Vector3 &outMTV)
 {
@@ -314,7 +283,7 @@ bool DepenetrateBoxBox(const Vector3 &cA, const Vector3 uA[3], const float eA[3]
         uA[1].Cross(uB[0]), uA[1].Cross(uB[1]), uA[1].Cross(uB[2]),
         uA[2].Cross(uB[0]), uA[2].Cross(uB[1]), uA[2].Cross(uB[2])};
 
-    Vector3 d = cA - cB; // B→A（MTVをAが離れる向きへ揃えるために使う）
+    Vector3 d = cA - cB; // B→A
     float minPen = FLT_MAX;
     Vector3 bestAxis = {};
 
@@ -344,11 +313,7 @@ bool DepenetrateBoxBox(const Vector3 &cA, const Vector3 uA[3], const float eA[3]
     return true;
 }
 
-/// <summary>
-/// XZ円で近似した形状（中心center・XZ半径xzR・上端top・下端bot）を円柱から押し出すMTV。
-/// 円柱はY軸方向に直立した形状とみなす（既存のOBB×円柱と同じ規約）。
-/// inward=true（フィールド壁）は内側へ、false（障害物）は外側へ押し出す。
-/// </summary>
+// XZ円で近似した形状を円柱から押し出すMTV（inward=true は内側、false は外側へ）
 bool DepenetrateXZShapeCylinder(const Vector3 &center, float xzR, float top, float bot,
                                 CylinderCollider *cyl, Vector3 &outMTV)
 {
@@ -417,7 +382,7 @@ bool DepenetrateXZShapeCylinder(const Vector3 &center, float xzR, float top, flo
     return true;
 }
 
-/// <summary>XZ円で近似した形状と円柱のヒット判定（押し出しのコールバック発火用）</summary>
+// XZ円で近似した形状と円柱のヒット判定
 bool IsCollisionXZShapeCylinder(const Vector3 &center, float xzR, float top, float bot, CylinderCollider *cyl)
 {
     Vector3 cc = cyl->GetCenterPosition();
@@ -439,7 +404,7 @@ bool IsCollisionXZShapeCylinder(const Vector3 &center, float xzR, float top, flo
     return verticalOverlap && ((distXZ - xzR) < R);
 }
 
-/// <summary>球をXZ円近似（中心・半径・上下端）として取り出す</summary>
+// 球をXZ円近似（中心・半径・上下端）として取得
 void SphereToXZShape(const Sphere &s, Vector3 &center, float &xzR, float &top, float &bot)
 {
     center = s.center;
@@ -448,7 +413,7 @@ void SphereToXZShape(const Sphere &s, Vector3 &center, float &xzR, float &top, f
     bot = s.center.y - s.radius;
 }
 
-/// <summary>AABBをXZ円近似（外接円のXZ半径）として取り出す</summary>
+// AABBをXZ円近似（外接円のXZ半径）として取得
 void AABBToXZShape(const AABB &box, Vector3 &center, float &xzR, float &top, float &bot)
 {
     center = (box.min + box.max) * 0.5f;
@@ -459,7 +424,7 @@ void AABBToXZShape(const AABB &box, Vector3 &center, float &xzR, float &top, flo
     bot = box.min.y;
 }
 
-/// <summary>円柱をXZ円近似として取り出す</summary>
+// 円柱をXZ円近似として取得
 void CylinderToXZShape(CylinderCollider *cyl, Vector3 &center, float &xzR, float &top, float &bot)
 {
     center = cyl->GetCenterPosition();
@@ -474,7 +439,7 @@ void CollisionManager::Register(ColliderBase *pCollider)
     if (!pCollider)
         return;
 
-    // 既に登録済みなら二重登録しない（同一コライダーが複数回 Register されても1つだけ保持する）
+    // 登録済みなら何もしない
     if (pCollider->isRegistered_)
         return;
 
@@ -491,7 +456,7 @@ void CollisionManager::Unregister(ColliderBase *pCollider)
     const std::string &tag = pCollider->GetTag();
     auto it = collidersByTag_.find(tag);
 #ifdef USE_IMGUI
-    // エディタが覚えているポインタも外す（破棄後に触らないように）
+    // エディタが保持するポインタも解除
     if (pInspectorSelected_ == pCollider)
         pInspectorSelected_ = nullptr;
 #endif
@@ -552,7 +517,13 @@ void CollisionManager::Clear()
 void CollisionManager::Update()
 {
     UpdateColliders();
-    CheckCollisions();
+    CheckCollisions(true);
+}
+
+void CollisionManager::UpdateWhileStopped()
+{
+    UpdateColliders();
+    CheckCollisions(false);
 }
 
 void CollisionManager::UpdateColliders()
@@ -567,13 +538,13 @@ void CollisionManager::UpdateColliders()
             }
 
             pCollider->UpdateWorldTransform();
-            // 線の色は描くとき（DebugDraw）に決める。ここで色を書き換えると、窓で設定した色が毎フレーム消える
+            // 当たっているフラグをリセット（線の色は DebugDraw で決定）
             pCollider->ResetCollisionFlag();
         }
     }
 }
 
-void CollisionManager::CheckCollisions()
+void CollisionManager::CheckCollisions(bool fireCallbacks)
 {
     for (auto &[tagA, collidersA] : collidersByTag_)
     {
@@ -586,8 +557,7 @@ void CollisionManager::CheckCollisions()
 
             for (auto &[tagB, collidersB] : collidersByTag_)
             {
-                // 「全判定」フラグが立っている場合はマスクを無視して全タグを対象にする。
-                // （相手側が全判定の場合は、相手が外側ループに来たときにペアが拾われる）
+                // 「全判定」ならマスクを無視して全タグが対象
                 if (!colliderA->CollidesWithAll() && mask.find(tagB) == mask.end())
                     continue;
 
@@ -598,33 +568,42 @@ void CollisionManager::CheckCollisions()
                     if (colliderA == colliderB)
                         continue;
 
-                    CheckCollisionPair(colliderA, colliderB);
+                    CheckCollisionPair(colliderA, colliderB, fireCallbacks);
                 }
             }
         }
     }
 }
 
-void CollisionManager::CheckCollisionPair(ColliderBase *a, ColliderBase *b)
+void CollisionManager::CheckCollisionPair(ColliderBase *a, ColliderBase *b, bool fireCallbacks)
 {
+    // どちらかが判定を望むか「全判定」のときだけ判定
+    bool shouldCheck = a->ShouldCollideWith(b) || b->ShouldCollideWith(a) ||
+                       a->CollidesWithAll() || b->CollidesWithAll();
+
+    // 停止中は当たっている表示のみ（押し出し・コールバック・衝突状態は進めない）
+    if (!fireCallbacks)
+    {
+        if (shouldCheck && TestCollision(a, b))
+        {
+            a->SetCollidingInCurrentFrame(true);
+            b->SetCollidingInCurrentFrame(true);
+        }
+        return;
+    }
+
     CollisionPair pair{a, b};
     if (a > b)
     {
         pair = {b, a};
     }
 
-    // 双方向チェック: どちらかが判定を望んでいる場合のみ衝突判定を行う。
-    // どちらかが「全判定」フラグ有効ならタグ・マスクを無視して判定する。
-    bool shouldCheck = a->ShouldCollideWith(b) || b->ShouldCollideWith(a) ||
-                       a->CollidesWithAll() || b->CollidesWithAll();
-
     if (!shouldCheck)
     {
-        // 判定が不要な場合は、以前の衝突状態をクリア
+        // 前フレームに当たっていたら Exit を発火して状態をクリア
         auto it = collisionStates_.find(pair);
         if (it != collisionStates_.end() && it->second)
         {
-            // 以前衝突していた場合はExitイベントを発火
             a->TriggerCollisionExit(b);
             b->TriggerCollisionExit(a);
         }
@@ -637,7 +616,7 @@ void CollisionManager::CheckCollisionPair(ColliderBase *a, ColliderBase *b)
 
     if (isCollidingNow)
     {
-        // 両方に衝突フラグを設定（視覚的フィードバック用）
+        // 当たっている表示用のフラグを設定
         a->SetCollidingInCurrentFrame(true);
         b->SetCollidingInCurrentFrame(true);
 
@@ -667,8 +646,7 @@ bool CollisionManager::TestCollision(ColliderBase *a, ColliderBase *b)
     ColliderType typeA = a->GetType();
     ColliderType typeB = b->GetType();
 
-    // Mesh - (Sphere/OBB/AABB/Cylinder/Mesh)
-    // どちらかがメッシュなら、メッシュ側を基準に三角形判定へディスパッチする
+    // Mesh - 任意形状（メッシュ側の三角形判定）
     if (typeA == ColliderType::Mesh || typeB == ColliderType::Mesh)
     {
         bool aIsMesh = (typeA == ColliderType::Mesh);
@@ -801,7 +779,7 @@ bool CollisionManager::RaycastCollider(const ColliderBase *pCollider, const Vect
     switch (pCollider->GetType())
     {
     case ColliderType::Mesh:
-        // メッシュだけは形状側が三角形単位の正確な判定を持っている
+        // メッシュは形状側の三角形単位の判定
         return static_cast<const MeshCollider *>(pCollider)->Raycast(origin, direction, maxDistance, outDistance,
                                                                      outNormal);
 
@@ -829,7 +807,7 @@ bool CollisionManager::RaycastCollider(const ColliderBase *pCollider, const Vect
         }
         outDistance = t;
         outNormal = (origin + direction * t - sphere.center).Normalize();
-        // レイと向かい合う側を返す（内側から当たった場合に裏返す）
+        // レイと向かい合う側の法線（内側からなら反転）
         if (outNormal.Dot(direction) > 0.0f)
         {
             outNormal = -outNormal;
@@ -843,7 +821,7 @@ bool CollisionManager::RaycastCollider(const ColliderBase *pCollider, const Vect
     }
 
     case ColliderType::OBB: {
-        // レイをOBBのローカル空間へ移してしまえば、中身はAABB判定と同じ
+        // レイをOBBのローカル空間へ移してAABBとして判定
         const OBB obb = static_cast<const OBBCollider *>(pCollider)->GetOBB();
         const Vector3 &center = obb.scaleCenterRotated;
         const Vector3 toOrigin = origin - center;
@@ -867,7 +845,7 @@ bool CollisionManager::RaycastCollider(const ColliderBase *pCollider, const Vect
     }
 
     case ColliderType::Cylinder: {
-        // 押し出しと同じく Y軸に直立した円柱として当てる（側面は放射状、ふたは上下の法線）
+        // Y軸に直立した円柱として判定
         const auto *pCylinder = static_cast<const CylinderCollider *>(pCollider);
         return RaycastUprightCylinder(pCylinder->GetCenterPosition(), pCylinder->GetRadius(), pCylinder->GetHeight() * 0.5f,
                                       origin, direction, maxDistance, outDistance, outNormal);
@@ -891,7 +869,7 @@ bool CollisionManager::RaycastClosest(const Vector3 &origin, const Vector3 &dire
 
     for (const auto &[tag, colliders] : collidersByTag_)
     {
-        // タグ指定があれば、そこに載っていないグループは丸ごと飛ばす
+        // タグ指定があれば他のタグは飛ばす
         if (!tagFilter.empty() && std::find(tagFilter.begin(), tagFilter.end(), tag) == tagFilter.end())
         {
             continue;
@@ -933,7 +911,7 @@ bool CollisionManager::RaycastClosest(const Vector3 &origin, const Vector3 &dire
 
 Vector4 CollisionManager::TagColor(const std::string &tag)
 {
-    // 色相だけをタグ名から決める（彩度・明度は固定で、どのタグも暗い背景で見やすい明るさにする）
+    // タグ名から色相を決定（彩度・明度は固定）
     const size_t hash = std::hash<std::string>{}(tag);
     const float hue = static_cast<float>(hash % 360u) / 60.0f;
     constexpr float kSaturation = 0.65f;
@@ -956,7 +934,7 @@ Vector4 CollisionManager::TagColor(const std::string &tag)
 
 void CollisionManager::DebugDraw(const ViewProjection &viewProjection)
 {
-    // 描く色はここで決める（強調 > 当たっている > タグの色 > 設定の色）。設定の色そのものは書き換えない
+    // 描く色を決定（強調 > 当たっている > タグの色 > 設定の色）
     ColliderBase *pHighlight = nullptr;
     bool useTagColor = false;
 #ifdef USE_IMGUI
@@ -973,7 +951,7 @@ void CollisionManager::DebugDraw(const ViewProjection &viewProjection)
             {
                 if (pCollider == pHighlight)
                 {
-                    continue; // 下でまとめて描く（2回描くと色が混ざって点滅が見えにくい）
+                    continue; // 強調表示は後で描画
                 }
                 if (pCollider->IsCollidingInCurrentFrame())
                     pCollider->SetDrawColor(hitColor_);
@@ -984,10 +962,10 @@ void CollisionManager::DebugDraw(const ViewProjection &viewProjection)
         }
     }
 #ifdef USE_IMGUI
-    // 選んだコライダーは、全体の表示や1つずつの表示を切っていても点滅させて場所を見せる
+    // 選択中のコライダーは非表示設定でも点滅表示
     if (pHighlight)
     {
-        // 選択の表示として数える（コライダーを全部隠していても、選んだ物は出したいので）
+        // 選択の線として数える
         LineCategoryScope lineScope(LineCategory::Selection);
         const bool blink = std::fmod(ImGui::GetTime() * 2.5, 1.0) < 0.5;
         Vector4 normalColor = pHighlight->IsCollidingInCurrentFrame() ? hitColor_ : pHighlight->GetColor();
@@ -1031,9 +1009,7 @@ bool CollisionManager::CalculateDepenetration(OBBCollider *colliderA, OBBCollide
         obbA.orientations[2].Cross(obbB.orientations[2]),
     };
 
-    // B→A の方向ベクトル（MTV軸の向きを揃えるために使用）。
-    // AをBから「離す」向きなので、B から A へ向くベクトルを基準にする
-    // （A→B で揃えると押し出しが逆になり、相手にめり込む方向へ動いてしまう）
+    // B→A の方向ベクトル（MTV 軸の向きの基準）
     Vector3 d = obbA.scaleCenterRotated - obbB.scaleCenterRotated;
 
     float minPenetration = FLT_MAX;
@@ -1055,7 +1031,7 @@ bool CollisionManager::CalculateDepenetration(OBBCollider *colliderA, OBBCollide
         float penetration = (std::min)(maxA, maxB) - (std::max)(minA, minB);
         if (penetration < 0.0f)
         {
-            return false; // 分離軸が見つかった → 衝突していない
+            return false; // 分離軸あり
         }
 
         if (penetration < minPenetration)
@@ -1087,26 +1063,21 @@ bool CollisionManager::CalculateDepenetration(AABBCollider *colliderA, AABBColli
         return false;
     }
 
-    // AとBの中心間ベクトル（「AがBに対してどちら側にいるか」を判定）
+    // AとBの中心間ベクトル
     Vector3 centerA = (a.min + a.max) * 0.5f;
     Vector3 centerB = (b.min + b.max) * 0.5f;
     Vector3 d = centerA - centerB; // B→Aの方向
 
-    // 3軸のうち一番浅い方向へ押し返す（最小移動ベクトル）。
-    //
-    // 以前はY軸を候補から外して必ずXかZへ押していた。壁ずりのような水平方向の
-    // 押し戻しだけを想定した実装だったが、それだと床に落ちてきた物を真上へ返せない。
-    // 重力で沈む → 横へ押される、が毎フレーム繰り返され、
-    // 落下物が床の端まで滑っていって落ちてしまう。Yも候補に含めて解消する。
+    // 3軸のうち一番浅い方向へ押し返す（Y も候補）
     if (overlapY <= overlapX && overlapY <= overlapZ)
     {
-        // Y方向に押し返す（床に着地したときはここが選ばれる）
+        // Y方向に押し返す
         float sign = (d.y >= 0.0f) ? 1.0f : -1.0f;
         outMTV = {0.0f, sign * overlapY, 0.0f};
     }
     else if (overlapX <= overlapZ)
     {
-        // X方向に押し返す。dのX成分の符号でAをどちらに押すか決める
+        // X方向に押し返す（向きは d の符号）
         float sign = (d.x >= 0.0f) ? 1.0f : -1.0f;
         outMTV = {sign * overlapX, 0.0f, 0.0f};
     }
@@ -1168,7 +1139,7 @@ bool CollisionManager::CalculateDepenetrationOBBCylinder(OBBCollider *obbCol, Cy
         outMTV = {0.0f, 0.0f, 0.0f};
         bool hit = false;
 
-        // ===== 側面 =====
+        // 側面
         float penetrationXZ = (distXZ + obbRadiusXZ) - cylRadius;
         if (penetrationXZ > 0.0f)
         {
@@ -1187,7 +1158,7 @@ bool CollisionManager::CalculateDepenetrationOBBCylinder(OBBCollider *obbCol, Cy
             hit = true;
         }
 
-        // ===== 天井 =====
+        // 天井
         float obbTop = obbCenter.y + obb.size.y;
         float ceilPenetration = obbTop - (cylCenter.y + halfH);
         if (ceilPenetration > 0.0f)
@@ -1196,7 +1167,7 @@ bool CollisionManager::CalculateDepenetrationOBBCylinder(OBBCollider *obbCol, Cy
             hit = true;
         }
 
-        // ===== 床 =====
+        // 床
         float obbBot = obbCenter.y - obb.size.y;
         float floorPenetration = (cylCenter.y - halfH) - obbBot;
         if (floorPenetration > 0.0f)
@@ -1241,13 +1212,12 @@ bool CollisionManager::ComputeDepenetration(ColliderBase *a, ColliderBase *b, Ve
     ColliderType ta = a->GetType();
     ColliderType tb = b->GetType();
 
-    // ===== メッシュが絡むペア =====
-    // b がメッシュ → a（形状）をメッシュから押し出す MTV をそのまま返す
+    // b がメッシュなら a をメッシュから押し出すMTV
     if (tb == ColliderType::Mesh && ta != ColliderType::Mesh)
     {
         return DepenetrateShapeFromMesh(a, static_cast<MeshCollider *>(b), outMTV);
     }
-    // a がメッシュ → b をメッシュから押し出す MTV の逆向き（メッシュ a を b から離す）
+    // a がメッシュなら b を押し出すMTVの逆向き
     if (ta == ColliderType::Mesh && tb != ColliderType::Mesh)
     {
         Vector3 mtv;
@@ -1258,9 +1228,7 @@ bool CollisionManager::ComputeDepenetration(ColliderBase *a, ColliderBase *b, Ve
         }
         return false;
     }
-    // メッシュ同士：動かす側 a をワールド・バウンディング球で近似し、相手メッシュ b から押し出す。
-    // 球モデルのような凸でコンパクトな形状なら近似誤差は小さい。地形のような巨大平面を
-    // 動かす側にすると外接球が極端に大きくなり破綻するため、静的な側は押し出しOFFで運用すること。
+    // メッシュ同士は a を外接球で近似して b から押し出す（静的な側は押し出し OFF で使用）
     if (ta == ColliderType::Mesh && tb == ColliderType::Mesh)
     {
         auto *meshA = static_cast<MeshCollider *>(a);
@@ -1274,7 +1242,7 @@ bool CollisionManager::ComputeDepenetration(ColliderBase *a, ColliderBase *b, Ve
         return meshB->Depenetrate(approxA, outMTV);
     }
 
-    // ===== 既存の非メッシュペア =====
+    // 非メッシュのペア
     if (ta == ColliderType::OBB && tb == ColliderType::OBB)
     {
         return CalculateDepenetration(static_cast<OBBCollider *>(a), static_cast<OBBCollider *>(b), outMTV);
@@ -1298,7 +1266,7 @@ bool CollisionManager::ComputeDepenetration(ColliderBase *a, ColliderBase *b, Ve
         return false;
     }
 
-    // ===== 追加の非メッシュペア（a を b から押し出す向きで統一） =====
+    // 非メッシュのペア（a を b から押し出す向き）
 
     // Sphere - Sphere
     if (ta == ColliderType::Sphere && tb == ColliderType::Sphere)
@@ -1592,7 +1560,7 @@ bool CollisionManager::IsCollision(const AABB &aabb, const Sphere &sphere)
 
 bool CollisionManager::IsCollision(const OBB &obb, const Sphere &sphere)
 {
-    // OBBのローカル空間に球を変換する方法
+    // OBBのローカル空間で球と判定
 
     // OBBの中心から球の中心へのベクトル
     Vector3 diff = sphere.center - obb.scaleCenterRotated;

@@ -60,247 +60,188 @@ void Framework::Run() {
 void Framework::Initialize() {
     Logger::Info("Application initialization started.");
 
-    ///---------WinApp--------
     // WindowsAPIの初期化
     winApp_ = std::make_unique<WinApp>();
     winApp_->Initialize();
-    ///-----------------------
 
-    ///---------DirectXCommon----------
     // DirectXCommonの初期化
     pDxCommon_ = DirectXCommon::GetInstance();
     pDxCommon_->Initialize(winApp_.get());
-    ///--------------------------------
 
-    ///--------SRVManager--------
     // SRVマネージャの初期化
     pSrvManager_ = SrvManager::GetInstance();
     pSrvManager_->Initialize();
-    ///--------------------------
 
-    ///-------CollisionManager--------
+    // コリジョンマネージャの取得
     pCollisionManager_ = CollisionManager::GetInstance();
-    ///----------------------------------
 
-    ///--------BaseObjectManager--------
+    // オブジェクトマネージャの取得
     pBaseObjectManager_ = BaseObjectManager::GetInstance();
-    ///---------------------------------
 
-    ///--------SpriteManager--------
+    // スプライトマネージャの取得
     pSpriteManager_ = SpriteManager::GetInstance();
-    ///---------------------------------
 
-    /// ---------ImGuizmo---------
+    // ImGuizmo の取得
 #ifdef USE_IMGUI
     pImGuizmoManager_ = ImGuizmoManager::GetInstance();
 #endif // USE_IMGUI
-       /// -----------------------
 
-    /// ---------ImGui---------
+    // ImGui の初期化
 #ifdef USE_IMGUI
     imGuiManager_ = std::make_unique<ImGuiManager>();
     imGuiManager_->Initialize(winApp_.get(), pImGuizmoManager_);
     imGuiManager_->GetIsShowMainUI() = true;
 #endif // USE_IMGUI
-       /// -----------------------
 
     // offscreenのSRV作成
     pDxCommon_->CreateOffscreenSRV();
     // depthのSRV作成
     pDxCommon_->CreateDepthSRV();
 
-    ///----------Input-----------
     // 入力の初期化
     pInput_ = Input::GetInstance();
     pInput_->Init(winApp_->GetHInstance(), winApp_->GetHwnd());
-    ///--------------------------
 
-    ///-----------PipelineManager-----------
+    // パイプラインマネージャの初期化
     pPipeLineManager_ = PipelineManager::GetInstance();
     pPipeLineManager_->Initialize(pDxCommon_);
-    ///-------------------------------------
 
-    ///-----------PipelineManager-----------
+    // コンピュートパイプラインマネージャの初期化
     pComputePipelineManager_ = ComputePipelineManager::GetInstance();
     pComputePipelineManager_->Initialize(pDxCommon_);
-    ///-------------------------------------
 
-    ///-----------ComputeEffectPipeline-----------
-    // コンピュートシェーダー版ポストエフェクトのパイプライン置き場。
-    // ルートシグネチャはシェーダーのリフレクションから自動生成されるので、
-    // ここでは初期化だけしておけばよい（PSOは初回使用時に作られてキャッシュされる）。
+    // コンピュートシェーダー版ポストエフェクトのパイプラインの初期化（PSO は初回使用時に生成）
     ComputeEffectPipeline::GetInstance()->Initialize(pDxCommon_);
-    ///-------------------------------------------
 
-    ///-----------ShaderHotReload-----------------
-    // HLSLを保存したらパイプラインを作り直す。ここで現在の更新時刻を基準として控える
-    // （パイプラインが全部できたあとに呼ぶこと。基準より前の変更は拾わない）
+    // シェーダーのホットリロードの初期化（パイプライン生成後）
     ShaderHotReload::GetInstance()->Initialize(pDxCommon_);
-    ///-------------------------------------------
 
-    ///-----------Raytracing----------------------
-    // インラインRT（RayQuery）用の加速構造と、RTの影パス。
-    // 非対応環境では初期化の中で「使わない」と判断してすべて素通りする
+    // レイトレの加速構造と影パスの初期化（非対応環境では何もしない）
     RaytracingScene::GetInstance()->Initialize(pDxCommon_, pSrvManager_);
     RtShadowPass::GetInstance()->Initialize(pDxCommon_, pSrvManager_);
-    ///-------------------------------------------
 
-    ///-----------TextureManager----------
+    // テクスチャマネージャの初期化
     pTextureManager_ = TextureManager::GetInstance();
     pTextureManager_->Initialize(pSrvManager_);
-    ///-----------------------------------
 
-    ///-----------ModelCommon-------------
+    // モデル共通部の初期化
     modelCommon_ = std::make_unique<ModelCommon>();
     modelCommon_->Initialize();
-    ///-----------------------------------
 
-    ///-----------ModelManager------------
+    // モデルマネージャの初期化
     pModelManager_ = ModelManager::GetInstance();
     pModelManager_->Initialize(pSrvManager_, modelCommon_.get());
-    ///----------------------------------
 
-    ///----------PrimitiveModel-----------
+    // プリミティブモデルの初期化
     pPrimitiveModel_ = PrimitiveModel::GetInstance();
     pPrimitiveModel_->Initialize();
-    ///-----------------------------------
 
-    ///----------SpriteCommon------------
     // スプライト共通部の初期化
     pSpriteCommon_ = SpriteCommon::GetInstance();
     pSpriteCommon_->Initialize();
-    ///----------------------------------
 
-    ///----------ParticleCommon------------
+    // パーティクル共通部の初期化
     pParticleCommon_ = ParticleCommon::GetInstance();
     pParticleCommon_->Initialize(pDxCommon_);
-    ///------------------------------------
 
-    ///---------Audio-------------
+    // オーディオの初期化
     pAudio_ = Audio::GetInstance();
     pAudio_->Initialize();
-    ///---------------------------
 
-    ///---------CaptureManager / DebugConsole-------------
-    // 画面の撮影と、実行中にコマンドを打てるコンソール。
-    // どちらも Present 直後やImGui描画時に呼ばれるので、この時点で立ち上げておく
+    // 画面撮影とデバッグコンソールの初期化
     CaptureManager::GetInstance()->Initialize(pDxCommon_);
     DebugConsole::GetInstance()->Initialize();
-    ///---------------------------------------------------
 
-    ///---------TimelineManager-------------
-    // カメラ・オブジェクト・音・パーティクルをまとめて動かす演出の再生役
+    // 演出タイムラインの初期化
     TimelineManager::GetInstance()->Initialize();
-    ///-------------------------------------
 
-    ///---------MusicEngine-------------
-    // 音楽制作（シンセ・シーケンサ）。Audio の XAudio2 を借りるので必ずこの後に初期化する。
-    // 実際のミキサースレッドは、初めて音を鳴らすときまで立ち上がらない
+    // 音楽エンジンの初期化（Audio の後）
     MusicEngine::GetInstance()->Initialize(pAudio_->GetXAudio2());
-    ///---------------------------------
 
-    ///-------SceneTransition-------
+    // シーン遷移の生成
     sceneTransition_ = std::make_unique<SceneTransition>();
-    ///-----------------------------
 
-    ///-------SceneManager--------
+    // シーンマネージャの初期化
     pSceneManager_ = SceneManager::GetInstance();
     pSceneManager_->Initialize(sceneTransition_.get());
     pSceneManager_->SetWinApp(winApp_.get());
-    ///---------------------------
 
-    ///-------OffScreen--------
+    // オフスクリーンの初期化
     offscreen_ = std::make_unique<OffScreen>();
     offscreen_->Initialize();
     pSceneManager_->SetOffScreen(offscreen_.get());
-    ///------------------------
 
-    ///-------DrawSystem-------
+    // 描画システムの初期化
     pDrawSystem_ = std::make_unique<DrawSystem>();
     pDrawSystem_->Initialize(pDxCommon_, pSrvManager_, offscreen_.get(), pSceneManager_, pCollisionManager_);
     pSceneManager_->SetDrawSystem(pDrawSystem_.get());
 #ifdef USE_IMGUI
     imGuiManager_->SetDrawSystem(pDrawSystem_.get());
 #endif // USE_IMGUI
-    ///------------------------
 
-    ///-------LineRenderer-------
+    // 線描画の初期化
     pLineRenderer_ = LineRenderer::GetInstance();
     pLineRenderer_->Initialize();
-    ///--------------------------
 
-    ///-------SkyBox-------
+    // スカイボックスの取得
     pSkyBox_ = SkyBox::GetInstance();
-    ///--------------------
 
-    ///--------LightGroup------------
+    // ライトの初期化
     pLightGroup_ = LightGroup::GetInstance();
     pLightGroup_->Initialize();
-    // トゥーンシェーディングのつまみ。前方描画とディファードの両方へ同じ値を配る
+    // トゥーンシェーディングの設定
     ToonSettings::GetInstance()->Initialize();
     ToonSettings::GetInstance()->LoadData("ToonData");
-    // HDR で描いたシーンを画面に出せる範囲へ収めるつまみ（露出・トーンマップ）
+    // 露出・トーンマップの設定
     ToneMapSettings::GetInstance()->Initialize();
-    ///------------------------------
 
-    ///-------DeferredRenderer-------
-    // SrvManager / PipelineManager / LightGroup の初期化後に行う
+    // ディファードレンダラーの初期化（SrvManager・PipelineManager・LightGroup の後）
     pDeferredRenderer_ = DeferredRenderer::GetInstance();
     pDeferredRenderer_->Initialize();
-    // SSAO（接地の陰り）。G-Buffer を使うのでディファードの直後に立ち上げる
+    // SSAO の初期化（ディファードの後）
     SsaoRenderer::GetInstance()->Initialize();
-    // RTの遮蔽。SSAO と同じ物を作るので、置き換えられるよう隣で立ち上げる
+    // RT の遮蔽の初期化
     RtAoPass::GetInstance()->Initialize(pDxCommon_, pSrvManager_);
-    // ブルーム（ミップ列）。シーンのカラーターゲットを読むので DirectXCommon の後
+    // ブルームの初期化
     BloomPass::GetInstance()->Initialize();
-    // ボリュメトリックフォグ。シャドウマップ・光源・シーンのカラーターゲットを読む
+    // ボリュメトリックフォグの初期化
     VolumetricFogPass::GetInstance()->Initialize();
-    ///------------------------------
 
-    ///-------ParticleEditor-------
+    // パーティクルエディタの初期化
     pParticleEditor_ = ParticleEditor::GetInstance();
     pParticleEditor_->Initialize();
-    ///----------------------------
 
-    ///-------ParticleGroupManager-------
+    // パーティクルグループマネージャの初期化
     pParticleGroupManager_ = ParticleGroupManager::GetInstance();
     pParticleGroupManager_->Initialize();
-    ///---------------------------------
 
-    ///-------ParticleCSEditor-------
+    // GPU パーティクルエディタの初期化
     pParticleCSEditor_ = ParticleCSEditor::GetInstance();
     pParticleCSEditor_->Initialize();
-    ///----------------------------
 
-    ///-------ParticleCSGroupManager-------
+    // GPU パーティクルグループマネージャの初期化
     pParticleCSGroupManager_ = ParticleCSGroupManager::GetInstance();
     pParticleCSGroupManager_->Initialize();
-    ///---------------------------------
 
-    ///------ParticleCSFieldManager------
+    // GPU パーティクルフィールドマネージャの初期化
     pParticleCSFieldManager_ = ParticleCSFieldManager::GetInstance();
     pParticleCSFieldManager_->Initialize();
-    ///---------------------------------
 
-    ///--------ShortcutManager------------
+    // ショートカットの初期化
     shortcutManager_ = std::make_unique<ShortcutManager>();
     shortcutManager_->Initialize(pInput_);
-    ///-----------------------------------
 
-    ///-------MotionEditor-------
+    // モーションエディタの取得
     pMotionEditor_ = MotionEditor::GetInstance();
-    ///--------------------------
 
-    ///-------csvLoad-------
+    // CSV 読み込みの生成
     csvLoad_ = std::make_unique<CsvLoad>();
-    ///---------------------
 
-    ///-------ShadowMap-------
+    // シャドウマップの初期化
     ShadowMap::GetInstance()->Initialize();
     ShadowMap::GetInstance()->LoadConfig();
-    ///------------------------
 
-    /// 時間の初期化
+    // 時間の初期化
     Frame::Init();
 
     Logger::Info("Application initialization finished.");
@@ -313,7 +254,7 @@ void Framework::Finalize() {
     pSceneManager_->Finalize();
     sceneTransition_->Finalize();
     winApp_->Finalize();
-    // シェーダーフォルダの見張りスレッドを、作り直し先のパイプラインより先に畳む
+    // シェーダー監視スレッドの終了（パイプラインより先）
     ShaderHotReload::GetInstance()->Finalize();
     pPipeLineManager_->Finalize();
     pComputePipelineManager_->Finalize();
@@ -322,13 +263,12 @@ void Framework::Finalize() {
     RenderTextureManager::GetInstance()->Finalize();
     MaterialGraphManager::GetInstance()->Finalize();
     pTextureManager_->Finalize();
-    // メタボールのグループが持つモデルを先に返してから ModelManager を畳む
+    // メタボールのモデルを返却（ModelManager より先）
     MetaBallGroupManager::GetInstance()->Finalize();
     pModelManager_->Finalize();
     pPrimitiveModel_->Finalize();
     pParticleGroupManager_->Finalize();
-    // 実行時配置のエミッターは破棄時にグループをグループマネージャーへ返却するので、
-    // そのマネージャーを Finalize する前に片付ける。
+    // 実行時配置のエミッターを破棄（グループマネージャーより先）
     ParticleCSSpawner::GetInstance()->Finalize();
     pParticleCSGroupManager_->Finalize();
     csvLoad_->Finalize();
@@ -343,7 +283,7 @@ void Framework::Finalize() {
     SsaoRenderer::GetInstance()->Finalize();
     BloomPass::GetInstance()->Finalize();
     VolumetricFogPass::GetInstance()->Finalize();
-    // 加速構造はGPUメモリを掴んだままなので、SRVマネージャーより先に畳む
+    // 加速構造の解放（SRVマネージャーより先）
     RtAoPass::GetInstance()->Finalize();
     RtShadowPass::GetInstance()->Finalize();
     RaytracingScene::GetInstance()->Finalize();
@@ -352,11 +292,11 @@ void Framework::Finalize() {
     SceneViewRenderer::GetInstance()->Finalize();
     ShadowMap::GetInstance()->Finalize();
     pSrvManager_->Finalize();
-    // 書き出し待ちの画像を吐き切ってからスレッドを畳む
+    // 書き出し待ちの画像を出力してスレッドを終了
     CaptureManager::GetInstance()->Finalize();
     DebugConsole::GetInstance()->Finalize();
     TimelineManager::GetInstance()->Finalize();
-    // ミキサースレッドとソースボイスは、XAudio2 本体を畳む前に片付ける
+    // ミキサースレッドとソースボイスの解放（XAudio2 より先）
     MusicEngine::GetInstance()->Finalize();
     pAudio_->Finalize();
     pLightGroup_->Finalize();
@@ -383,7 +323,7 @@ void Framework::RegisterShortcutKey() {
     shortcutManager_->RegisterShortcut("FullScreen", DIK_F11, [this]() {
         winApp_->ToggleFullScreen();
     });
-    // スクリーンショット。ウィンドウを開かずに素材を撮れるよう、常に効くようにしてある
+    // スクリーンショット
     shortcutManager_->RegisterShortcut("Screenshot", DIK_F9, []() {
         CaptureManager::GetInstance()->RequestScreenshot();
     });
@@ -413,7 +353,7 @@ void Framework::RegisterShortcutKey() {
     shortcutManager_->RegisterShortcut("PlayStop", {DIK_LCONTROL, DIK_LSHIFT, DIK_P}, []() {
         PlayModeManager::GetInstance()->RequestStop();
     });
-    // デバッグカメラ切り替え（シーン設定ウィンドウのチェックボックスと同じ操作）
+    // デバッグカメラ切り替え
     shortcutManager_->RegisterShortcut("DebugCamera", DIK_F3, [this]() {
         BaseScene *currentScene = pSceneManager_->GetBaseScene();
         if (!currentScene) {
@@ -437,7 +377,7 @@ void Framework::RegisterShortcutKey() {
     shortcutManager_->RegisterShortcut("SceneSave", {DIK_LCONTROL, DIK_LSHIFT, DIK_S}, []() {
         SceneSerializer::GetInstance()->RequestSaveCurrentScene();
     });
-    // 名前を付けて保存（保存する物の確認もここで行う）
+    // 名前を付けて保存（保存する物も確認）
     shortcutManager_->RegisterShortcut("SceneSaveAs", {DIK_LCONTROL, DIK_LSHIFT, DIK_F}, []() {
         SceneSerializer::GetInstance()->OpenSaveDialog();
     });
@@ -492,7 +432,7 @@ void Framework::RegisterShortcutKey() {
     shortcutManager_->RegisterShortcut("Paste", {DIK_LCONTROL, DIK_V}, [this]() {
         pImGuizmoManager_->PasteObjects();
     });
-    // 複製（コピーバッファを経由せずその場で増やす。並べる作業はこちらの方が速い）
+    // 複製（コピーバッファを経由しない）
     shortcutManager_->RegisterShortcut("Duplicate", {DIK_LCONTROL, DIK_G}, [this]() {
         pImGuizmoManager_->DuplicateSelectedObjects();
     });
@@ -506,28 +446,23 @@ void Framework::RegisterShortcutKey() {
 
 void Framework::Update() {
 
-    /// deltaTimeの更新
+    // deltaTime の更新
     Frame::Update();
 
-    // HLSLが保存されていたらパイプラインを作り直す。
-    // 描画を始める前のこの位置で行うことで、このフレームから新しいシェーダーが使われる
+    // 保存された HLSL のパイプラインを作り直し
     ShaderHotReload::GetInstance()->Update();
 
-    // 破棄されたオブジェクトが返したモデルとSRVインデックスのうち、
-    // GPU が触り終わったものを実際に捨てる。描画を始める前のここで済ませておく
+    // GPU が使い終わったモデルと SRV 番号を破棄
     pModelManager_->Update();
     pSrvManager_->Update();
-    // GPU パーティクルの再利用プールのうち、長く使われていない分の GPU バッファを返す
+    // GPU パーティクルの再利用プールのうち長く使われていない分を解放
     pParticleCSGroupManager_->PruneIdlePool();
 
-    // 線の積み上げをリセットし、視錐台カリング用の平面を更新する。
-    // このフレーム中に積まれた線は、DrawSystem の Render で一括描画される。
-    // （カリングには前フレームのカメラ行列を使う。1フレームぶんの遅れはデバッグ線では問題にならない）
+    // 線の積み上げをリセットし、視錐台カリングの平面を更新（前フレームのカメラ行列）
     if (BaseScene *currentScene = pSceneManager_->GetBaseScene()) {
         pLineRenderer_->BeginFrame(*currentScene->GetViewProjection());
 
-        // デバッグカメラを使っている間は、使う前のカメラ（メイン）の行列をカリングへ渡す。
-        // ポインタではなく行列を写すので、シーンを切り替えても古いカメラを指さない
+        // デバッグカメラ使用中はメインカメラの行列でカリング
         DebugCamera *pDebugCamera = currentScene->GetDebugCamera();
         Camera *pMainCamera = pDebugCamera ? pDebugCamera->GetPreviousCamera() : nullptr;
         if (pMainCamera) {
@@ -540,13 +475,10 @@ void Framework::Update() {
         RenderCulling::SubmitDebugLines();
     }
 
-    // 動的ポイントライト（GPUパーティクルの発光など）の登録もフレーム単位。
-    // 実際の登録は描画フェーズのエミッター更新中に行われ、DrawSystem が
-    // シーン描画の直前に CommitPointLights() で定数バッファへ反映する。
+    // 動的ポイントライトの登録をリセット（反映は DrawSystem）
     pLightGroup_->ClearDynamicPointLights();
 
-    // 一時停止・停止中に進めない「ゲーム世界」の更新かどうか。
-    // 描画・エディタ・カメラ・トランスフォーム伝播は止めない（編集を続けられるようにするため）。
+    // ゲーム世界を更新するか（描画・エディタ・カメラ・トランスフォームは止めない）
 #ifdef USE_IMGUI
     const bool updateGameWorld = PlayModeManager::GetInstance()->ShouldUpdateGame();
 #else
@@ -567,9 +499,7 @@ void Framework::Update() {
         pSceneManager_->Update();
     }
     {
-        // 演出タイムライン。オブジェクトの姿勢を書き換えるので、
-        // ワールド行列が組み立てられる BaseObjectManager::Update より前に流す。
-        // 一時停止中でも動かす（止めた状態で演出を作り込めるようにするため）
+        // 演出タイムライン（BaseObjectManager::Update より前、一時停止中も更新）
         HAGINE_CPU_PROFILE("Update/Timeline");
         TimelineManager::GetInstance()->Update(Frame::DeltaTime());
     }
@@ -578,12 +508,11 @@ void Framework::Update() {
         pBaseObjectManager_->Update();
     }
     {
-        // 吹き出しの出方・文字送り（吹き出しに付くUIグループが今の揺れを読むので、UIより先に進める）
+        // 吹き出しの出方・文字送り（UI より先）
         BubbleManager::GetInstance()->Update(Frame::UnscaledDeltaTime());
     }
     {
-        // UIトゥイーンの補間とグループ相対位置の反映（スプライト行列構築の前に行う）
-        // UI はヒットストップ・スローモーション中も止めないので実時間で進める
+        // UIトゥイーンの補間とグループ相対位置の反映（実時間、スプライト行列構築の前）
         HAGINE_CPU_PROFILE("Update/UIAnimator");
         UIAnimator::GetInstance()->Update(Frame::UnscaledDeltaTime());
     }
@@ -592,20 +521,24 @@ void Framework::Update() {
         pSpriteManager_->UpdateAll(Frame::UnscaledDeltaTime());
     }
     {
-        // テクスチャ差し替えで退避したリソースを、GPUが使い終わった頃に解放する
+        // 差し替えで退避したテクスチャリソースを解放
         pTextureManager_->EndFrame();
     }
 #ifdef USE_IMGUI
-    // コライダー窓・インスペクタから頼まれた削除は、UIを描いていないここで行う（止めている間も効くように外に置く）
+    // コライダー窓・インスペクタから頼まれた削除を実行
     pCollisionManager_->ProcessEditorRequests();
 #endif // USE_IMGUI
-    if (updateGameWorld) {
+    {
+        // 停止中は位置と当たっている表示のみ更新
         HAGINE_CPU_PROFILE("Update/Collision");
-        pCollisionManager_->Update();
+        if (updateGameWorld) {
+            pCollisionManager_->Update();
+        } else {
+            pCollisionManager_->UpdateWhileStopped();
+        }
     }
     {
-        // オブジェクトのワールド行列が確定した後に、種類をまたいだ親子付けを解決する。
-        // 光源やパーティクルの位置をここで親に合わせるので、ライト更新より前に行う。
+        // 種類をまたいだ親子付けを解決（ワールド行列確定後、ライト更新より前）
         HAGINE_CPU_PROFILE("Update/Attachment");
         AttachmentManager::GetInstance()->Update();
         // 親子付けで動いたカメラを描画用の出力へ反映
@@ -621,24 +554,22 @@ void Framework::Update() {
         ToonSettings::GetInstance()->Update();
     }
     {
-        // 3Dオーディオの聞き手をカメラに合わせ、フェード進行と再生済みボイスの回収も行う
+        // 3Dオーディオの聞き手をカメラに合わせ、フェード進行と再生済みボイスを回収
         HAGINE_CPU_PROFILE("Update/Audio");
-        // 音はゲーム時間を止めても鳴り続けるので実時間で進める
-        // （ゲーム時間で割るとヒットストップ中のカメラの揺れがドップラーを暴れさせる）
+        // 音は実時間で進める
         const float deltaTime = Frame::UnscaledDeltaTime();
         if (BaseScene *currentScene = pSceneManager_->GetBaseScene()) {
             const ViewProjection &viewProjection = *currentScene->GetViewProjection();
             SoundListener listener;
             listener.position = viewProjection.translation_;
-            // カメラのワールド行列の基底が、そのまま右方向と前方向になる
+            // カメラのワールド行列の基底から右方向と前方向を取得
             listener.right = Vector3(viewProjection.matWorld_.m[0][0], viewProjection.matWorld_.m[0][1],
                                      viewProjection.matWorld_.m[0][2])
                                  .Normalize();
             listener.forward = Vector3(viewProjection.matWorld_.m[2][0], viewProjection.matWorld_.m[2][1],
                                        viewProjection.matWorld_.m[2][2])
                                    .Normalize();
-            // ドップラー用の速度は前フレームとの差から求める。
-            // シーン切り替え直後は位置が飛ぶので、その1フレームだけ速度0にする
+            // ドップラー用の速度を前フレームとの差から算出（シーン切り替え直後は 0）
             if (audioListenerInitialized_ && deltaTime > 0.0f) {
                 listener.velocity = (listener.position - audioListenerPreviousPosition_) * (1.0f / deltaTime);
             }
@@ -652,19 +583,18 @@ void Framework::Update() {
     {
         HAGINE_CPU_PROFILE("Update/Input");
         pInput_->Update();
-        // 行動の名前で引く入力（キーコンフィグ）は、生の入力が揃った直後に求める
+        // 行動の名前で引く入力（キーコンフィグ）を更新
         InputActions::GetInstance()->Update();
         shortcutManager_->Update();
         endRequest_ = winApp_->ProcessMessage();
     }
 
 #ifdef USE_IMGUI
-    // コマ送りの1フレームをここで消費する
+    // コマ送りの1フレームを消費
     PlayModeManager::GetInstance()->EndFrame();
 #endif // USE_IMGUI
 
-    // ウィンドウサイズが変わっていたらスワップチェーンを追従させる
-    // （内部レンダリング解像度は固定のまま、最終合成時に拡縮される）
+    // ウィンドウサイズの変更にスワップチェーンを追従
     {
         uint32_t newWidth = 0, newHeight = 0;
         if (winApp_->ConsumeResize(newWidth, newHeight)) {
@@ -677,8 +607,7 @@ void Framework::LoadResource() {
 
     pTextureManager_->LoadAllTextures();
 
-    // UIの文字はここで焼いた高さのピクセル数でそのまま画像化される（アトラスは自動で広がる）。
-    // 画面に出す最大の文字より大きく取っておけば、拡大してもぼやけない
+    // フォントの読み込み（画面に出す最大の文字より大きいサイズ）
     pTextureManager_->LoadFontTexture("NotoSansJP-Medium.ttf", 256);
     pTextureManager_->LoadFontTexture("Buildingsandundertherailwaytracksfree_ver.otf", 256);
 
