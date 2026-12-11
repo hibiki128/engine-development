@@ -5,6 +5,7 @@
 #include "imgui.h"
 #include "utility/debug/imgui/widget/AssetDragDrop.h"
 #include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/EditWidgets.h"
 #include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <asset/AssetPath.h>
 #include <graphics/texture/TextureManager.h>
@@ -18,21 +19,6 @@ namespace Hagine {
 
 #ifdef USE_IMGUI
 namespace {
-
-/// <summary>EasingType の並びに対応する表示名</summary>
-const char *kEasingNames[] = {
-    "Linear",
-    "InSine", "OutSine", "InOutSine",
-    "InQuad", "OutQuad", "InOutQuad",
-    "InCubic", "OutCubic", "InOutCubic",
-    "InQuart", "OutQuart", "InOutQuart",
-    "InQuint", "OutQuint", "InOutQuint",
-    "InCirc", "OutCirc", "InOutCirc",
-    "InExpo", "OutExpo", "InOutExpo",
-    "InBack", "OutBack", "InOutBack",
-    "InElastic", "OutElastic", "InOutElastic",
-    "InBounce", "OutBounce", "InOutBounce"};
-constexpr int kEasingCount = static_cast<int>(sizeof(kEasingNames) / sizeof(kEasingNames[0]));
 
 /// <summary>形の表示名と説明（TransitionShape の並び）</summary>
 struct ShapeInfo
@@ -729,10 +715,10 @@ bool SceneTransition::DrawLayerEditor(TransitionLayer &layer, bool isReveal, Tra
     changed |= ImGui::DragFloatRange2("動く区間", &layer.start, &layer.end, 0.005f, 0.0f, 1.0f, "始め %.2f", "終わり %.2f");
     ImGui::SetItemTooltip(isReveal ? "後半の時間を 0〜1 とした区間（覆う向きで見た区間。明けるときは後ろからたどる）"
                                    : "前半の時間を 0〜1 とした区間。幕ごとにずらすと順に動く演出になります");
-    int easing = static_cast<int>(layer.easing);
-    if (ImGui::Combo("動き方", &easing, kEasingNames, kEasingCount))
+    const EasingType easing = EditUI::EasingCombo("動き方", layer.easing);
+    if (easing != layer.easing)
     {
-        layer.easing = static_cast<EasingType>(easing);
+        layer.easing = easing;
         changed = true;
     }
 
@@ -904,10 +890,10 @@ void SceneTransition::DrawSceneFxEditor(TransitionSceneFx &fx)
     changed |= ImGui::DragFloat("波打ち（ピクセル）", &fx.wave, 0.2f, 0.0f, 120.0f, "%.1f");
     changed |= ImGui::DragFloat("歪み（ピクセル）", &fx.warp, 0.2f, 0.0f, 200.0f, "%.1f");
     changed |= ImGui::DragFloat("二重のずれ（ピクセル）", &fx.doubleVision, 0.2f, 0.0f, 200.0f, "%.1f");
-    int easing = static_cast<int>(fx.easing);
-    if (ImGui::Combo("強まり方", &easing, kEasingNames, kEasingCount))
+    const EasingType easing = EditUI::EasingCombo("強まり方", fx.easing);
+    if (easing != fx.easing)
     {
-        fx.easing = static_cast<EasingType>(easing);
+        fx.easing = easing;
         changed = true;
     }
     ImGui::PopItemWidth();

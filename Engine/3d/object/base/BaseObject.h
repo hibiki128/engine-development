@@ -124,12 +124,19 @@ class BaseObject {
     /// </summary>
     /// <param name="filePath">アニメーションファイルパス</param>
     /// <param name="loop">ループ再生するか（既定 true、攻撃系は false）</param>
-    void AddAnimation(const std::string &filePath, bool loop = true) { obj3d_->AddAnimation(filePath, loop); }
+    void AddAnimation(const std::string &filePath, bool loop = true) {
+        if (obj3d_) {
+            obj3d_->AddAnimation(filePath, loop);
+        }
+    }
 
     /// <summary>
     /// ローカル軸まわりに指定角度（度）だけ回転
     /// </summary>
     void RotateDegrees(const Vector3 &degrees) {
+        if (!transform_) {
+            return;
+        }
         transform_->SetRotationQuaternion(transform_->GetRotationQuaternion() * Quaternion::FromEulerDegrees(degrees));
     }
 
@@ -308,12 +315,12 @@ class BaseObject {
     /// <summary>
     /// ローカル回転をオイラー角（度, XYZ）で取得
     /// </summary>
-    Vector3 GetRotationDegrees() const { return transform_->GetRotationQuaternion().ToEulerDegrees(); }
+    Vector3 GetRotationDegrees() const { return transform_ ? transform_->GetRotationQuaternion().ToEulerDegrees() : Vector3{0.0f, 0.0f, 0.0f}; }
 
     Vector3 GetWorldPosition();
     Quaternion GetWorldRotation();
     Vector3 GetWorldScale();
-    Matrix4x4 GetWorldMatrix() { return transform_->matWorld_; }
+    Matrix4x4 GetWorldMatrix() { return transform_ ? transform_->matWorld_ : MakeIdentity4x4(); }
 
     /// <summary>
     /// 描画専用オフセット込みのワールド行列を取得（transform_ は呼び出し前後で不変）
@@ -364,8 +371,8 @@ class BaseObject {
         return texturePaths_[index];
     }
 
-    ModelAnimation *GetModelAnimation() { return obj3d_->GetCurrentModelAnimation(); }
-    bool AnimaIsFinish() { return obj3d_->IsFinish(); }
+    ModelAnimation *GetModelAnimation() { return obj3d_ ? obj3d_->GetCurrentModelAnimation() : nullptr; }
+    bool AnimaIsFinish() { return obj3d_ ? obj3d_->IsFinish() : true; }
 
     /// <summary>
     /// メタボールとして生成されているか
@@ -378,9 +385,9 @@ class BaseObject {
     MetaBallSource *GetMetaBall() { return metaBall_.get(); }
     const MetaBallSource *GetMetaBall() const { return metaBall_.get(); }
 
-    const Vector4 GetColor(int index = 0) { return obj3d_->GetColor(index); }
+    const Vector4 GetColor(int index = 0) { return obj3d_ ? obj3d_->GetColor(index) : Vector4{1.0f, 1.0f, 1.0f, 1.0f}; }
     Material *GetMaterial(uint32_t index = 0) {
-        return obj3d_->GetMaterial(index);
+        return obj3d_ ? obj3d_->GetMaterial(index) : nullptr;
     }
 
     /// <summary>
@@ -425,22 +432,38 @@ class BaseObject {
     /// <summary>
     /// ローカル位置を設定
     /// </summary>
-    void SetLocalPosition(const Vector3 &position) { transform_->translation_ = position; }
+    void SetLocalPosition(const Vector3 &position) {
+        if (transform_) {
+            transform_->translation_ = position;
+        }
+    }
 
     /// <summary>
     /// ローカル回転を設定（正規化して保持）
     /// </summary>
-    void SetLocalRotation(const Quaternion &rotation) { transform_->SetRotationQuaternion(rotation); }
+    void SetLocalRotation(const Quaternion &rotation) {
+        if (transform_) {
+            transform_->SetRotationQuaternion(rotation);
+        }
+    }
 
     /// <summary>
     /// ローカルスケールを設定
     /// </summary>
-    void SetLocalScale(const Vector3 &scale) { transform_->scale_ = scale; }
+    void SetLocalScale(const Vector3 &scale) {
+        if (transform_) {
+            transform_->scale_ = scale;
+        }
+    }
 
     /// <summary>
     /// ローカル回転をオイラー角（度, XYZ）で設定
     /// </summary>
-    void SetRotationDegrees(const Vector3 &degrees) { transform_->SetRotationQuaternion(Quaternion::FromEulerDegrees(degrees)); }
+    void SetRotationDegrees(const Vector3 &degrees) {
+        if (transform_) {
+            transform_->SetRotationQuaternion(Quaternion::FromEulerDegrees(degrees));
+        }
+    }
 
     void SetOffset(const Vector3 &offset) { offSet_ = offset; }
 
@@ -469,10 +492,14 @@ class BaseObject {
     void SetModel(std::unique_ptr<Object3d> obj) {
         obj3d_ = std::move(obj);
     }
-    void SetModel(const std::string &filePath) { obj3d_->SetModel(filePath); }
+    void SetModel(const std::string &filePath) {
+        if (obj3d_) {
+            obj3d_->SetModel(filePath);
+        }
+    }
     void SetTexture(const std::string &filePath, uint32_t index = 0) {
         // 空のパスは無視
-        if (filePath.empty()) {
+        if (filePath.empty() || !obj3d_) {
             return;
         }
         obj3d_->SetTexture(filePath, index);
@@ -482,10 +509,25 @@ class BaseObject {
         }
         texturePaths_[index] = filePath;
     }
-    void SetAnima(const std::string &filePath) { obj3d_->SetAnimation(filePath); }
-    void SetBlendMode(BlendMode blendMode) { obj3d_->SetBlendMode(blendMode); }
-    void SetColor(const Vector4 &color, int index = 0) { obj3d_->SetColor(color, index); }
+    void SetAnima(const std::string &filePath) {
+        if (obj3d_) {
+            obj3d_->SetAnimation(filePath);
+        }
+    }
+    void SetBlendMode(BlendMode blendMode) {
+        if (obj3d_) {
+            obj3d_->SetBlendMode(blendMode);
+        }
+    }
+    void SetColor(const Vector4 &color, int index = 0) {
+        if (obj3d_) {
+            obj3d_->SetColor(color, index);
+        }
+    }
     void SetAlpha(const float &alpha, int index = 0) {
+        if (!obj3d_) {
+            return;
+        }
         Vector4 color;
         color.x = obj3d_->GetColor().x;
         color.y = obj3d_->GetColor().y;
@@ -498,7 +540,11 @@ class BaseObject {
     /// マテリアルグラフで描く（空で外す）
     /// </summary>
     /// <param name="graphName">グラフの名前</param>
-    void SetMaterialGraph(const std::string &graphName) { obj3d_->SetMaterialGraph(graphName); }
+    void SetMaterialGraph(const std::string &graphName) {
+        if (obj3d_) {
+            obj3d_->SetMaterialGraph(graphName);
+        }
+    }
 
     /// <summary>
     /// マテリアルグラフのパラメータを変える（このオブジェクトだけ）
@@ -514,8 +560,16 @@ class BaseObject {
     /// <param name="value">値（色パラメータは xyzw = RGBA）</param>
     void SetMaterialGraphParam(const std::string &name, const Vector4 &value);
 
-    void SetAnimationSpeed(float speed) { obj3d_->SetAnimationSpeed(speed); }
-    void SetAnimationBlendDuration(float duration) { obj3d_->SetAnimationBlendDuration(duration); }
+    void SetAnimationSpeed(float speed) {
+        if (obj3d_) {
+            obj3d_->SetAnimationSpeed(speed);
+        }
+    }
+    void SetAnimationBlendDuration(float duration) {
+        if (obj3d_) {
+            obj3d_->SetAnimationBlendDuration(duration);
+        }
+    }
 
     void SetIsModelDraw(bool isModelDraw) { isModelDraw_ = isModelDraw; }
     void SetReflect(bool reflect) { reflect_ = reflect; }

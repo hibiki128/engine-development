@@ -4,6 +4,7 @@
 #include "data/DataHandler.h"
 #include "utility/debug/imgui/widget/ConfirmDialog.h"
 #include "utility/debug/imgui/widget/DebugUIHelper.h"
+#include "utility/debug/imgui/widget/EditWidgets.h"
 #include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include "Frame.h"
 #include "cmath"
@@ -411,24 +412,12 @@ void ViewProjection::ShowDebugInfo()
             ImGui::Spacing();
 
             // Easing type
-            static int easeType = 0;
-            static const char *easeNames[] = {
-                "Linear",
-                "InSine", "OutSine", "InOutSine",
-                "InQuad", "OutQuad", "InOutQuad",
-                "InCubic", "OutCubic", "InOutCubic",
-                "InQuart", "OutQuart", "InOutQuart",
-                "InQuint", "OutQuint", "InOutQuint",
-                "InCirc", "OutCirc", "InOutCirc",
-                "InExpo", "OutExpo", "InOutExpo",
-                "InBack", "OutBack", "InOutBack",
-                "InElastic", "OutElastic", "InOutElastic",
-                "InBounce", "OutBounce", "InOutBounce"};
+            static EasingType easeType = EasingType::Linear;
             ImGui::PushStyleColor(ImGuiCol_Text, DebugTheme::kTextDim);
             ImGui::TextUnformatted("イージング種別");
             ImGui::PopStyleColor();
             ImGui::SetNextItemWidth(-1);
-            ImGui::Combo("##vpeasetype", &easeType, easeNames, IM_ARRAYSIZE(easeNames));
+            easeType = EditUI::EasingCombo("##vpeasetype", easeType);
 
             ImGui::Spacing();
 
@@ -465,7 +454,7 @@ void ViewProjection::ShowDebugInfo()
                                   canStart ? ImVec4{0.65f, 0.55f, 0.15f, 0.90f}
                                            : ImVec4{0.25f, 0.25f, 0.28f, 0.6f});
             if (ImGui::Button("イージング開始##vpstart", ImVec2(-1, 0)) && canStart)
-                EaseCameraMove(static_cast<EasingType>(easeType), jname, dur);
+                EaseCameraMove(easeType, jname, dur);
             ImGui::PopStyleColor(2);
 
             if (NeutralButton("イージング停止##vpstop", ImVec2(-1, 0)) && isEasing_)
@@ -514,7 +503,7 @@ void ViewProjection::ShowDebugInfo()
                 tmp->Save("translation", Vector3{0.f, 0.f, -10.f});
                 tmp->Save("eulerRotation", Vector3{0.f, 0.f, 0.f});
                 tmp->Save("quaternionRotation", Quaternion::IdentityQuaternion());
-                EaseCameraMove(static_cast<EasingType>(easeType), "TempOrigin", dur);
+                EaseCameraMove(easeType, "TempOrigin", dur);
             }
 
             ImGui::Unindent(6.0f);

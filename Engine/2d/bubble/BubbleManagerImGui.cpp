@@ -5,6 +5,7 @@
 #include "imgui.h"
 #include "utility/debug/imgui/widget/AssetDragDrop.h"
 #include "utility/debug/imgui/widget/ConfirmDialog.h"
+#include "utility/debug/imgui/widget/EditWidgets.h"
 #include "utility/debug/imgui/widget/ImGuiNotification.h"
 #include <asset/AssetPath.h>
 #include <graphics/texture/TextureManager.h>
@@ -22,20 +23,6 @@ namespace Hagine {
 
 #ifdef USE_IMGUI
 namespace {
-
-const char *kEasingNames[] = {
-    "Linear",
-    "InSine", "OutSine", "InOutSine",
-    "InQuad", "OutQuad", "InOutQuad",
-    "InCubic", "OutCubic", "InOutCubic",
-    "InQuart", "OutQuart", "InOutQuart",
-    "InQuint", "OutQuint", "InOutQuint",
-    "InCirc", "OutCirc", "InOutCirc",
-    "InExpo", "OutExpo", "InOutExpo",
-    "InBack", "OutBack", "InOutBack",
-    "InElastic", "OutElastic", "InOutElastic",
-    "InBounce", "OutBounce", "InOutBounce"};
-constexpr int kEasingCount = static_cast<int>(sizeof(kEasingNames) / sizeof(kEasingNames[0]));
 
 const char *kTargetNames = "画面\0オブジェクト\0スプライト\0";
 const char *kAppearNames = "なし\0薄い所から\0広がる\0下から浮く\0上から落ちる\0左から\0右から\0横に伸びる\0縦に伸びる\0回って広がる\0大きい所から縮む\0";
@@ -616,10 +603,10 @@ void BubbleManager::DrawInstanceDetails(BubbleInstance &instance)
         ImGui::SeparatorText("出方");
         changed |= EnumCombo("出方", instance.appear, kAppearNames);
         changed |= ImGui::DragFloat("出る時間", &instance.appearDuration, 0.01f, 0.0f, 5.0f, "%.2f 秒");
-        int easing = static_cast<int>(instance.appearEasing);
-        if (ImGui::Combo("イージング", &easing, kEasingNames, kEasingCount))
+        const EasingType easing = EditUI::EasingCombo("イージング", instance.appearEasing);
+        if (easing != instance.appearEasing)
         {
-            instance.appearEasing = static_cast<EasingType>(easing);
+            instance.appearEasing = easing;
             changed = true;
         }
         changed |= ImGui::DragFloat("消える時間", &instance.disappearDuration, 0.01f, 0.0f, 5.0f, "%.2f 秒");

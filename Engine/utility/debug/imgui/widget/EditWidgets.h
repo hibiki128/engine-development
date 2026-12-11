@@ -4,6 +4,8 @@
 
 namespace Hagine {
 
+enum class EasingType;
+
 /// <summary>
 /// 調整画面の数値欄。ImGui の同名関数と同じ引数で呼べ、右クリックで
 /// 「コピー / 貼り付け / 既定値へ戻す」を出す。
@@ -34,6 +36,14 @@ bool FloatItemMenu(float *v, int count);
 
 /// <summary>直前の int の数値欄に右クリックメニューを付ける</summary>
 bool IntItemMenu(int *v);
+
+/// <summary>
+/// イージングの種類を選ぶプルダウン
+/// </summary>
+/// <param name="label">ラベル</param>
+/// <param name="current">今の種類</param>
+/// <returns>EasingType: 選んだ種類（選ばなければ current のまま）</returns>
+EasingType EasingCombo(const char *label, EasingType current);
 
 } // namespace EditUI
 } // namespace Hagine

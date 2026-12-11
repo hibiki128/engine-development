@@ -1,6 +1,7 @@
 #ifdef USE_IMGUI
 #include "EditWidgets.h"
 #include "DebugUIHelper.h"
+#include <math/Easing.h>
 #include <array>
 #include <format>
 #include <string>
@@ -174,6 +175,29 @@ bool SliderInt(const char *label, int *v, int min, int max, const char *format, 
     bool changed = ImGui::SliderInt(label, v, min, max, format, flags);
     changed |= IntItemMenu(v);
     return changed;
+}
+
+EasingType EasingCombo(const char *label, EasingType current)
+{
+    EasingType result = current;
+    if (ImGui::BeginCombo(label, GetEasingName(current), ImGuiComboFlags_HeightLarge))
+    {
+        for (int i = 0; i < kEasingTypeCount; ++i)
+        {
+            const EasingType type = static_cast<EasingType>(i);
+            const bool isSelected = type == current;
+            if (ImGui::Selectable(GetEasingName(type), isSelected))
+            {
+                result = type;
+            }
+            if (isSelected)
+            {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return result;
 }
 
 } // namespace EditUI

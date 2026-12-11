@@ -49,6 +49,18 @@ enum class EasingType
 };
 
 /// <summary>
+/// イージングの種類の数
+/// </summary>
+inline constexpr int kEasingTypeCount = static_cast<int>(EasingType::InOutBounce) + 1;
+
+/// <summary>
+/// イージングの種類の表示名を取得
+/// </summary>
+/// <param name="type">イージングの種類</param>
+/// <returns>const char*: 表示名（範囲外は空文字）</returns>
+const char *GetEasingName(EasingType type);
+
+/// <summary>
 /// イージングの状態（開始値・終了値・経過時間など）を保持するデータ構造
 /// </summary>
 /// <typeparam name="T">補間する値の型</typeparam>

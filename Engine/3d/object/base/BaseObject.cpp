@@ -55,7 +55,7 @@ void BaseObject::Init(const std::string &objectName) {
 }
 
 void BaseObject::Update() {
-    if (obj3d_->GetHaveAnimation()) {
+    if (obj3d_ && obj3d_->GetHaveAnimation()) {
         // ステートマシンは「どのクリップを流すか」を決めるので、アニメーションを進める前に動かす
         if (animStateMachine_) {
 #ifdef USE_IMGUI
@@ -85,6 +85,9 @@ void BaseObject::Update() {
 }
 
 bool BaseObject::ApplyRenderTransform(Vector3 &outOriginalPosition, Quaternion &outOriginalRotation) {
+    if (!transform_) {
+        return false;
+    }
     outOriginalPosition = transform_->translation_;
     outOriginalRotation = transform_->quaternionRotation_;
 
@@ -113,12 +116,18 @@ bool BaseObject::ApplyRenderTransform(Vector3 &outOriginalPosition, Quaternion &
 }
 
 void BaseObject::RestoreRenderTransform(const Vector3 &originalPosition, const Quaternion &originalRotation) {
+    if (!transform_) {
+        return;
+    }
     transform_->translation_ = originalPosition;
     transform_->quaternionRotation_ = originalRotation;
     transform_->UpdateMatrix();
 }
 
 Matrix4x4 BaseObject::GetRenderWorldMatrix() {
+    if (!transform_) {
+        return MakeIdentity4x4();
+    }
     Vector3 originalPosition;
     Quaternion originalRotation;
     if (!ApplyRenderTransform(originalPosition, originalRotation)) {
@@ -144,6 +153,10 @@ void BaseObject::SetMaterialGraphParam(const std::string &name, const Vector4 &v
 void BaseObject::Draw(const ViewProjection &viewProjection) {
     // 今のカメラに映さない物は描かない
     if (!IsDrawnInCurrentView()) {
+        return;
+    }
+    // モデルかトランスフォームが無ければ描く物が無い
+    if (!obj3d_ || !transform_) {
         return;
     }
 
@@ -384,6 +397,9 @@ BaseObject *BaseObject::GetChildByName(const std::string &name) {
 }
 
 void BaseObject::CreateModel(const std::string &modelname) {
+    if (!obj3d_) {
+        return;
+    }
     // メタボールから作り直すときは融合グループから外す
     if (metaBall_) {
         metaBall_.reset();
@@ -428,6 +444,9 @@ void BaseObject::CreateModel(const std::string &modelname) {
 }
 
 void BaseObject::CreatePrimitiveModel(const PrimitiveType &type) {
+    if (!obj3d_) {
+        return;
+    }
     // メタボールから作り直すときは融合グループから外す
     if (metaBall_) {
         metaBall_.reset();
@@ -533,6 +552,9 @@ bool BaseObject::ChangeModel(const std::string &modelPath) {
 void BaseObject::CreateMetaBallModel(const std::string &groupName) {
     if (metaBall_) {
         metaBall_->SetGroupName(groupName);
+        return;
+    }
+    if (!obj3d_) {
         return;
     }
 
@@ -642,16 +664,25 @@ std::vector<std::string> BaseObject::GetChildrenNames() const {
 }
 
 Vector3 BaseObject::GetWorldPosition() {
+    if (!transform_) {
+        return {0.0f, 0.0f, 0.0f};
+    }
     return transform_->GetWorldPosition();
 }
 
 // ワールド行列からクォータニオンを取得
 Quaternion BaseObject::GetWorldRotation() {
+    if (!transform_) {
+        return Quaternion::IdentityQuaternion();
+    }
     return transform_->GetWorldRotation();
 }
 
 // ワールドスケールを取得（回転を考慮）
 Vector3 BaseObject::GetWorldScale() {
+    if (!transform_) {
+        return {1.0f, 1.0f, 1.0f};
+    }
     return transform_->GetWorldScale();
 }
 
@@ -664,7 +695,7 @@ AABB BaseObject::GetLocalBounds() const {
 }
 
 std::optional<Vector3> BaseObject::GetJointWorldPosition(const std::string &jointName) {
-    if (!obj3d_) {
+    if (!obj3d_ || !transform_) {
         return std::nullopt;
     }
     ModelAnimation *modelAnimation = obj3d_->GetCurrentModelAnimation();

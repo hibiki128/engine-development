@@ -34,21 +34,6 @@ Vector2 RotatePoint(const Vector2 &v, float angle)
 
 #ifdef USE_IMGUI
 namespace {
-// EasingType の並びに対応する表示名（31種）
-const char *kEasingNames[] = {
-    "Linear",
-    "InSine", "OutSine", "InOutSine",
-    "InQuad", "OutQuad", "InOutQuad",
-    "InCubic", "OutCubic", "InOutCubic",
-    "InQuart", "OutQuart", "InOutQuart",
-    "InQuint", "OutQuint", "InOutQuint",
-    "InCirc", "OutCirc", "InOutCirc",
-    "InExpo", "OutExpo", "InOutExpo",
-    "InBack", "OutBack", "InOutBack",
-    "InElastic", "OutElastic", "InOutElastic",
-    "InBounce", "OutBounce", "InOutBounce"};
-constexpr int kEasingCount = static_cast<int>(sizeof(kEasingNames) / sizeof(kEasingNames[0]));
-
 // UIChannel の並びに対応する表示名（Count を除く）
 const char *kChannelNames[] = {"位置X", "位置Y", "スケールX", "スケールY", "回転Z", "不透明度"};
 constexpr int kChannelCount = static_cast<int>(UIChannel::Count);
@@ -1852,14 +1837,14 @@ void UIAnimator::DrawTweenEditor(UITween &tween)
     // ---- イージング（形をグラフで表示）----
     RowLabel("イージング");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - curveSize.x - spacing);
-    int easing = static_cast<int>(tween.easing);
-    if (ImGui::BeginCombo("##easing", kEasingNames[std::clamp(easing, 0, kEasingCount - 1)], ImGuiComboFlags_HeightLarge))
+    const int easing = static_cast<int>(tween.easing);
+    if (ImGui::BeginCombo("##easing", GetEasingName(tween.easing), ImGuiComboFlags_HeightLarge))
     {
         UITween option = tween;
-        for (int i = 0; i < kEasingCount; ++i)
+        for (int i = 0; i < kEasingTypeCount; ++i)
         {
             ImGui::PushID(i);
-            if (ImGui::Selectable(kEasingNames[i], i == easing, ImGuiSelectableFlags_None,
+            if (ImGui::Selectable(GetEasingName(static_cast<EasingType>(i)), i == easing, ImGuiSelectableFlags_None,
                                   ImVec2(ImGui::GetContentRegionAvail().x - curveSize.x - spacing, 0.0f)))
             {
                 tween.easing = static_cast<EasingType>(i);

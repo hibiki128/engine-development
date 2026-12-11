@@ -3,8 +3,33 @@
 #include <numbers>
 #include <cmath>
 #include "type/Quaternion.h"
+#include <iterator>
 
 namespace Hagine {
+const char *GetEasingName(EasingType type)
+{
+    static const char *const kNames[] = {
+        "Linear",
+        "InSine", "OutSine", "InOutSine",
+        "InQuad", "OutQuad", "InOutQuad",
+        "InCubic", "OutCubic", "InOutCubic",
+        "InQuart", "OutQuart", "InOutQuart",
+        "InQuint", "OutQuint", "InOutQuint",
+        "InCirc", "OutCirc", "InOutCirc",
+        "InExpo", "OutExpo", "InOutExpo",
+        "InBack", "OutBack", "InOutBack",
+        "InElastic", "OutElastic", "InOutElastic",
+        "InBounce", "OutBounce", "InOutBounce"};
+    static_assert(static_cast<int>(std::size(kNames)) == kEasingTypeCount,"kNames は EasingType と同じ数にする");
+
+    const int index = static_cast<int>(type);
+    if (index < 0 || index >= kEasingTypeCount)
+    {
+        return "";
+    }
+    return kNames[index];
+}
+
 float LerpE(const float &start, const float &end, float t) { return (1.0f - t) * start + end * t; }
 
 Vector3 LerpE(const Vector3 &start, const Vector3 &end, float t)

@@ -5,6 +5,7 @@
 #include <camera/Camera.h>
 #include <camera/CameraManager.h>
 #include <debug/imgui/widget/DebugUIHelper.h>
+#include <debug/imgui/widget/EditWidgets.h>
 #include <debug/imgui/widget/ImGuiNotification.h>
 #include <icon/IconsFontAwesome5.h>
 #include <object/base/BaseObject.h>
@@ -82,15 +83,7 @@ bool IsKeyframeTrack(int type)
 /// イージングの表示名
 const char *EasingName(int easing)
 {
-    static const char *kNames[] = {
-        "リニア", "InSine", "OutSine", "InOutSine", "InQuad", "OutQuad", "InOutQuad",
-        "InCubic", "OutCubic", "InOutCubic", "InQuart", "OutQuart", "InOutQuart",
-        "InQuint", "OutQuint", "InOutQuint", "InCirc", "OutCirc", "InOutCirc",
-        "InExpo", "OutExpo", "InOutExpo", "InBack", "OutBack", "InOutBack",
-        "InElastic", "OutElastic", "InOutElastic", "InBounce", "OutBounce", "InOutBounce"};
-    if (easing < 0 || easing >= IM_ARRAYSIZE(kNames))
-        return "";
-    return kNames[easing];
+    return GetEasingName(static_cast<EasingType>(easing));
 }
 
 /// キーを時間順に並べ直す（移動した直後に呼ぶ）
@@ -971,15 +964,7 @@ void TimelineEditor::DrawInspector()
             }
 
             ImGui::SetNextItemWidth(200.0f);
-            if (ImGui::BeginCombo("次への繋ぎ方", EasingName(key.easing)))
-            {
-                for (int i = 0; i <= static_cast<int>(EasingType::InOutBounce); ++i)
-                {
-                    if (ImGui::Selectable(EasingName(i), key.easing == i))
-                        key.easing = i;
-                }
-                ImGui::EndCombo();
-            }
+            key.easing = static_cast<int>(EditUI::EasingCombo("次への繋ぎ方", static_cast<EasingType>(key.easing)));
 
             if (DangerButton(ICON_FA_TRASH_ALT " このキーを削除", ImVec2(200.0f, 0.0f)))
                 DeleteSelection();
