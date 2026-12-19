@@ -416,6 +416,7 @@
     <ClCompile Include="Engine\2d\bubble\BubbleManager.cpp" />
     <ClCompile Include="Engine\2d\bubble\BubbleManagerImGui.cpp" />
     <ClCompile Include="Engine\2d\bubble\BubbleText.cpp" />
+    <ClCompile Include="Engine\2d\text\TextLabel.cpp" />
     <ClCompile Include="Engine\2d\text\TextRenderer.cpp" />
     <ClCompile Include="Engine\2d\ui\UIAnimator.cpp" />
     <ClCompile Include="Engine\2d\ui\UIAnimatorTimeline.cpp" />
@@ -1238,6 +1239,7 @@
     <ClInclude Include="Engine\2d\bubble\BubbleGeometry.h" />
     <ClInclude Include="Engine\2d\bubble\BubbleManager.h" />
     <ClInclude Include="Engine\2d\bubble\BubbleText.h" />
+    <ClInclude Include="Engine\2d\text\TextLabel.h" />
     <ClInclude Include="Engine\2d\text\TextRenderer.h" />
     <ClInclude Include="Engine\2d\ui\UIAnimator.h" />
     <ClInclude Include="Engine\3d\shadow\ShadowMap.h" />

@@ -287,6 +287,9 @@ T EaseInQuart(const T &start, const T &end, float x, float totalx);
 template <typename T>
 T EaseOutQuart(const T &start, const T &end, float x, float totalx);
 
+template <typename T>
+T EaseInOutQuart(const T &start, const T &end, float x, float totalX);
+
 float BounceEaseOut(float x);
 template <typename T>
 T EaseInBounce(const T &start, const T &end, float x, float totalX);

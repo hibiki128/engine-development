@@ -241,6 +241,8 @@ T ApplyEasing(EasingType type, const T &start, const T &end, float x, float tota
         return EaseInQuart(start, end, x, totalX);
     case EasingType::OutQuart:
         return EaseOutQuart(start, end, x, totalX);
+    case EasingType::InOutQuart:
+        return EaseInOutQuart(start, end, x, totalX);
     case EasingType::InQuint:
         return EaseInQuint(start, end, x, totalX);
     case EasingType::OutQuint:
