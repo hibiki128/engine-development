@@ -6,6 +6,7 @@
 #include <Asset/AssetPath.h>
 #include <DirectXCommon.h>
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -38,17 +39,10 @@ inline void from_json(const nlohmann::json &j, BlendMode &mode)
     mode = static_cast<BlendMode>(j.get<int>());
 }
 
-// ポストエフェクトのチェーン内で使うレンダーターゲットのフォーマット。
-// リニア空間のFP16にしている理由:
-//   ・sRGB フォーマットには UAV を作れず、コンピュートシェーダーで書けない
-//   ・8bit だとエフェクトを重ねるたびに階調が落ちる（ブラー・ブルーム・DoFで顕著）
-// sRGB へのエンコードはバックバッファへの最終合成時にハードウェアが行う。
+// ポストエフェクトのチェーン内のレンダーターゲットのフォーマット（リニアFP16）
 inline constexpr DXGI_FORMAT kPostEffectChainFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
-// シーンを描き込む先のフォーマット（kSceneColorFormat）は DirectXCommon.h にある。
-// リソースを作る側と、そこへ描くPSO側で必ず同じ値を使うため、定義を1か所にまとめている。
-
-// バックバッファのフォーマット（最終合成先）
+// バックバッファのフォーマット（最終合成先、シーンの描画先は DirectXCommon.h の kSceneColorFormat）
 inline constexpr DXGI_FORMAT kBackBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
 enum class ShaderMode {
@@ -80,8 +74,7 @@ enum class ShaderMode {
     Ssr,           // 画面内反射（コンピュートシェーダー専用・ディファード必須）
     RtReflection,  // RT反射（コンピュートシェーダー専用・ディファード＋レイトレーシング必須）
     Impact,        // 打撃インパクト（衝撃波の歪み・集中ブラー・色収差・フラッシュ・白黒の1コマ）
-    // ここから下は OffScreen/Fx/ のコンピュートシェーダー専用（PS版は素通し）。
-    // 保存データはこの番号で持つので、足すときは必ず Count の手前へ足す
+    // 以下は OffScreen/Fx/ のコンピュートシェーダー専用（PS版は素通し、追加は Count の手前）
     Sepia,            // セピア
     Posterize,        // ポスタリゼーション
     GradientMap,      // グラデーションマップ
@@ -133,6 +126,8 @@ enum class ShaderMode {
 // ブレンドモードの数（BlendMode::Screen までの数）
 inline constexpr int kBlendModeCount = static_cast<int>(BlendMode::Screen) + 1;
 
+static_assert(static_cast<int>(ShaderMode::Count) <= 256, "パイプラインのキーはシェーダーモードを8bitで保持");
+
 /// <summary>
 /// 実行時に作ったピクセルシェーダーで3Dオブジェクトを描くパイプライン一式（マテリアルグラフ用）
 /// </summary>
@@ -153,24 +148,18 @@ enum class PipelineType {
     Skybox,
     GPUParticle,
     ShadowMap,
-    // ディファード: G-Buffer 書き込み。ルートシグネチャは Standard / Skinning と共通で、
-    // ピクセルシェーダーと RTV フォーマットだけを差し替えたもの。
+    // ディファードの G-Buffer 書き込み（ルートシグネチャは Standard / Skinning と共通）
     GBuffer,
     GBufferSkinning,
-    // ディファード: 全画面ライティングパス
+    // ディファードの全画面ライティング
     DeferredLighting,
-    // 同じモデルを参照するオブジェクトをまとめて描くインスタンシング版。
-    // ルートシグネチャは対応する非インスタンシング版と共有し（末尾のルートSRVだけ追加で使う）、
-    // 頂点シェーダーだけを差し替えたもの。
+    // インスタンシング版（ルートシグネチャは非インスタンシング版と共通）
     StandardInstanced,
     GBufferInstanced,
     ShadowMapInstanced,
-    // ポストエフェクトの最終結果をバックバッファへ写すためだけのパイプライン。
-    // チェーン内はリニアFP16、バックバッファは sRGB とフォーマットが違うため、
-    // 同じ CopyImage シェーダーでも PSO を分ける必要がある。
+    // ポストエフェクトの最終結果をバックバッファ（sRGB）へ転写
     PresentCopy,
-    // ポストエフェクトのチェーン出口。HDR(リニアFP16) を露出とトーンマップで
-    // 0〜1 の見える範囲へ収めてから最終結果テクスチャへ書く。
+    // ポストエフェクトのチェーン出口（露出とトーンマップ）
     ToneMap,
     // 吹き出し（頂点ごとの色を持つ2Dの四角形）
     Bubble,
@@ -178,21 +167,23 @@ enum class PipelineType {
 
 class PipelineManager {
   private:
-    /// ====================================
-    /// public method
-    /// ====================================
-
     PipelineManager() = default;
     ~PipelineManager() = default;
     PipelineManager(PipelineManager &) = delete;
     PipelineManager &operator=(PipelineManager &) = delete;
 
   public:
+    /// <summary>
+    /// インスタンスの取得
+    /// </summary>
     static PipelineManager *GetInstance() {
         static PipelineManager instance;
         return &instance;
     }
 
+    /// <summary>
+    /// 全パイプラインとルートシグネチャの破棄
+    /// </summary>
     void Finalize();
 
     /// <summary>
@@ -201,11 +192,7 @@ class PipelineManager {
     void Initialize(DirectXCommon *pDxCommon);
 
     /// <summary>
-    /// 全パイプラインとルートシグネチャを作り直す（シェーダーのホットリロード用）
-    ///
-    /// GPUが使用中のPSOを捨てると落ちるので、呼ぶ前に必ずGPUの完了を待つこと。
-    /// HLSLにエラーがあると内部の assert で止まるため、
-    /// ShaderHotReload 側で事前にコンパイルを通してから呼んでいる
+    /// 全パイプラインとルートシグネチャの再生成（GPU の完了待ちの後に呼び出し）
     /// </summary>
     void Reload();
 
@@ -220,17 +207,12 @@ class PipelineManager {
     Microsoft::WRL::ComPtr<ID3D12RootSignature> GetRootSignature(PipelineType type, ShaderMode shaderMode = ShaderMode::None);
 
     /// <summary>
-    /// 描画に必要な共通設定を行う
+    /// パイプライン・ルートシグネチャ・トポロジーの設定
     /// </summary>
     void DrawCommonSetting(PipelineType type, BlendMode blendMode = BlendMode::Normal, ShaderMode shaderMode = ShaderMode::None);
 
     /// <summary>
-    /// リフレクションから生成したルートシグネチャの情報を取得する。
-    ///
-    /// 描画側は `SetGraphicsRootConstantBufferView(0, ...)` のように番号を直書きせず、
-    /// ここで得た ShaderRootSignature の GetCbvIndex("b番号") 等を経由して番号を引くこと。
-    /// DXC は使われていないリソースをリフレクションから落とすため、
-    /// シェーダーを編集するとルートパラメータの並びが変わりうる。
+    /// リフレクションから生成したルートシグネチャの情報を取得
     /// </summary>
     /// <param name="type">パイプライン種別</param>
     /// <param name="shaderMode">シェーダーモード</param>
@@ -239,16 +221,13 @@ class PipelineManager {
                                                          ShaderMode shaderMode = ShaderMode::None) const;
 
     /// <summary>
-    /// 直近の DrawCommonSetting でバインドしたルートシグネチャの情報を取得する。
-    ///
-    /// Material や LightGroup のように「複数のパイプラインから共有される描画コード」は、
-    /// どのパイプラインで描かれているかを知らなくてよいようにこちらを使う。
+    /// 直近の DrawCommonSetting でバインドしたルートシグネチャの情報を取得
     /// </summary>
     /// <returns>const ShaderRootSignature*: リフレクションから生成していないパイプラインでは nullptr</returns>
     const ShaderRootSignature *GetCurrentRootSignature() const { return pCurrentRootSignature_; }
 
     /// <summary>
-    /// 実行時に作ったピクセルシェーダーで3Dオブジェクト用のパイプラインを作る（頂点シェーダーは通常描画と同じ）
+    /// 実行時に作ったピクセルシェーダーで3Dオブジェクト用のパイプラインを生成（頂点シェーダーは通常描画と共通）
     /// </summary>
     /// <param name="pixelShaderSource">ピクセルシェーダーの HLSL</param>
     /// <param name="virtualPath">ソースの置き場所とみなすパス（#include の基準）</param>
@@ -259,7 +238,7 @@ class PipelineManager {
                                                                      std::string &outError);
 
     /// <summary>
-    /// CreateCustomObjectPipeline で作ったパイプラインを積む（DrawCommonSetting の代わり）
+    /// CreateCustomObjectPipeline で生成したパイプラインの設定（DrawCommonSetting の代わり）
     /// </summary>
     /// <param name="pipeline">積むパイプライン</param>
     /// <param name="blendMode">ブレンドモード</param>
@@ -272,13 +251,13 @@ class PipelineManager {
 
   private:
     /// <summary>
-    /// 3Dオブジェクト用のPSOを作る（通常描画とマテリアルグラフで共通）
+    /// 3Dオブジェクト用の PSO を生成（通常描画とマテリアルグラフで共通）
     /// </summary>
     Microsoft::WRL::ComPtr<ID3D12PipelineState> CreateObjectPipelineState(ID3D12RootSignature *pRootSignature, BlendMode blendMode,
                                                                           IDxcBlob *pVertexShader, IDxcBlob *pPixelShader);
 
     /// <summary>
-    /// リフレクション用にコンパイルするシェーダー1本ぶんの指定
+    /// リフレクション用にコンパイルするシェーダー1本分の指定
     /// </summary>
     struct ShaderStageFile
     {
@@ -288,13 +267,11 @@ class PipelineManager {
     };
 
     /// <summary>
-    /// 複数のシェーダーをコンパイルし、そのリフレクションからルートシグネチャを生成して登録する。
-    /// 同じルートシグネチャを共有する派生シェーダー（インスタンシング版など）も一緒に渡すこと。
-    /// 渡し漏れると、そのシェーダーだけが使うレジスタがルートシグネチャから欠ける。
+    /// 複数のシェーダーのリフレクションからルートシグネチャを生成して登録
     /// </summary>
     /// <param name="type">登録先のパイプライン種別</param>
     /// <param name="shaderMode">登録先のシェーダーモード</param>
-    /// <param name="shaders">対象シェーダー</param>
+    /// <param name="shaders">対象シェーダー（ルートシグネチャを共有する派生シェーダーも含める）</param>
     /// <param name="options">生成時の指定</param>
     /// <returns>生成したルートシグネチャ（失敗時は nullptr）</returns>
     Microsoft::WRL::ComPtr<ID3D12RootSignature> BuildReflectedRootSignature(
@@ -303,28 +280,26 @@ class PipelineManager {
         const ShaderRootSignature::BuildOptions &options);
 
     /// <summary>
-    /// 生成済みのリフレクション情報を別のパイプライン種別へも紐づける。
-    /// ルートシグネチャを共有する派生（G-Buffer版・インスタンシング版など）に使う。
+    /// 生成済みのリフレクション情報を別のパイプライン種別へも登録（G-Buffer版・インスタンシング版など）
     /// </summary>
     /// <param name="from">コピー元の種別</param>
     /// <param name="to">コピー先の種別</param>
     void AliasReflectedRootSignature(PipelineType from, PipelineType to);
 
     /// <summary>
-    /// 頂点シェーダーをコンパイルし、入力レイアウトをリフレクションから組み立てる
+    /// 頂点シェーダーをコンパイルし、入力レイアウトをリフレクションから構築
     /// </summary>
     /// <param name="path">頂点シェーダーの完全パス</param>
-    /// <param name="outLayout">組み立てた入力レイアウトの受け取り先（PSO生成まで生かしておくこと）</param>
-    /// <returns>IDxcBlob*: コンパイル済みバイナリ（呼び出し側が Release すること）</returns>
+    /// <param name="outLayout">入力レイアウトの受け取り先（PSO 生成まで保持）</param>
+    /// <returns>IDxcBlob*: コンパイル済みバイナリ（呼び出し側で Release）</returns>
     IDxcBlob *CompileVertexShaderWithLayout(const std::wstring &path, ShaderInputLayout &outLayout);
 
-    // 内部パイプライン作成メソッド
+    // 全パイプラインの生成
     void CreateAllPipelines();
 
     // 標準パイプライン関連
     void CreateStandardPipelines();
     Microsoft::WRL::ComPtr<ID3D12RootSignature> CreateRootSignature();
-    /// <param name="instanced">true でインスタンシング版の頂点シェーダーを使う（他は同一）</param>
     Microsoft::WRL::ComPtr<ID3D12PipelineState> CreateGraphicsPipeline(Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature, BlendMode blendMode, bool instanced = false);
 
     // パーティクル関連
@@ -363,12 +338,12 @@ class PipelineManager {
 
     // ディファード関連
     void CreateDeferredPipelines();
-    /// <summary>G-Buffer書き込みPSOを作る（ルートシグネチャは Standard / Skinning を流用）</summary>
+    /// <summary>
+    /// G-Buffer 書き込みの PSO を生成（ルートシグネチャは Standard / Skinning を流用）
+    /// </summary>
     /// <param name="rootSignature">流用するルートシグネチャ</param>
     /// <param name="skinned">スキニング版の頂点シェーダーを使うか</param>
     /// <param name="instanced">インスタンシング版の頂点シェーダーを使うか</param>
-    /// <param name="rootSignature">流用するルートシグネチャ</param>
-    /// <param name="skinned">true ならスキニング用の頂点シェーダーを使う</param>
     Microsoft::WRL::ComPtr<ID3D12PipelineState> CreateGBufferGraphicsPipeline(Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature, bool skinned, bool instanced = false);
     Microsoft::WRL::ComPtr<ID3D12RootSignature> CreateDeferredLightingRootSignature();
     Microsoft::WRL::ComPtr<ID3D12PipelineState> CreateDeferredLightingGraphicsPipeline(Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature);
@@ -384,37 +359,49 @@ class PipelineManager {
     Microsoft::WRL::ComPtr<ID3D12PipelineState> CreateShadowMapGraphicsPipeline(Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature, bool instanced = false);
 
     /// <summary>
-    /// シェーダーモードに対応するポストエフェクトのピクセルシェーダーのパスを返す
+    /// シェーダーモードに対応するポストエフェクトのピクセルシェーダーのパスを取得
     /// </summary>
     /// <param name="shaderMode">シェーダーモード</param>
     /// <returns>std::wstring: ピクセルシェーダーの完全パス</returns>
     std::wstring GetPostEffectPixelShaderPath(ShaderMode shaderMode) const;
 
+    /// <summary>
+    /// DrawCommonSetting で設定する組
+    /// </summary>
+    struct DrawState
+    {
+        ID3D12PipelineState *pPipeline = nullptr;            // パイプライン
+        ID3D12RootSignature *pRootSignature = nullptr;       // ルートシグネチャ
+        const ShaderRootSignature *pReflected = nullptr;     // リフレクション情報（未生成の種別は nullptr）
+    };
+
   private:
-    DirectXCommon *pDxCommon_;
+    DirectXCommon *pDxCommon_; // DirectX の共通処理
 
-    std::wstring shaderPath = Hagine::StringUtility::ConvertString(AssetPath::EngineRoot());
+    std::wstring shaderPath = Hagine::StringUtility::ConvertString(AssetPath::EngineRoot()); // エンジンのシェーダーのルート
 
-    // パイプラインとルートシグネチャの格納用マップ
-    std::unordered_map<std::string, Microsoft::WRL::ComPtr<ID3D12PipelineState>> pipelines_;
-    std::unordered_map<std::string, Microsoft::WRL::ComPtr<ID3D12RootSignature>> rootSignatures_;
-    // リフレクションから生成したものは、ルートパラメータ番号を引けるようにこちらへも入れる
-    std::unordered_map<std::string, ShaderRootSignature> reflectedRootSignatures_;
-    // 直近に DrawCommonSetting でバインドしたもの（reflectedRootSignatures_ の要素を指す）
-    const ShaderRootSignature *pCurrentRootSignature_ = nullptr;
-
-    // キー文字列を生成するヘルパー関数
-    std::string MakePipelineKey(PipelineType type, BlendMode blendMode, ShaderMode shaderMode) const;
-    std::string MakeRootSignatureKey(PipelineType type, ShaderMode shaderMode) const;
-
+    std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID3D12PipelineState>> pipelines_;    // パイプライン
+    std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID3D12RootSignature>> rootSignatures_; // ルートシグネチャ
+    std::unordered_map<uint32_t, ShaderRootSignature> reflectedRootSignatures_;               // リフレクションから生成したルートシグネチャの情報
+    std::unordered_map<uint32_t, DrawState> drawStates_;                                      // DrawCommonSetting 用に引き当て済みの組
+    const ShaderRootSignature *pCurrentRootSignature_ = nullptr;                              // 直近に DrawCommonSetting でバインドしたもの
 
     /// <summary>
-    /// 全画面ポストエフェクト用のパイプラインを作る
+    /// パイプラインのキーを生成
+    /// </summary>
+    uint32_t MakePipelineKey(PipelineType type, BlendMode blendMode, ShaderMode shaderMode) const;
+
+    /// <summary>
+    /// ルートシグネチャのキーを生成
+    /// </summary>
+    uint32_t MakeRootSignatureKey(PipelineType type, ShaderMode shaderMode) const;
+
+    /// <summary>
+    /// 全画面ポストエフェクト用のパイプラインを生成
     /// </summary>
     /// <param name="psPath">ピクセルシェーダーのパス</param>
     /// <param name="rootSignature">ルートシグネチャ</param>
-    /// <param name="rtvFormat">書き込み先のフォーマット。チェーン内はリニアFP16、
-    /// バックバッファへの最終合成のみ sRGB を指定する</param>
+    /// <param name="rtvFormat">書き込み先のフォーマット（最終合成のみ sRGB）</param>
     Microsoft::WRL::ComPtr<ID3D12PipelineState> CreateFullScreenPostEffectPipeline(const std::wstring &psPath, Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature, DXGI_FORMAT rtvFormat = kPostEffectChainFormat);
 
 };

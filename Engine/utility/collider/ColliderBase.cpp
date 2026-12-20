@@ -18,13 +18,14 @@ void ColliderBase::SetTag(const std::string &tag)
 {
     if (!ColliderTagManager::GetInstance()->HasTag(tag))
     {
-        return; // タグが存在しない場合は何もしない
+        return; // 未登録のタグは無視
     }
 
     std::string oldTag = tag_;
     tag_ = tag;
+    tagId_ = ColliderTagManager::GetInstance()->GetTagId(tag);
 
-    // タグが変更され、かつ既に登録されている場合は再登録
+    // 登録済みでタグが変わった場合は再登録
     if (oldTag != tag && isRegistered_)
     {
         CollisionManager::GetInstance()->UpdateColliderTag(this, oldTag, tag);
@@ -40,6 +41,7 @@ void ColliderBase::ApplyLoadedTag(const std::string &tag)
 
     const std::string oldTag = tag_;
     tag_ = tag;
+    tagId_ = ColliderTagManager::GetInstance()->GetTagId(tag);
 
     // 登録済みなら CollisionManager 側のタグ別リストも張り替え
     if (isRegistered_)
@@ -98,7 +100,7 @@ void ColliderBase::LoadFromJson()
     if (dataHandler_->Contains("collisionMask"))
     {
         auto maskList = dataHandler_->Load<std::vector<std::string>>("collisionMask", std::vector<std::string>());
-        collisionMask_.clear();
+        ClearCollisionMask();
         for (const auto &mask : maskList)
         {
             AddCollisionMask(mask);
@@ -148,7 +150,7 @@ void ColliderBase::RestoreState(const nlohmann::json &state)
 
     if (state.contains("collisionMask") && state["collisionMask"].is_array())
     {
-        collisionMask_.clear();
+        ClearCollisionMask();
         for (const nlohmann::json &mask : state["collisionMask"])
         {
             if (mask.is_string())

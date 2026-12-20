@@ -35,7 +35,7 @@ bool RaycastAABB(const AABB &box, const Vector3 &origin, const Vector3 &directio
     {
         if (std::abs(rayDirection[axis]) < 1e-8f)
         {
-            // この軸と平行で範囲外なら当たらない
+            // この軸と平行で範囲外の場合は判定なし
             if (rayOrigin[axis] < boxMin[axis] || rayOrigin[axis] > boxMax[axis])
             {
                 return false;
@@ -83,7 +83,7 @@ bool RaycastAABB(const AABB &box, const Vector3 &origin, const Vector3 &directio
     }
     else
     {
-        // 始点が箱の中ならレイの逆向きを法線にする
+        // 始点が箱の中の場合はレイの逆向きを法線に設定
         outNormal = -direction;
     }
     return true;
@@ -222,7 +222,7 @@ bool DepenetrateSphereSphere(const Sphere &a, const Sphere &b, Vector3 &outMTV)
     if (distSq >= rsum * rsum)
         return false;
     float dist = std::sqrt(distSq);
-    // 中心が一致したら上へ押し出す
+    // 中心が一致した場合は上へ押し出し
     Vector3 dir = (dist > 1e-6f) ? (d / dist) : Vector3{0.0f, 1.0f, 0.0f};
     outMTV = dir * (rsum - dist);
     return true;
@@ -439,7 +439,7 @@ void CollisionManager::Register(ColliderBase *pCollider)
     if (!pCollider)
         return;
 
-    // 登録済みなら何もしない
+    // 登録済みの物は対象外
     if (pCollider->isRegistered_)
         return;
 
@@ -497,7 +497,7 @@ void CollisionManager::UpdateColliderTag(ColliderBase *pCollider, const std::str
             std::remove(colliders.begin(), colliders.end(), pCollider),
             colliders.end());
 
-        // リストが空になったら、マップから削除
+        // 空のリストはマップから削除
         if (colliders.empty())
         {
             collidersByTag_.erase(oldIt);
@@ -553,12 +553,10 @@ void CollisionManager::CheckCollisions(bool fireCallbacks)
             if (!colliderA->IsEnabled())
                 continue;
 
-            const std::unordered_set<std::string> &mask = colliderA->GetCollisionMask();
-
             for (auto &[tagB, collidersB] : collidersByTag_)
             {
-                // 「全判定」ならマスクを無視して全タグが対象
-                if (!colliderA->CollidesWithAll() && mask.find(tagB) == mask.end())
+                // マスクにあるタグのみ対象（全判定は全タグ、マスクは同じタグのコライダーで判定）
+                if (!colliderA->CollidesWithAll() && (collidersB.empty() || !colliderA->ShouldCollideWith(collidersB.front())))
                     continue;
 
                 for (auto *colliderB : collidersB)
@@ -566,6 +564,10 @@ void CollisionManager::CheckCollisions(bool fireCallbacks)
                     if (!colliderB->IsEnabled())
                         continue;
                     if (colliderA == colliderB)
+                        continue;
+
+                    // 相手側からも走査されるペアはアドレスの小さい側からのみ処理
+                    if ((colliderB->CollidesWithAll() || colliderB->ShouldCollideWith(colliderA)) && std::less<ColliderBase *>{}(colliderB, colliderA))
                         continue;
 
                     CheckCollisionPair(colliderA, colliderB, fireCallbacks);
@@ -1574,7 +1576,7 @@ bool CollisionManager::IsCollision(const OBB &obb, const Sphere &sphere)
     // OBBをAABBとして扱う（ローカル空間では軸に平行）
     Vector3 halfSize = obb.size;
 
-    // AABBの最も近い点を求める
+    // AABBの最も近い点を算出
     Vector3 closestPoint = {
         std::clamp(localDiff.x, -halfSize.x, halfSize.x),
         std::clamp(localDiff.y, -halfSize.y, halfSize.y),

@@ -351,32 +351,29 @@ void Object3d::Draw(const WorldTransform &worldTransform, const ViewProjection &
         return;
     }
 
-    if (useGraph)
+    // パイプラインの設定
+    const bool skinned = pModel_ && pModel_->IsGltf() && pModel_->GetModelData().hasAnimations;
+    if (deferred->IsGBufferPassActive())
     {
-        materialGraph_->BindPipeline(blendMode_);
+        PipelineManager::GetInstance()->DrawCommonSetting(
+            skinned ? PipelineType::GBufferSkinning : PipelineType::GBuffer);
     }
     else
     {
-        objectCommon_->SetBlendMode(blendMode_);
-    }
-    Update(worldTransform, viewProjection);
-
-    // アニメーション設定
-    if (pModel_ && pModel_->IsGltf())
-    {
-        if (pModel_->GetModelData().hasAnimations)
+        if (useGraph)
+        {
+            materialGraph_->BindPipeline(blendMode_);
+        }
+        else if (!skinned)
+        {
+            objectCommon_->SetBlendMode(blendMode_);
+        }
+        if (skinned)
         {
             objectCommon_->skinningDrawCommonSetting();
         }
     }
-
-    // G-Buffer パス中は PSO のみ差し替え（ルートシグネチャは共通）
-    if (deferred->IsGBufferPassActive())
-    {
-        const bool skinned = pModel_ && pModel_->IsGltf() && pModel_->GetModelData().hasAnimations;
-        PipelineManager::GetInstance()->DrawCommonSetting(
-            skinned ? PipelineType::GBufferSkinning : PipelineType::GBuffer);
-    }
+    Update(worldTransform, viewProjection);
 
     // 変換行列設定（頂点シェーダーの b0）
     {

@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <imgui.h>
 #include <implot.h>
-// DebugUIHelper.h は ImVec4 / ImGui:: を使うので imgui.h の後に include する
+// DebugUIHelper.h は imgui.h の後に読み込み
 #include "utility/debug/imgui/widget/DebugUIHelper.h"
 #endif
 
@@ -22,7 +22,7 @@ void CpuProfiler::BeginFrame()
     using clock = std::chrono::high_resolution_clock;
     const clock::time_point now = clock::now();
 
-    // 記録はフレームを回しているスレッドだけ（別スレッドの計測が混ざると帯グラフが崩れる）
+    // 記録対象はフレームを回すスレッドのみ
     if (mainThread_ == std::thread::id())
         mainThread_ = std::this_thread::get_id();
 
@@ -39,42 +39,26 @@ void CpuProfiler::BeginFrame()
 
     // ---- 前フレームの累積を表示用（EMA）へ確定 ----
     double measuredTotal = 0.0;
-    std::vector<Result> next;
-    next.reserve(current_.size());
-    for (const auto &s : current_)
+    results_.clear();
+    for (size_t i = 0; i < samples_.size(); ++i)
     {
-        measuredTotal += s.ms;
-        // 直前フレームの同ラベル値を引いて指数移動平均
-        double prev = -1.0;
-        for (const auto &r : results_)
+        Sample &s = samples_[i];
+        if (s.seen)
         {
-            if (r.label == s.label)
-            {
-                prev = r.ms;
-                break;
-            }
+            measuredTotal += s.ms;
+            // 前フレームにも計測があれば指数移動平均
+            s.smoothedMs = s.seenLastFrame ? s.smoothedMs * 0.85 + s.ms * 0.15 : s.ms;
+            results_.push_back(i);
         }
-        const double smoothed = (prev < 0.0) ? s.ms : prev * 0.85 + s.ms * 0.15;
-        next.push_back({s.label, smoothed, s.order});
+        s.seenLastFrame = s.seen;
+        s.seen = false;
+        s.ms = 0.0;
     }
-    // order（フレーム内の実行順）で安定ソート
-    for (size_t i = 1; i < next.size(); ++i)
-    {
-        Result key = next[i];
-        size_t j = i;
-        while (j > 0 && next[j - 1].order > key.order)
-        {
-            next[j] = next[j - 1];
-            --j;
-        }
-        next[j] = key;
-    }
-    results_.swap(next);
+    // フレーム内の実行順に並べ替え
+    std::sort(results_.begin(), results_.end(), [this](size_t a, size_t b) { return samples_[a].order < samples_[b].order; });
 
     smoothedTotalMs_ = (smoothedTotalMs_ <= 0.0) ? measuredTotal : smoothedTotalMs_ * 0.85 + measuredTotal * 0.15;
 
-    // ---- 当フレームの累積を空にする ----
-    current_.clear();
     nextOrder_ = 0;
 }
 
@@ -82,15 +66,41 @@ void CpuProfiler::Accumulate(const char *label, double ms)
 {
     if (!enabled_ || !label)
         return;
-    for (auto &s : current_)
+
+    // ラベルのアドレスから計測値を検索
+    size_t index = 0;
+    auto it = labelIndex_.find(label);
+    if (it != labelIndex_.end())
     {
-        if (s.label == label)
-        {
-            s.ms += ms;
-            return;
-        }
+        index = it->second;
     }
-    current_.push_back({label, ms, nextOrder_++});
+    else
+    {
+        // 同じ文字列の別アドレスは既存の計測値へ集約
+        index = samples_.size();
+        for (size_t i = 0; i < samples_.size(); ++i)
+        {
+            if (samples_[i].label == label)
+            {
+                index = i;
+                break;
+            }
+        }
+        if (index == samples_.size())
+        {
+            samples_.push_back({});
+            samples_.back().label = label;
+        }
+        labelIndex_.emplace(label, index);
+    }
+
+    Sample &s = samples_[index];
+    if (!s.seen)
+    {
+        s.seen = true;
+        s.order = nextOrder_++;
+    }
+    s.ms += ms;
 }
 
 namespace {
@@ -131,11 +141,11 @@ float CpuProfiler::GetSpikeThreshold() const
 {
     if (!autoThreshold_)
         return manualThresholdMs_;
-    // 直近のフレームの中央値の1.5倍（ただし60fps予算より下にはしない）
+    // 直近のフレームの中央値の1.5倍（下限は60fpsの予算）
     if (records_.size() < 10)
         return 1.0e9f;
-    std::vector<float> walls;
-    walls.reserve(records_.size());
+    std::vector<float> &walls = spikeWalls_;
+    walls.clear();
     for (const FrameRecord &r : records_)
         walls.push_back(r.wallMs);
     std::nth_element(walls.begin(), walls.begin() + walls.size() / 2, walls.end());
@@ -146,25 +156,31 @@ void CpuProfiler::FinishFrameRecord(float wallMs)
 {
     if (!recording_ || frozen_)
         return;
+    const bool isSpike = wallMs > GetSpikeThreshold();
+
+    // 最も古い記録の領域を再利用
     FrameRecord record;
+    if (records_.size() >= kMaxRecords)
+    {
+        record = std::move(records_.front());
+        records_.pop_front();
+    }
     record.index = ++frameCounter_;
     record.wallMs = wallMs;
-    // 開始の早い順・外側が先に並ぶようにしておく（帯グラフで外側から描く）
-    record.events = currentEvents_;
+    // 外側・開始の早い順に並べ替え
+    record.events.assign(currentEvents_.begin(), currentEvents_.end());
     std::sort(record.events.begin(), record.events.end(), [](const Event &a, const Event &b) {
         return a.depth != b.depth ? a.depth < b.depth : a.startMs < b.startMs;
     });
 
-    // 重いフレームは直近の記録が流れても残るよう別に取っておく
-    if (wallMs > GetSpikeThreshold())
+    // 重いフレームは別に保持
+    if (isSpike)
     {
         spikes_.push_back(record);
         if (spikes_.size() > kMaxSpikes)
             spikes_.pop_front();
     }
     records_.push_back(std::move(record));
-    if (records_.size() > kMaxRecords)
-        records_.pop_front();
 }
 
 const CpuProfiler::FrameRecord *CpuProfiler::FindRecord(uint64_t index) const
@@ -177,7 +193,7 @@ const CpuProfiler::FrameRecord *CpuProfiler::FindRecord(uint64_t index) const
         if (r.index == index)
             return &r;
     }
-    // 一覧から流れて消えていたら、もう片方も探す
+    // 見つからなければもう一方の一覧を検索
     const std::deque<FrameRecord> &other = selectedIsSpike_ ? records_ : spikes_;
     for (const FrameRecord &r : other)
     {
@@ -217,7 +233,7 @@ void CpuProfiler::DrawImGui()
     ImGui::SameLine();
     ImGui::Text(" / 計測合計 %.2f ms", smoothedTotalMs_);
 
-    // ---- 履歴グラフ（計測合計 ms の推移。予算ラインも引く）----
+    // ---- 履歴グラフ（計測合計 ms の推移と予算ライン）----
     static const int kHist = 240;
     static float hist[kHist] = {};
     static int histOff = 0;
@@ -261,10 +277,10 @@ void CpuProfiler::DrawImGui()
     else
     {
         double maxMs = 1e-6;
-        for (const auto &r : results_)
+        for (size_t index : results_)
         {
-            if (r.ms > maxMs)
-                maxMs = r.ms;
+            if (samples_[index].smoothedMs > maxMs)
+                maxMs = samples_[index].smoothedMs;
         }
 
         if (ImGui::BeginTable("##cpuprofTable", 3,
@@ -275,8 +291,9 @@ void CpuProfiler::DrawImGui()
             ImGui::TableSetupColumn("占有", ImGuiTableColumnFlags_WidthFixed, 130.0f);
             ImGui::TableHeadersRow();
 
-            for (const auto &r : results_)
+            for (size_t index : results_)
             {
+                const Sample &r = samples_[index];
                 ImGui::TableNextRow();
 
                 // フェーズ名
@@ -286,7 +303,7 @@ void CpuProfiler::DrawImGui()
                 // ms（右寄せ）
                 ImGui::TableSetColumnIndex(1);
                 char num[24];
-                snprintf(num, sizeof(num), "%.3f", r.ms);
+                snprintf(num, sizeof(num), "%.3f", r.smoothedMs);
                 float tw = ImGui::CalcTextSize(num).x;
                 float avail = ImGui::GetContentRegionAvail().x;
                 if (avail > tw)
@@ -298,7 +315,7 @@ void CpuProfiler::DrawImGui()
                 // 占有バー（最大フェーズ基準）
                 ImGui::TableSetColumnIndex(2);
                 ImGui::PushStyleColor(ImGuiCol_PlotHistogram, DebugTheme::kAccentBlue);
-                ImGui::ProgressBar(static_cast<float>(r.ms / maxMs), ImVec2(-1.0f, 12.0f), "");
+                ImGui::ProgressBar(static_cast<float>(r.smoothedMs / maxMs), ImVec2(-1.0f, 12.0f), "");
                 ImGui::PopStyleColor();
             }
             ImGui::EndTable();
@@ -314,9 +331,9 @@ void CpuProfiler::DrawImGui()
 std::string CpuProfiler::FormatSummary() const
 {
     std::string text = std::format("wall {:.2f} ms / total {:.2f} ms\n", smoothedWallMs_, smoothedTotalMs_);
-    for (const Result &result : results_)
+    for (size_t index : results_)
     {
-        text += std::format("  {} {:.3f}\n", result.label, result.ms);
+        text += std::format("  {} {:.3f}\n", samples_[index].label, samples_[index].smoothedMs);
     }
     return text;
 }

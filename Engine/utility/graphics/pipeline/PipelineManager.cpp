@@ -3,10 +3,12 @@
 #include <debug/log/Logger.h>
 #include <d3dx12.h>
 
-// パイプライン／ルートシグネチャのキャッシュと共通設定。個々のPSO生成は PipelineManagerXxx.cpp に分けてある。
+// パイプラインとルートシグネチャのキャッシュ・共通設定（個々の PSO 生成は PipelineManagerXxx.cpp）
 namespace Hagine {
 void PipelineManager::Finalize()
 {
+    drawStates_.clear();
+    pCurrentRootSignature_ = nullptr;
     pipelines_.clear();
     rootSignatures_.clear();
     reflectedRootSignatures_.clear();
@@ -23,10 +25,10 @@ Microsoft::WRL::ComPtr<ID3D12RootSignature> PipelineManager::BuildReflectedRootS
     const std::vector<ShaderStageFile> &shaders,
     const ShaderRootSignature::BuildOptions &options)
 {
-    const std::string key = MakeRootSignatureKey(type, shaderMode);
+    const uint32_t key = MakeRootSignatureKey(type, shaderMode);
+    const std::string name = std::format("RootSignature_{}_{}", static_cast<int>(type), static_cast<int>(shaderMode));
 
-    // 全ステージをコンパイルしてリフレクションを集める。
-    // ここで集めた「使われているレジスタの和集合」がそのままルートシグネチャになる
+    // 全ステージをコンパイルしてリフレクションを収集
     std::vector<ID3D12ShaderReflection *> reflections;
     std::vector<IDxcBlob *> blobs;
     std::vector<ShaderRootSignature::StageReflection> stages;
@@ -47,9 +49,9 @@ Microsoft::WRL::ComPtr<ID3D12RootSignature> PipelineManager::BuildReflectedRootS
     }
 
     ShaderRootSignature reflected;
-    const bool ok = reflected.Build(pDxCommon_, stages, options, key);
+    const bool ok = reflected.Build(pDxCommon_, stages, options, name);
 
-    // リフレクションはルートシグネチャを組むためだけに使うので、ここで解放してよい
+    // リフレクションとバイナリを解放
     for (ID3D12ShaderReflection *pReflection : reflections)
     {
         if (pReflection)
@@ -67,12 +69,12 @@ Microsoft::WRL::ComPtr<ID3D12RootSignature> PipelineManager::BuildReflectedRootS
 
     if (!ok)
     {
-        Logger::Error("PipelineManager: リフレクションからのルートシグネチャ生成に失敗: " + key);
+        Logger::Error("PipelineManager: リフレクションからのルートシグネチャ生成に失敗: " + name);
         return nullptr;
     }
 
-    // どのレジスタが何番のルートパラメータになったかを残しておく（不整合の切り分け用）
-    Logger::Info("RootSignature[" + key + "] " + reflected.DescribeLayout());
+    // レジスタとルートパラメータ番号の対応を出力
+    Logger::Info("RootSignature[" + name + "] " + reflected.DescribeLayout());
 
     Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature = reflected.Get();
     reflectedRootSignatures_[key] = std::move(reflected);
@@ -116,53 +118,48 @@ void PipelineManager::Reload()
 
 Microsoft::WRL::ComPtr<ID3D12PipelineState> PipelineManager::GetPipeline(PipelineType type, BlendMode blendMode, ShaderMode shaderMode)
 {
-    // キーを生成して対応するパイプラインを取得
-    std::string key = MakePipelineKey(type, blendMode, shaderMode);
-
-    // 対応するパイプラインが存在するか確認
-    if (pipelines_.find(key) == pipelines_.end())
+    auto it = pipelines_.find(MakePipelineKey(type, blendMode, shaderMode));
+    if (it == pipelines_.end())
     {
-        // パイプラインが見つからない場合は警告を出して、デフォルトを返す
+        // 未登録の場合は Standard/Normal/None を返却
         assert(false && "指定されたパイプラインが存在しません");
-
-        // デフォルトのパイプラインを返す (ここではStandard/Normal/Noneを想定)
         return pipelines_[MakePipelineKey(PipelineType::Standard, BlendMode::Normal, ShaderMode::None)];
     }
-
-    return pipelines_[key];
+    return it->second;
 }
 
 Microsoft::WRL::ComPtr<ID3D12RootSignature> PipelineManager::GetRootSignature(PipelineType type, ShaderMode shaderMode)
 {
-    // キーを生成して対応するルートシグネチャを取得
-    std::string key = MakeRootSignatureKey(type, shaderMode);
-
-    // 対応するルートシグネチャが存在するか確認
-    if (rootSignatures_.find(key) == rootSignatures_.end())
+    auto it = rootSignatures_.find(MakeRootSignatureKey(type, shaderMode));
+    if (it == rootSignatures_.end())
     {
-        // ルートシグネチャが見つからない場合は警告を出して、デフォルトを返す
+        // 未登録の場合は Standard/None を返却
         assert(false && "指定されたルートシグネチャが存在しません");
-
-        // デフォルトのルートシグネチャを返す
         return rootSignatures_[MakeRootSignatureKey(PipelineType::Standard, ShaderMode::None)];
     }
-
-    return rootSignatures_[key];
+    return it->second;
 }
 
 void PipelineManager::DrawCommonSetting(PipelineType type, BlendMode blendMode, ShaderMode shaderMode)
 {
-    // 指定されたタイプのパイプラインとルートシグネチャを取得
-    auto pipeline = GetPipeline(type, blendMode, shaderMode);
-    auto rootSignature = GetRootSignature(type, shaderMode);
+    // パイプライン・ルートシグネチャ・リフレクション情報の組を取得
+    const uint32_t key = MakePipelineKey(type, blendMode, shaderMode);
+    auto it = drawStates_.find(key);
+    if (it == drawStates_.end())
+    {
+        DrawState state;
+        state.pPipeline = GetPipeline(type, blendMode, shaderMode).Get();
+        state.pRootSignature = GetRootSignature(type, shaderMode).Get();
+        state.pReflected = GetReflectedRootSignature(type, shaderMode);
+        it = drawStates_.emplace(key, state).first;
+    }
+    const DrawState &state = it->second;
 
-    // グラフィックスコマンドリストにパイプラインとルートシグネチャを設定
+    // パイプラインとルートシグネチャを設定
     ID3D12GraphicsCommandList *pCommandList = pDxCommon_->GetCommandList().Get();
-    pCommandList->SetPipelineState(pipeline.Get());
-    pCommandList->SetGraphicsRootSignature(rootSignature.Get());
-    // 今バインドしたものを覚えておく。Material や LightGroup のように
-    // 複数のパイプラインから共有される描画コードが、ルートパラメータ番号を引くのに使う
-    pCurrentRootSignature_ = GetReflectedRootSignature(type, shaderMode);
+    pCommandList->SetPipelineState(state.pPipeline);
+    pCommandList->SetGraphicsRootSignature(state.pRootSignature);
+    pCurrentRootSignature_ = state.pReflected;
     if (type == PipelineType::Line3d)
     {
         pCommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
@@ -173,20 +170,15 @@ void PipelineManager::DrawCommonSetting(PipelineType type, BlendMode blendMode, 
     }
 }
 
-// キー文字列を生成するヘルパー関数
-std::string PipelineManager::MakePipelineKey(PipelineType type, BlendMode blendMode, ShaderMode shaderMode) const
+// キーの生成
+uint32_t PipelineManager::MakePipelineKey(PipelineType type, BlendMode blendMode, ShaderMode shaderMode) const
 {
-    return std::format("Pipeline_{}_{}_{}",
-                       static_cast<int>(type),
-                       static_cast<int>(blendMode),
-                       static_cast<int>(shaderMode));
+    return (static_cast<uint32_t>(type) << 16) | (static_cast<uint32_t>(blendMode) << 8) | static_cast<uint32_t>(shaderMode);
 }
 
-std::string PipelineManager::MakeRootSignatureKey(PipelineType type, ShaderMode shaderMode) const
+uint32_t PipelineManager::MakeRootSignatureKey(PipelineType type, ShaderMode shaderMode) const
 {
-    return std::format("RootSignature_{}_{}",
-                       static_cast<int>(type),
-                       static_cast<int>(shaderMode));
+    return (static_cast<uint32_t>(type) << 16) | static_cast<uint32_t>(shaderMode);
 }
 
 Microsoft::WRL::ComPtr<ID3D12PipelineState> PipelineManager::CreateFullScreenPostEffectPipeline(const std::wstring &psPath, Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature, DXGI_FORMAT rtvFormat)
@@ -205,8 +197,7 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> PipelineManager::CreateFullScreenPos
     desc.DepthStencilState.DepthEnable = FALSE;
     desc.DepthStencilState.StencilEnable = FALSE;
     desc.NumRenderTargets = 1;
-    // 書き込み先の実フォーマットと一致させる必要がある。
-    // ポストエフェクトのチェーン内はリニアFP16、バックバッファへの最終合成だけ sRGB。
+    // 書き込み先のフォーマット
     desc.RTVFormats[0] = rtvFormat;
     desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     desc.SampleDesc.Count = 1;

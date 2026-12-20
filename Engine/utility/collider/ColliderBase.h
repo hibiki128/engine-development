@@ -4,9 +4,11 @@
 #include "MyMath.h"
 #include "type/Quaternion.h"
 #include "type/Vector3.h"
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Hagine {
 class ViewProjection;
@@ -50,8 +52,7 @@ inline const char *ColliderTypeName(ColliderType type)
 class CollisionManager;
 
 /// <summary>
-/// 全コライダーの基底クラス
-/// 衝突コールバック、衝突マスク、タグ、描画色などの共通機能を提供する
+/// 全コライダーの基底クラス（衝突コールバック・衝突マスク・タグ・描画色）
 /// </summary>
 class ColliderBase
 {
@@ -158,6 +159,7 @@ class ColliderBase
         if (ColliderTagManager::GetInstance()->HasTag(tag))
         {
             collisionMask_.insert(tag);
+            SetMaskBit(ColliderTagManager::GetInstance()->GetTagId(tag), true);
         }
     }
 
@@ -167,7 +169,10 @@ class ColliderBase
     /// <param name="tag">除去するタグ名</param>
     void RemoveCollisionMask(const std::string &tag)
     {
-        collisionMask_.erase(tag);
+        if (collisionMask_.erase(tag) > 0)
+        {
+            SetMaskBit(ColliderTagManager::GetInstance()->GetTagId(tag), false);
+        }
     }
 
     /// <summary>
@@ -176,6 +181,7 @@ class ColliderBase
     void ClearCollisionMask()
     {
         collisionMask_.clear();
+        maskBits_.clear();
     }
 
     /// <summary>
@@ -194,7 +200,8 @@ class ColliderBase
     /// <returns>bool: 衝突対象なら true</returns>
     bool ShouldCollideWith(const ColliderBase *pOther) const
     {
-        return collisionMask_.find(pOther->GetTag()) != collisionMask_.end();
+        const uint32_t word = pOther->tagId_ / 64;
+        return word < maskBits_.size() && ((maskBits_[word] >> (pOther->tagId_ % 64)) & 1ull) != 0;
     }
 
     /// <summary>
@@ -250,7 +257,7 @@ class ColliderBase
             return;
         }
         name_ = name;
-        // 保存先のファイル名は名前から決まるので、次の保存／読込で作り直させる
+        // 保存先を次の保存・読み込みで再生成
         dataHandler_.reset();
     }
 
@@ -273,7 +280,7 @@ class ColliderBase
     BaseObject *GetOwner()const;
 
     /// <summary>
-    /// 線の色（設定値。保存される）を設定
+    /// 線の色（保存される設定値）を設定
     /// </summary>
     /// <param name="color">設定する色</param>
     void SetColor(const Vector4 &color) { color_ = color; }
@@ -285,9 +292,7 @@ class ColliderBase
     const Vector4 &GetColor() const { return color_; }
 
     /// <summary>
-    /// このフレームに実際に描く色を設定する（CollisionManager が描く直前に決める）。
-    /// 衝突中の赤・タグの色・選択の点滅はここで上書きし、設定値の color_ は書き換えない
-    /// （以前は毎フレーム color_ を白/赤で上書きしていて、窓で変えた色が効かなかった）
+    /// このフレームに描く色を設定（衝突中の赤・タグの色・選択の点滅用、設定値の color_ は不変）
     /// </summary>
     void SetDrawColor(const Vector4 &color) { drawColor_ = color; }
 
@@ -309,8 +314,7 @@ class ColliderBase
     void ResetCollisionFlag() { isCollidingInCurrentFrame_ = false; }
 
     /// <summary>
-    /// コライダー設定を jsons/Collider/&lt;名前&gt;.json へ保存する。
-    /// コライダーの設定はここが唯一の保存場所で、オブジェクトJSONには持たせない
+    /// コライダー設定を jsons/Collider/&lt;名前&gt;.json へ保存（コライダー設定の唯一の保存先）
     /// </summary>
     void SaveToJson();
 
@@ -320,24 +324,19 @@ class ColliderBase
     void LoadFromJson();
 
     /// <summary>
-    /// 今の設定を JSON へ写す（Undo・Play モードのスナップショットと、シーンファイルで使う）。
-    /// ファイルを経由しないので毎フレーム呼んでも構わない
-    /// （SaveToJson は DataHandler ごしにディスクへ書くので、この用途には使えない）。
-    /// シーンの読み込みは Release でも行うので、USE_IMGUI では囲まない
+    /// 現在の設定を JSON へ書き出し（Undo・Play モードのスナップショット・シーンファイル用、ファイル入出力なし）
     /// </summary>
     /// <returns>nlohmann::json: 種別・共通設定・形状ごとの値</returns>
     nlohmann::json CaptureState() const;
 
     /// <summary>
-    /// CaptureState で得た状態を反映する。
-    /// 名前と形状種別は変えられないので、呼び出し側が合う相手へ渡すこと
+    /// CaptureState で得た状態を反映（名前と形状種別は対象外）
     /// </summary>
     /// <param name="state">反映する状態</param>
     void RestoreState(const nlohmann::json &state);
 
-    // 中心座標・回転を外部から取得するための関数オブジェクト
-    std::function<Vector3()> getPositionFunc_;
-    std::function<Quaternion()> getRotationFunc_;
+    std::function<Vector3()> getPositionFunc_;    // 中心座標の取得関数
+    std::function<Quaternion()> getRotationFunc_; // 回転の取得関数
 
     /// <summary>
     /// 中心座標を取得（取得関数が未設定なら原点を返す）
@@ -395,8 +394,7 @@ class ColliderBase
     virtual void LoadShapeFromJson(DataHandler &json) {}
 
     /// <summary>
-    /// 形状ごとの値をスナップショットへ足す（派生クラスで実装）。
-    /// SaveShapeToJson と同じ中身だが、こちらはファイルを経由しない
+    /// 形状ごとの値をスナップショットへ追加（派生クラスで実装、ファイル入出力なし）
     /// </summary>
     /// <param name="shape">書き込み先</param>
     virtual void CaptureShape(nlohmann::json &shape) const {}
@@ -408,11 +406,30 @@ class ColliderBase
     virtual void ApplyShape(const nlohmann::json &shape) {}
 
     /// <summary>
-    /// 保存値のタグを反映する。SetTag と違い未登録のタグでも捨てない
-    /// （タグを登録し切る前にオブジェクトを読み込んでも設定が消えないようにするため）
+    /// 保存値のタグを反映（SetTag と異なり未登録のタグも保持）
     /// </summary>
     /// <param name="tag">反映するタグ名</param>
     void ApplyLoadedTag(const std::string &tag);
+
+    /// <summary>
+    /// 衝突マスクのビットを設定
+    /// </summary>
+    /// <param name="tagId">タグの番号</param>
+    /// <param name="enable">立てるなら true</param>
+    void SetMaskBit(uint32_t tagId, bool enable)
+    {
+        const uint32_t word = tagId / 64;
+        if (word >= maskBits_.size())
+        {
+            if (!enable)
+            {
+                return;
+            }
+            maskBits_.resize(word + 1, 0);
+        }
+        const uint64_t bit = 1ull << (tagId % 64);
+        maskBits_[word] = enable ? (maskBits_[word] | bit) : (maskBits_[word] & ~bit);
+    }
 
     /// ===================================================
     /// protected variables
@@ -421,14 +438,16 @@ class ColliderBase
     std::string name_;                              // 名前
     std::string ownerName_;                         // このコライダーを持つオブジェクト名
     std::string tag_ = "None";                      // 自身のタグ
+    uint32_t tagId_ = ColliderTagManager::GetInstance()->GetTagId("None"); // 自身のタグの番号
     std::unordered_set<std::string> collisionMask_; // 衝突対象タグの集合
+    std::vector<uint64_t> maskBits_;                // 衝突対象タグの番号のビット列
     bool collideWithAll_ = false;                   // タグ無視で全コライダーと判定（デバッグ用）
     bool isEnabled_ = true;                         // 衝突判定の有効フラグ
     bool isVisible_ = true;                         // デバッグ表示の可視フラグ
     bool isCollidingInCurrentFrame_ = false;        // 現フレームの衝突フラグ
 
     Vector4 color_ = {1.0f, 1.0f, 1.0f, 1.0f};     // 線の色（設定値）
-    Vector4 drawColor_ = {1.0f, 1.0f, 1.0f, 1.0f}; // このフレームに描く色（DebugDraw はこちらを使う）
+    Vector4 drawColor_ = {1.0f, 1.0f, 1.0f, 1.0f}; // このフレームに描く色（DebugDraw で使用）
 
     CollisionCallback onCollisionEnter_; // 衝突した瞬間のコールバック
     CollisionCallback onCollision_;      // 衝突継続中のコールバック
