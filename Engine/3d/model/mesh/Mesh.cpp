@@ -94,7 +94,6 @@ void Mesh::InitializeGpuWritable(uint32_t maxVertexCount)
     indexCount_ = capacity;
 
     // 頂点バッファを DEFAULT ヒープ + UAV で作成（状態は暗黙の昇格・減衰）
-
     vertexResource_ = pDxCommon_->CreateBufferResource(sizeof(VertexData) * capacity, true);
     vertexResource_->SetName(L"GpuWritableVertexBuffer");
     vertexBufferView_.BufferLocation = vertexResource_->GetGPUVirtualAddress();
@@ -124,7 +123,6 @@ void Mesh::Rebuild(MeshData &&data)
     if (vertexCount_ > vertexCapacity_ || indexCount_ > indexCapacity_)
     {
         // GPU の完了を待って確保し直し
-
         pDxCommon_->WaitForGPU();
         const uint32_t newVertexCapacity = (std::max)(vertexCount_, vertexCapacity_ * 2);
         const uint32_t newIndexCapacity = (std::max)(indexCount_, indexCapacity_ * 2);

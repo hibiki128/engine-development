@@ -27,7 +27,6 @@ void Material::PrimitiveInitialize(const PrimitiveType &type) {
 
 size_t Material::ComputeDrawSignature() const {
     // 定数バッファへ書き込む値とテクスチャを混ぜ込み（color・enableLighting・environmentCoefficient は除外）
-
     size_t hash = 0;
     auto mix = [&hash](size_t value) {
         // boost::hash_combine と同じ混ぜ方
@@ -61,7 +60,6 @@ void Material::Draw(const Vector4 color, bool lighting) {
 
     materialData_.uvTransform = MakeAffineMatrix({materialData_.uvSize.x, materialData_.uvSize.y, 1.0f}, {0.0f, 0.0f, materialData_.uvRotate}, {materialData_.uvPosition.x, materialData_.uvPosition.y, 0.0f});
     // UV 行列を毎フレーム GPU へ転送
-
     pMaterialDataGPU_->uvTransform = materialData_.uvTransform;
 
     // 法線マッピング関連を毎フレーム反映
@@ -76,7 +74,6 @@ void Material::Draw(const Vector4 color, bool lighting) {
     ID3D12GraphicsCommandList *pCommandList = pDxCommon_->GetCommandList().Get();
 
     // バインド中のルートシグネチャからレジスタ番号で引く
-
     const ShaderRootSignature *rootSignature = PipelineManager::GetInstance()->GetCurrentRootSignature();
     assert(rootSignature && "マテリアルを使うパイプラインのルートシグネチャが未生成です");
 
@@ -129,7 +126,6 @@ MaterialData Material::LoadMaterialTemplateFile(const std::string &directoryPath
             std::string textureFilename;
             s >> textureFilename;
             // images ルートからの相対パスで保持
-
             materialData.textureFilePath = textureFilename;
         }
     }

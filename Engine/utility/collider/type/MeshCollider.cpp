@@ -12,13 +12,17 @@
 namespace Hagine {
 
 namespace {
-/// <summary>三角形の重心を求める</summary>
+/// <summary>
+/// 三角形の重心を算出
+/// </summary>
 Vector3 TriangleCentroid(const Triangle &t)
 {
     return (t.v[0] + t.v[1] + t.v[2]) / 3.0f;
 }
 
-/// <summary>三角形を内包するAABBを求める</summary>
+/// <summary>
+/// 三角形を内包するAABBを算出
+/// </summary>
 AABB TriangleBounds(const Triangle &t)
 {
     AABB b;
@@ -33,7 +37,9 @@ AABB TriangleBounds(const Triangle &t)
     return b;
 }
 
-/// <summary>2つのAABBを内包する最小のAABBを返す</summary>
+/// <summary>
+/// 2つのAABBを内包する最小のAABBを算出
+/// </summary>
 AABB MergeAABB(const AABB &a, const AABB &b)
 {
     AABB r;
@@ -42,7 +48,9 @@ AABB MergeAABB(const AABB &a, const AABB &b)
     return r;
 }
 
-/// <summary>AABB同士が重なっているか</summary>
+/// <summary>
+/// AABB同士の重なり判定
+/// </summary>
 bool AABBOverlap(const AABB &a, const AABB &b)
 {
     return (a.min.x <= b.max.x && a.max.x >= b.min.x) &&
@@ -50,7 +58,34 @@ bool AABBOverlap(const AABB &a, const AABB &b)
            (a.min.z <= b.max.z && a.max.z >= b.min.z);
 }
 
-/// <summary>三角形をワールド空間へ変換する</summary>
+/// <summary>
+/// AABBを行列で変換して内包するAABBを算出
+/// </summary>
+AABB TransformAABB(const AABB &box, const Matrix4x4 &m)
+{
+    AABB out;
+    for (int i = 0; i < 8; ++i)
+    {
+        const Vector3 corner = {
+            (i & 1) ? box.max.x : box.min.x,
+            (i & 2) ? box.max.y : box.min.y,
+            (i & 4) ? box.max.z : box.min.z};
+        const Vector3 p = Transformation(corner, m);
+        if (i == 0)
+        {
+            out.min = p;
+            out.max = p;
+            continue;
+        }
+        out.min = {(std::min)(out.min.x, p.x), (std::min)(out.min.y, p.y), (std::min)(out.min.z, p.z)};
+        out.max = {(std::max)(out.max.x, p.x), (std::max)(out.max.y, p.y), (std::max)(out.max.z, p.z)};
+    }
+    return out;
+}
+
+/// <summary>
+/// 三角形をワールド空間へ変換
+/// </summary>
 Triangle TransformTriangle(const Triangle &tri, const Matrix4x4 &m)
 {
     Triangle out;
@@ -61,7 +96,9 @@ Triangle TransformTriangle(const Triangle &tri, const Matrix4x4 &m)
     return out;
 }
 
-/// <summary>点から三角形上の最近点を求める（Ericson, Real-Time Collision Detection）</summary>
+/// <summary>
+/// 点から三角形上の最近点を算出（Ericson, Real-Time Collision Detection）
+/// </summary>
 Vector3 ClosestPointOnTriangle(const Vector3 &p, const Vector3 &a, const Vector3 &b, const Vector3 &c)
 {
     Vector3 ab = b - a;
@@ -111,7 +148,9 @@ Vector3 ClosestPointOnTriangle(const Vector3 &p, const Vector3 &a, const Vector3
     return a + ab * v + ac * w;
 }
 
-/// <summary>三角形と球の判定 + 押し戻しMTV（球を三角形から押し出す向き）</summary>
+/// <summary>
+/// 三角形と球の判定と押し戻し量の算出（MTV は球を三角形から押し出す向き）
+/// </summary>
 bool TriangleVsSphere(const Triangle &tri, const Vector3 &center, float radius, Vector3 &outMTV)
 {
     Vector3 closest = ClosestPointOnTriangle(center, tri.v[0], tri.v[1], tri.v[2]);
@@ -121,18 +160,17 @@ bool TriangleVsSphere(const Triangle &tri, const Vector3 &center, float radius, 
         return false;
 
     float dist = std::sqrt(distSq);
-    Vector3 dir = (dist > 1e-6f) ? (d / dist) : tri.normal; // 中心が面上なら法線方向へ逃がす
+    Vector3 dir = (dist > 1e-6f) ? (d / dist) : tri.normal; // 中心が面上の場合は法線方向
     outMTV = dir * (radius - dist);
     return true;
 }
 
 /// <summary>
-/// 三角形とボックス（OBB/AABBを一般化）のSAT判定 + 押し戻しMTV
-/// ボックスは中心C・単位軸u[3]・半径extent e[3]で表す。MTVはボックスを三角形から押し出す向き。
+/// 三角形とボックス（中心 C・単位軸 u[3]・半径 e[3]）の SAT 判定と押し戻し量の算出（MTV はボックスを押し出す向き）
 /// </summary>
 bool TriangleVsBox(const Triangle &tri, const Vector3 &C, const Vector3 u[3], const float e[3], Vector3 &outMTV)
 {
-    // ボックス中心を原点とした相対座標へ
+    // ボックス中心を原点とした相対座標へ変換
     Vector3 v[3] = {tri.v[0] - C, tri.v[1] - C, tri.v[2] - C};
     Vector3 f[3] = {v[1] - v[0], v[2] - v[1], v[0] - v[2]};
 
@@ -162,7 +200,7 @@ bool TriangleVsBox(const Triangle &tri, const Vector3 &C, const Vector3 u[3], co
         float triMin = (std::min)({p0, p1, p2});
         float triMax = (std::max)({p0, p1, p2});
 
-        // ボックスの投影半径（中心は原点なので区間は[-r, r]）
+        // ボックスの投影半径（区間は [-r, r]）
         float r = e[0] * std::abs(u[0].Dot(L)) +
                   e[1] * std::abs(u[1].Dot(L)) +
                   e[2] * std::abs(u[2].Dot(L));
@@ -174,7 +212,7 @@ bool TriangleVsBox(const Triangle &tri, const Vector3 &C, const Vector3 u[3], co
         if (pen < minPen)
         {
             minPen = pen;
-            // ボックスを三角形から離す向きを選ぶ（ボックス中心0が三角形中心の反対側へ）
+            // ボックスを三角形から離す向きを選択
             float triCenter = (triMin + triMax) * 0.5f;
             float sign = (triCenter > 0.0f) ? -1.0f : 1.0f;
             bestAxis = L * sign;
@@ -185,7 +223,9 @@ bool TriangleVsBox(const Triangle &tri, const Vector3 &C, const Vector3 u[3], co
     return true;
 }
 
-/// <summary>線分と三角形の交差判定（Möller–Trumbore）。ヒット時は媒介変数 t(0〜1) を返す</summary>
+/// <summary>
+/// 線分と三角形の交差判定（Möller–Trumbore、ヒット時は媒介変数 t を出力）
+/// </summary>
 bool SegmentTriangleParam(const Vector3 &p, const Vector3 &q,
                           const Vector3 &a, const Vector3 &b, const Vector3 &c,
                           float &outT)
@@ -217,7 +257,9 @@ bool SegmentTriangleParam(const Vector3 &p, const Vector3 &q,
     return true;
 }
 
-/// <summary>線分と三角形の交差判定（Möller–Trumbore）</summary>
+/// <summary>
+/// 線分と三角形の交差判定（Möller–Trumbore）
+/// </summary>
 bool SegmentTriangle(const Vector3 &p, const Vector3 &q,
                      const Vector3 &a, const Vector3 &b, const Vector3 &c)
 {
@@ -225,7 +267,9 @@ bool SegmentTriangle(const Vector3 &p, const Vector3 &q,
     return SegmentTriangleParam(p, q, a, b, c, t);
 }
 
-/// <summary>三角形同士の交差判定（辺-面の交差で近似。共面ケースは非対応）</summary>
+/// <summary>
+/// 三角形同士の交差判定（辺と面の交差で近似、共面は非対応）
+/// </summary>
 bool TriangleVsTriangle(const Triangle &A, const Triangle &B)
 {
     if (SegmentTriangle(A.v[0], A.v[1], B.v[0], B.v[1], B.v[2]))
@@ -244,9 +288,7 @@ bool TriangleVsTriangle(const Triangle &A, const Triangle &B)
 }
 
 /// <summary>
-/// 複数三角形のMTVを累積する。
-/// 同一法線方向には最大量までしか押さず（平坦面で過剰補正しない）、
-/// 直交方向は加算する（角での押し戻し）。
+/// 複数三角形の押し戻し量を累積（同じ法線方向は最大量のみ、直交方向は加算）
 /// </summary>
 void AccumulateMTV(Vector3 &sum, const Vector3 &mtv)
 {
@@ -259,14 +301,18 @@ void AccumulateMTV(Vector3 &sum, const Vector3 &mtv)
         sum += dir * (pen - already);
 }
 
-/// <summary>球のワールドAABBを求める</summary>
+/// <summary>
+/// 球のワールドAABBを算出
+/// </summary>
 AABB SphereWorldBounds(const Sphere &s)
 {
     Vector3 r = {s.radius, s.radius, s.radius};
     return {s.center - r, s.center + r};
 }
 
-/// <summary>OBBのワールドAABBを求める</summary>
+/// <summary>
+/// OBBのワールドAABBを算出
+/// </summary>
 AABB OBBWorldBounds(const OBB &obb)
 {
     Vector3 c = obb.scaleCenterRotated;
@@ -277,7 +323,9 @@ AABB OBBWorldBounds(const OBB &obb)
     return {c - ext, c + ext};
 }
 
-/// <summary>エッジの重複排除キー（端点を量子化し順不同で正規化）</summary>
+/// <summary>
+/// エッジの重複排除キー（端点を量子化し順不同で正規化）
+/// </summary>
 struct EdgeKey
 {
     int64_t a[3];
@@ -308,7 +356,9 @@ struct EdgeKeyHash
     }
 };
 
-/// <summary>2点から順不同・量子化済みのエッジキーを作る（共有エッジを同一視）</summary>
+/// <summary>
+/// 2点から順不同・量子化済みのエッジキーを作成（共有エッジを同一視）
+/// </summary>
 EdgeKey MakeEdgeKey(const Vector3 &p, const Vector3 &q)
 {
     const float inv = 1.0f / 1e-4f; // 0.1mm グリッドへ量子化
@@ -321,7 +371,7 @@ EdgeKey MakeEdgeKey(const Vector3 &p, const Vector3 &q)
         static_cast<int64_t>(std::llround(q.y * inv)),
         static_cast<int64_t>(std::llround(q.z * inv))};
 
-    // 辞書順で小さい方を a に揃え、順不同で一意化する
+    // 辞書順で小さい方を a に揃えて一意化
     bool pFirst = std::lexicographical_compare(pk, pk + 3, qk, qk + 3);
     EdgeKey k;
     const int64_t *lo = pFirst ? pk : qk;
@@ -382,10 +432,9 @@ void MeshCollider::BuildFromTriangles(const std::vector<Triangle> &localTriangle
     triangles_ = localTriangles;
     BuildBVH();
     BuildEdges();
-    ReleaseWireframeBatch(); // 次の描画で新しいエッジからバッチを作り直させる
+    ReleaseWireframeBatch(); // 次の描画でバッチを作り直し
 
-    // Mesh×Mesh押し戻し用のローカル・バウンディング球を算出する。
-    // 中心はローカルAABBの中点、半径は中心から最も遠い頂点までの距離。
+    // Mesh×Mesh 押し戻し用のローカル境界球を算出（中心はローカルAABBの中点）
     if (triangles_.empty())
     {
         localBoundingCenter_ = {0.0f, 0.0f, 0.0f};
@@ -408,8 +457,7 @@ void MeshCollider::BuildFromTriangles(const std::vector<Triangle> &localTriangle
         localBoundingRadius_ = std::sqrt(maxDistSq);
     }
 
-    // 生成直後（最初の更新前）に描画・判定されても正しい行列を使えるよう、
-    // ここでワールド行列キャッシュを一度確定させておく。
+    // ワールド行列のキャッシュを確定
     UpdateWorldTransform();
 }
 
@@ -419,7 +467,7 @@ void MeshCollider::BuildEdges()
     if (triangles_.empty())
         return;
 
-    // 共有エッジ（隣接三角形が共有する辺）は1本にまとめ、描画本数を約半分にする
+    // 共有エッジを1本にまとめる
     std::unordered_set<EdgeKey, EdgeKeyHash> seen;
     seen.reserve(triangles_.size() * 3);
     localEdges_.reserve(triangles_.size() * 3);
@@ -452,7 +500,7 @@ int MeshCollider::BuildNode(int start, int count, int depth)
 {
     BVHNode node;
 
-    // この範囲の三角形を内包する境界を計算
+    // この範囲の三角形を内包する境界を算出
     AABB bounds = TriangleBounds(triangles_[start]);
     for (int i = 1; i < count; ++i)
         bounds = MergeAABB(bounds, TriangleBounds(triangles_[start + i]));
@@ -505,9 +553,9 @@ int MeshCollider::BuildNode(int start, int count, int depth)
 
     int leftCount = mid - start;
     if (leftCount == 0 || leftCount == count)
-        return makeLeaf(); // 分割が退化した場合は葉にする
+        return makeLeaf(); // 分割が退化した場合は葉ノード
 
-    // 再帰前にノードスロットを確保（vector再確保があってもインデックスは安定）
+    // 再帰前にノードスロットを確保
     int idx = static_cast<int>(nodes_.size());
     nodes_.push_back(node);
     int l = BuildNode(start, leftCount, depth + 1);
@@ -549,7 +597,7 @@ void MeshCollider::QueryCandidates(const AABB &localBounds, std::vector<int> &ou
 
 AABB MeshCollider::WorldBoundsToLocal(const AABB &w) const
 {
-    // ワールド境界の8隅を逆行列でローカルへ変換し、AABBを取り直す（保守的）
+    // ワールド境界の8隅をローカルへ変換して AABB を再計算
     std::array<Vector3, 8> corners = {
         Vector3{w.min.x, w.min.y, w.min.z},
         Vector3{w.max.x, w.min.y, w.min.z},
@@ -595,8 +643,7 @@ void MeshCollider::EnsureWireframeBatch()
         return;
     }
 
-    // ローカル座標のまま白（=tintがそのまま色になる）でGPUへ常駐させる。
-    // 地形のように数万本になるメッシュでも、以降のCPUコストはドロー1回ぶんだけになる。
+    // ローカル座標のまま白で GPU へ常駐
     std::vector<LineVertex> vertices;
     vertices.reserve(localEdges_.size() * 2);
     constexpr uint32_t kWhite = 0xFFFFFFFFu;
@@ -629,15 +676,14 @@ void MeshCollider::DebugDraw(const ViewProjection &viewProjection)
 
     LineRenderer *pLine = LineRenderer::GetInstance();
 
-    // 画面外なら描画予約自体を省く
+    // 画面外は描画予約を省略
     const Vector3 worldCenter = Transformation(localBoundingCenter_, cachedWorld_);
     if (!pLine->IsSphereVisible(worldCenter, localBoundingRadius_ * cachedScale_))
         return;
 
     if (pLine->IsCapturing())
     {
-        // 取り出し中（シーン窓に重ねて強調する）は静的バッチが使えないので辺を直接渡す。
-        // 地形のような巨大なメッシュで重くならないよう、多すぎる分は間引く
+        // 取り出し中は辺を直接描画（多すぎる分は間引き）
         constexpr size_t kMaxCapturedEdges = 4096;
         const size_t stride = (std::max)(localEdges_.size() / kMaxCapturedEdges, static_cast<size_t>(1));
         const uint32_t packed = PackLineColor(drawColor_);
@@ -648,7 +694,7 @@ void MeshCollider::DebugDraw(const ViewProjection &viewProjection)
         return;
     }
 
-    // 頂点は白なので tint がそのまま線の色になる（当たり判定の色変化に追従する）
+    // tint を線の色として設定
     pLine->SubmitBatch(wireframeBatch_, cachedWorld_, drawColor_);
 }
 
@@ -666,7 +712,7 @@ void MeshCollider::LoadShapeFromJson(DataHandler &json)
 
 void MeshCollider::CaptureShape(nlohmann::json &shape) const
 {
-    // 三角形とBVHはモデルから組み直せるので積まない（毎フレーム比較する状態なので軽さを優先）
+    // 三角形と BVH は対象外（モデルから再構築）
     shape["sourceModelPath"] = sourceModelPath_;
     shape["wireframeVisible"] = isWireframeVisible_;
 }
@@ -746,16 +792,27 @@ bool MeshCollider::Intersect(const AABB &aabb) const
 
 bool MeshCollider::Intersect(const MeshCollider &other) const
 {
-    if (triangles_.empty() || other.triangles_.empty())
+    if (triangles_.empty() || other.triangles_.empty() || rootNode_ < 0 || other.rootNode_ < 0)
         return false;
 
-    // 自分の各三角形（ワールド）を相手BVHで絞り込み、三角形同士で判定
-    for (const auto &localTri : triangles_)
+    // ワールドの境界が重ならない場合は判定なし
+    const AABB selfWorldBounds = TransformAABB(nodes_[rootNode_].bounds, cachedWorld_);
+    const AABB otherWorldBounds = TransformAABB(other.nodes_[other.rootNode_].bounds, other.cachedWorld_);
+    if (!AABBOverlap(selfWorldBounds, otherWorldBounds))
+        return false;
+
+    // 相手の境界と重なる自分の三角形を抽出
+    std::vector<int> selfCandidates;
+    QueryCandidates(WorldBoundsToLocal(otherWorldBounds), selfCandidates);
+
+    // 抽出した三角形を相手の BVH で絞り込み、三角形同士で判定
+    std::vector<int> candidates;
+    for (int i : selfCandidates)
     {
-        Triangle wt = TransformTriangle(localTri, cachedWorld_);
+        Triangle wt = TransformTriangle(triangles_[i], cachedWorld_);
         AABB worldBounds = TriangleBounds(wt);
 
-        std::vector<int> candidates;
+        candidates.clear();
         other.QueryCandidates(other.WorldBoundsToLocal(worldBounds), candidates);
 
         for (int j : candidates)
@@ -858,7 +915,7 @@ bool MeshCollider::Raycast(const Vector3 &origin, const Vector3 &direction, floa
         return false;
     Vector3 dirN = direction / dirLen;
 
-    // ワールドの線分をローカルへ変換（アフィン変換なので媒介変数 t は保存される）
+    // ワールドの線分をローカルへ変換（媒介変数 t は不変）
     Vector3 p = Transformation(origin, cachedInverse_);
     Vector3 q = Transformation(origin + dirN * maxDistance, cachedInverse_);
 
@@ -887,7 +944,7 @@ bool MeshCollider::Raycast(const Vector3 &origin, const Vector3 &direction, floa
     outDistance = bestT * maxDistance;
     Vector3 n = TransformNormal(bestNormal, cachedWorld_).Normalize();
     if (n.Dot(dirN) > 0.0f)
-        n = -n; // レイと向かい合う側の法線を返す
+        n = -n; // レイと向かい合う側の法線
     outNormal = n;
     return true;
 }
