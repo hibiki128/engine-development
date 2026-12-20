@@ -27,7 +27,7 @@ void MakeTangents(const Vector3 &normal, Vector3 &outTangent1, Vector3 &outTange
     outTangent2 = normal.Cross(outTangent1);
 }
 
-// ワールド行列はクォータニオンの共役回転として作用するため、ワールド角速度の回転は右から逆回転を合成
+// ワールド角速度で回転（ワールド行列の共役回転に合わせて右から逆回転を合成）
 Quaternion RotateByAngularVelocity(const Quaternion &rotation, const Vector3 &angularVelocity, float deltaTime) {
     const float angularSpeed = angularVelocity.Length();
     if (angularSpeed * deltaTime <= 1e-7f) {
@@ -255,7 +255,9 @@ void BuildEdgeContact(const Box &a, const Box &b, int edgeA, int edgeB, const Ve
     out.points[0].feature = 0x40000000u | static_cast<uint32_t>(edgeA * 3 + edgeB);
 }
 
-bool CollideBoxes(const Box &a, const Box &b, ContactManifold &out) {
+// 箱同士の接触点を生成（分離軸がある場合は outSeparated を true）
+bool CollideBoxes(const Box &a, const Box &b, ContactManifold &out, bool &outSeparated) {
+    outSeparated = true;
     const Vector3 d = a.center - b.center;
 
     float faceOverlapA = FLT_MAX;
@@ -305,6 +307,8 @@ bool CollideBoxes(const Box &a, const Box &b, ContactManifold &out) {
             }
         }
     }
+
+    outSeparated = false;
 
     // 面軸を優先（ばたつき防止）
     constexpr float kRelativeTolerance = 0.95f;
@@ -375,7 +379,6 @@ void PhysicsWorld::Reset() {
     bodies_.clear();
     contacts_.clear();
     manifolds_.clear();
-    bodyIndex_.clear();
     records_.clear();
     impulseCache_.clear();
     discontinuity_ = true;
@@ -434,9 +437,7 @@ void PhysicsWorld::Step(const std::unordered_map<std::string, BaseObject *> &obj
 }
 
 void PhysicsWorld::BuildBodies(const std::unordered_map<std::string, BaseObject *> &objects, float frameTime) {
-    bodies_.clear();
-    bodyIndex_.clear();
-
+    size_t bodyCount = 0;
     for (const auto &[name, pObject] : objects) {
         if (!pObject || !pObject->transform_ || !pObject->GetIsAlive()) {
             continue;
@@ -444,7 +445,16 @@ void PhysicsWorld::BuildBodies(const std::unordered_map<std::string, BaseObject 
         BaseObject::RigidBodyParams &rigidBody = pObject->rigidBody_;
         const bool dynamic = rigidBody.enabled && rigidBody.enableRotation && pObject->GetParent() == nullptr;
 
-        Body body;
+        // 確保済みの領域を再利用
+        if (bodyCount == bodies_.size()) {
+            bodies_.emplace_back();
+        }
+        Body &body = bodies_[bodyCount];
+        std::vector<ColliderBase *> colliders = std::move(body.colliders);
+        colliders.clear();
+        body = Body{};
+        body.colliders = std::move(colliders);
+
         body.pObject = pObject;
         body.dynamic = dynamic;
         body.friction = rigidBody.friction;
@@ -544,12 +554,12 @@ void PhysicsWorld::BuildBodies(const std::unordered_map<std::string, BaseObject 
             }
         }
 
-        bodyIndex_[pObject] = static_cast<int>(bodies_.size());
-        bodies_.push_back(std::move(body));
+        ++bodyCount;
     }
+    bodies_.resize(bodyCount);
 }
 
-void PhysicsWorld::ComputeMassProperties(Body &body) const {
+void PhysicsWorld::ComputeMassProperties(Body &body) {
     BaseObject *pObject = body.pObject;
     const float mass = pObject->rigidBody_.mass;
     const Vector3 origin = pObject->GetWorldPosition();
@@ -558,20 +568,14 @@ void PhysicsWorld::ComputeMassProperties(Body &body) const {
     body.centerOfMass = origin;
 
     // 質量を持つ形状（OBB・球・AABB）
-    struct Part {
-        Vector3 center;
-        Vector3 axes[3];
-        Vector3 moments; // 単位質量あたりの主慣性モーメント
-        float volume;
-    };
-    Part parts[16];
-    int partCount = 0;
+    constexpr size_t kMaxParts = 16;
+    massParts_.clear();
     float totalVolume = 0.0f;
     for (ColliderBase *pCollider : body.colliders) {
-        if (partCount >= 16) {
+        if (massParts_.size() >= kMaxParts) {
             break;
         }
-        Part part{};
+        MassPart part{};
         part.axes[0] = {1.0f, 0.0f, 0.0f};
         part.axes[1] = {0.0f, 1.0f, 0.0f};
         part.axes[2] = {0.0f, 0.0f, 1.0f};
@@ -615,23 +619,22 @@ void PhysicsWorld::ComputeMassProperties(Body &body) const {
             continue;
         }
         totalVolume += part.volume;
-        parts[partCount++] = part;
+        massParts_.push_back(part);
     }
-    if (partCount == 0 || mass <= 1e-4f) {
+    if (massParts_.empty() || mass <= 1e-4f) {
         return;
     }
 
     // 体積比で質量を分配した重心
     Vector3 center{};
-    for (int i = 0; i < partCount; ++i) {
-        center += parts[i].center * (parts[i].volume / totalVolume);
+    for (const MassPart &part : massParts_) {
+        center += part.center * (part.volume / totalVolume);
     }
     body.centerOfMass = center;
 
     // 平行軸の定理で合成した慣性テンソル
     Matrix3 inertia;
-    for (int p = 0; p < partCount; ++p) {
-        const Part &part = parts[p];
+    for (const MassPart &part : massParts_) {
         const float partMass = mass * part.volume / totalVolume;
         const float moments[3] = {part.moments.x, part.moments.y, part.moments.z};
         for (int k = 0; k < 3; ++k) {
@@ -750,8 +753,13 @@ bool PhysicsWorld::CollideColliders(ColliderBase *a, ColliderBase *b, ContactMan
     if (a->GetType() == ColliderType::OBB && b->GetType() == ColliderType::OBB) {
         const Box boxA = ToBox(static_cast<OBBCollider *>(a)->GetOBB());
         const Box boxB = ToBox(static_cast<OBBCollider *>(b)->GetOBB());
-        if (CollideBoxes(boxA, boxB, outManifold)) {
+        bool separated = false;
+        if (CollideBoxes(boxA, boxB, outManifold, separated)) {
             return true;
+        }
+        // 分離軸のある組は接触なし
+        if (separated) {
+            return false;
         }
     }
     return CollisionManager::GetInstance()->ComputeContactManifold(a, b, outManifold);
@@ -967,17 +975,24 @@ bool PhysicsWorld::IsMoving(const Body &body) const {
 
 void PhysicsWorld::UpdateSleepAndRecords(float frameTime) {
     const int bodyCount = static_cast<int>(bodies_.size());
-    std::vector<BodyRecord> records(bodyCount);
+    ++stepStamp_;
 
     // 静止時間の更新
+    stepRecords_.resize(bodyCount);
     for (int i = 0; i < bodyCount; ++i) {
         Body &body = bodies_[i];
         BaseObject *pObject = body.pObject;
-        BodyRecord &record = records[i];
-        if (const auto it = records_.find(pObject); it != records_.end() && it->second.name == pObject->GetName()) {
-            record = it->second;
+        const auto [it, inserted] = records_.try_emplace(pObject);
+        BodyRecord &record = it->second;
+        // 別の物体の記録は破棄
+        if (!inserted && record.name != pObject->GetName()) {
+            record = BodyRecord{};
         }
-        record.name = pObject->GetName();
+        if (record.name != pObject->GetName()) {
+            record.name = pObject->GetName();
+        }
+        record.stamp = stepStamp_;
+        stepRecords_[i] = &record;
         if (IsSimulated(body)) {
             const bool slow = body.linearVelocity.Length() < settings_.sleepLinearSpeed &&
                               body.angularVelocity.Length() < settings_.sleepAngularSpeed;
@@ -986,34 +1001,32 @@ void PhysicsWorld::UpdateSleepAndRecords(float frameTime) {
     }
 
     // 接触でつながった剛体の組（アイランド）単位でスリープ
-    std::vector<int> parent(bodyCount);
+    islandParents_.resize(bodyCount);
     for (int i = 0; i < bodyCount; ++i) {
-        parent[i] = i;
+        islandParents_[i] = i;
     }
-    std::function<int(int)> findRoot = [&](int i) { return parent[i] == i ? i : (parent[i] = findRoot(parent[i])); };
     for (const ContactConstraint &c : contacts_) {
         if (IsSimulated(bodies_[c.bodyA]) && IsSimulated(bodies_[c.bodyB])) {
-            parent[findRoot(c.bodyA)] = findRoot(c.bodyB);
+            const int rootB = FindIslandRoot(c.bodyB);
+            islandParents_[FindIslandRoot(c.bodyA)] = rootB;
         }
     }
-    std::vector<char> islandReady(bodyCount, 1);
+    islandReady_.assign(bodyCount, 1);
     for (int i = 0; i < bodyCount; ++i) {
-        if (IsSimulated(bodies_[i]) && records[i].sleepTimer < settings_.sleepTime) {
-            islandReady[findRoot(i)] = 0;
+        if (IsSimulated(bodies_[i]) && stepRecords_[i]->sleepTimer < settings_.sleepTime) {
+            islandReady_[FindIslandRoot(i)] = 0;
         }
     }
     for (int i = 0; i < bodyCount; ++i) {
-        if (IsSimulated(bodies_[i]) && settings_.enableSleep && islandReady[findRoot(i)]) {
+        if (IsSimulated(bodies_[i]) && settings_.enableSleep && islandReady_[FindIslandRoot(i)]) {
             bodies_[i].sleeping = true;
         }
     }
 
-    std::unordered_map<const BaseObject *, BodyRecord> nextRecords;
-    nextRecords.reserve(bodies_.size());
     for (int i = 0; i < bodyCount; ++i) {
         Body &body = bodies_[i];
         BaseObject *pObject = body.pObject;
-        BodyRecord &record = records[i];
+        BodyRecord &record = *stepRecords_[i];
 
         if (body.dynamic) {
             if (body.sleeping) {
@@ -1027,9 +1040,24 @@ void PhysicsWorld::UpdateSleepAndRecords(float frameTime) {
 
         record.position = pObject->GetWorldPosition();
         record.rotation = pObject->GetWorldRotation();
-        nextRecords[pObject] = record;
     }
-    records_ = std::move(nextRecords);
+
+    // 今回の物体以外の記録を破棄
+    std::erase_if(records_, [this](const auto &entry) { return entry.second.stamp != stepStamp_; });
+}
+
+int PhysicsWorld::FindIslandRoot(int index) {
+    int root = index;
+    while (islandParents_[root] != root) {
+        root = islandParents_[root];
+    }
+    // 経路を圧縮
+    while (islandParents_[index] != root) {
+        const int next = islandParents_[index];
+        islandParents_[index] = root;
+        index = next;
+    }
+    return root;
 }
 
 #ifdef USE_IMGUI

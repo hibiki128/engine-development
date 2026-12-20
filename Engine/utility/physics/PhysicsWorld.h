@@ -94,9 +94,16 @@ class PhysicsWorld
     /// </summary>
     struct Matrix3
     {
-        float m[3][3] = {};
+        float m[3][3] = {}; // 行列の要素
 
+        /// <summary>
+        /// ベクトルとの積
+        /// </summary>
         Vector3 operator*(const Vector3 &v) const;
+
+        /// <summary>
+        /// 逆行列の算出（特異な場合は零行列）
+        /// </summary>
         Matrix3 Inverse() const;
     };
 
@@ -105,25 +112,25 @@ class PhysicsWorld
     /// </summary>
     struct Body
     {
-        BaseObject *pObject = nullptr;
-        bool dynamic = false;              // 剛体として解くか
-        bool sleeping = false;             // スリープ中か
-        bool moved = false;                // 静的物体が今フレーム動いたか
-        bool interpolate = false;          // サブステップ間で姿勢を補間するか（動いた静的物体）
-        Vector3 startPosition{};           // 補間開始位置（前フレーム）
-        Vector3 endPosition{};             // 補間終了位置（今フレーム）
-        Quaternion startRotation{};        // 補間開始回転
-        Quaternion endRotation{};          // 補間終了回転
-        float inverseMass = 0.0f;          // 質量の逆数
-        Matrix3 inverseInertia;            // ワールド空間の逆慣性テンソル
-        Vector3 centerOfMass{};            // 重心（ワールド）
-        Vector3 linearVelocity{};          // 重心速度（静的物体は推定値）
-        Vector3 angularVelocity{};         // 角速度（静的物体は推定値）
-        float friction = 0.3f;             // 摩擦係数
-        float restitution = 0.0f;          // 反発係数
-        std::vector<ColliderBase *> colliders;
-        Vector3 boundsCenter{};            // 全コライダーを含む球の中心
-        float boundingRadius = 0.0f;       // 全コライダーを含む球の半径
+        BaseObject *pObject = nullptr;         // 対象のオブジェクト
+        bool dynamic = false;                  // 剛体として解くか
+        bool sleeping = false;                 // スリープ中か
+        bool moved = false;                    // 静的物体が今フレーム動いたか
+        bool interpolate = false;              // サブステップ間で姿勢を補間するか（動いた静的物体）
+        Vector3 startPosition{};               // 補間開始位置（前フレーム）
+        Vector3 endPosition{};                 // 補間終了位置（今フレーム）
+        Quaternion startRotation{};            // 補間開始回転
+        Quaternion endRotation{};              // 補間終了回転
+        float inverseMass = 0.0f;              // 質量の逆数
+        Matrix3 inverseInertia;                // ワールド空間の逆慣性テンソル
+        Vector3 centerOfMass{};                // 重心（ワールド）
+        Vector3 linearVelocity{};              // 重心速度（静的物体は推定値）
+        Vector3 angularVelocity{};             // 角速度（静的物体は推定値）
+        float friction = 0.3f;                 // 摩擦係数
+        float restitution = 0.0f;              // 反発係数
+        std::vector<ColliderBase *> colliders; // 有効なコライダー
+        Vector3 boundsCenter{};                // 全コライダーを含む球の中心
+        float boundingRadius = 0.0f;           // 全コライダーを含む球の半径
     };
 
     /// <summary>
@@ -131,10 +138,10 @@ class PhysicsWorld
     /// </summary>
     struct ManifoldRecord
     {
-        int bodyA = -1;
-        int bodyB = -1;
-        ColliderBase *pColliderA = nullptr;
-        ColliderBase *pColliderB = nullptr;
+        int bodyA = -1;                     // 物体 A の番号
+        int bodyB = -1;                     // 物体 B の番号
+        ColliderBase *pColliderA = nullptr; // A のコライダー
+        ColliderBase *pColliderB = nullptr; // B のコライダー
     };
 
     /// <summary>
@@ -142,23 +149,23 @@ class PhysicsWorld
     /// </summary>
     struct ContactConstraint
     {
-        int bodyA = -1;
-        int bodyB = -1;
-        uint64_t key = 0;
-        Vector3 normal{};   // A を B から押し出す向き
-        Vector3 tangent1{};
-        Vector3 tangent2{};
-        Vector3 rA{};
-        Vector3 rB{};
-        float depth = 0.0f;
-        float normalMass = 0.0f;
-        float tangentMass1 = 0.0f;
-        float tangentMass2 = 0.0f;
-        float targetSpeed = 0.0f;
-        float friction = 0.0f;
-        float normalImpulse = 0.0f;
-        float tangentImpulse1 = 0.0f;
-        float tangentImpulse2 = 0.0f;
+        int bodyA = -1;               // 物体 A の番号
+        int bodyB = -1;               // 物体 B の番号
+        uint64_t key = 0;             // ウォームスタート用のキー
+        Vector3 normal{};             // A を B から押し出す向き
+        Vector3 tangent1{};           // 接線1
+        Vector3 tangent2{};           // 接線2
+        Vector3 rA{};                 // A の重心から接触点
+        Vector3 rB{};                 // B の重心から接触点
+        float depth = 0.0f;           // めり込み量
+        float normalMass = 0.0f;      // 法線方向の有効質量
+        float tangentMass1 = 0.0f;    // 接線1方向の有効質量
+        float tangentMass2 = 0.0f;    // 接線2方向の有効質量
+        float targetSpeed = 0.0f;     // 目標の法線速度（反発）
+        float friction = 0.0f;        // 摩擦係数
+        float normalImpulse = 0.0f;   // 法線方向の累積インパルス
+        float tangentImpulse1 = 0.0f; // 接線1方向の累積インパルス
+        float tangentImpulse2 = 0.0f; // 接線2方向の累積インパルス
     };
 
     /// <summary>
@@ -166,8 +173,8 @@ class PhysicsWorld
     /// </summary>
     struct CachedImpulse
     {
-        float normal = 0.0f;
-        Vector3 tangent{}; // 接線方向インパルス（ワールド）
+        float normal = 0.0f; // 法線方向インパルス
+        Vector3 tangent{};   // 接線方向インパルス（ワールド）
     };
 
     /// <summary>
@@ -175,11 +182,23 @@ class PhysicsWorld
     /// </summary>
     struct BodyRecord
     {
-        std::string name;
-        Vector3 position{};             // 前ステップ終了時のワールド位置
-        Quaternion rotation{};          // 前ステップ終了時のワールド回転
-        bool sleeping = false;
-        float sleepTimer = 0.0f;
+        std::string name;        // オブジェクト名（別の物体との取り違え防止）
+        Vector3 position{};      // 前ステップ終了時のワールド位置
+        Quaternion rotation{};   // 前ステップ終了時のワールド回転
+        bool sleeping = false;   // スリープ中か
+        float sleepTimer = 0.0f; // 静止の継続秒数
+        uint32_t stamp = 0;      // 最後に更新したステップの番号
+    };
+
+    /// <summary>
+    /// 質量を持つ形状1つ分の情報
+    /// </summary>
+    struct MassPart
+    {
+        Vector3 center;      // 中心（ワールド）
+        Vector3 axes[3];     // 主軸
+        Vector3 moments;     // 単位質量あたりの主慣性モーメント
+        float volume = 0.0f; // 体積
     };
 
     /// <summary>
@@ -190,7 +209,7 @@ class PhysicsWorld
     /// <summary>
     /// 剛体の重心と慣性テンソルを算出
     /// </summary>
-    void ComputeMassProperties(Body &body) const;
+    void ComputeMassProperties(Body &body);
 
     /// <summary>
     /// 1サブステップ分のシミュレーション
@@ -264,14 +283,23 @@ class PhysicsWorld
     /// </summary>
     void UpdateSleepAndRecords(float frameTime);
 
-    PhysicsSettings settings_;
-    std::vector<Body> bodies_;
-    std::vector<ContactConstraint> contacts_;
-    std::vector<ManifoldRecord> manifolds_;
-    std::unordered_map<BaseObject *, int> bodyIndex_;
-    std::unordered_map<const BaseObject *, BodyRecord> records_;
-    std::unordered_map<uint64_t, CachedImpulse> impulseCache_;
-    bool discontinuity_ = true;
+    /// <summary>
+    /// アイランドの根の番号を取得（経路を圧縮）
+    /// </summary>
+    int FindIslandRoot(int index);
+
+    PhysicsSettings settings_;                                   // シミュレーション設定
+    std::vector<Body> bodies_;                                   // 今フレームの物体
+    std::vector<ContactConstraint> contacts_;                    // 接触点の拘束
+    std::vector<ManifoldRecord> manifolds_;                      // 接触したコライダーの組
+    std::unordered_map<const BaseObject *, BodyRecord> records_; // 物体ごとの前ステップの情報
+    std::unordered_map<uint64_t, CachedImpulse> impulseCache_;   // 接触インパルスのキャッシュ
+    std::vector<MassPart> massParts_;                            // 質量計算の作業領域
+    std::vector<BodyRecord *> stepRecords_;                      // 物体ごとの記録の作業領域
+    std::vector<int> islandParents_;                             // アイランドの親の番号
+    std::vector<char> islandReady_;                              // アイランドごとのスリープ可否
+    uint32_t stepStamp_ = 0;                                     // ステップの通し番号
+    bool discontinuity_ = true;                                  // 時間の連続性が途切れたか
 };
 
 } // namespace Hagine

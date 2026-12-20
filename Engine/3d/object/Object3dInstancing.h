@@ -15,8 +15,7 @@ class DirectXCommon;
 class WorldTransform;
 
 /// <summary>
-/// GPUへ送るインスタンス1個ぶんのデータ
-/// Object3dInstanced.VS.hlsl / ShadowMapInstanced.VS.hlsl の ObjectInstanceData と一致させること
+/// GPU へ送るインスタンス1個分のデータ（Object3dInstanced.VS.hlsl / ShadowMapInstanced.VS.hlsl の ObjectInstanceData と同じ並び）
 /// </summary>
 struct ObjectInstanceData
 {
@@ -24,39 +23,25 @@ struct ObjectInstanceData
     Matrix4x4 world;                 // ワールド行列
     Matrix4x4 worldInverseTranspose; // ワールド逆転置行列（法線用）
     Matrix4x4 lightWVP;              // ライト空間のWVP行列（シャドウ用）
-    Vector4 color;                   // 個体ごとの色（マテリアル色に乗算される）
+    Vector4 color;                   // 個体ごとの色（マテリアル色に乗算）
 };
 static_assert(sizeof(ObjectInstanceData) == 272, "ObjectInstanceData は272B。HLSL の ObjectInstanceData と一致させること");
 
 /// <summary>
-/// 同じモデルを参照するオブジェクトを1回の描画にまとめるインスタンシング描画のバッチャ
-///
-/// BaseObjectManager::Draw が Begin() 〜 Flush() で囲み、その間の BaseObject::Draw が
-/// TrySubmit() で積む。まとめられなかったものは従来どおり1体ずつ描く。
-/// 影パス / G-Buffer パス / 前方描画のどれで呼ばれたかは Flush() 時に判定するので、
-/// 呼び出し側はパスを意識しなくてよい。
+/// 同じモデルを参照するオブジェクトを1回の描画にまとめるインスタンシング描画のバッチャ（Begin〜Flush の間の BaseObject::Draw が対象）
 /// </summary>
 class Object3dInstancing
 {
   private:
-    /// ===================================================
-    /// private method
-    /// ===================================================
-
     Object3dInstancing() = default;
     ~Object3dInstancing() = default;
     Object3dInstancing(Object3dInstancing &) = delete;
     Object3dInstancing &operator=(Object3dInstancing &) = delete;
 
   public:
-    /// ===================================================
-    /// public method
-    /// ===================================================
-
     /// <summary>
-    /// インスタンスを取得
+    /// インスタンスの取得
     /// </summary>
-    /// <returns>Object3dInstancing*: シングルトンインスタンス</returns>
     static Object3dInstancing *GetInstance()
     {
         static Object3dInstancing instance;
@@ -69,92 +54,134 @@ class Object3dInstancing
     void Finalize();
 
     /// <summary>
-    /// フレーム先頭で1回だけ呼ぶ（インスタンスバッファの書き込み位置を先頭へ戻す）。
-    /// 影パス / G-Buffer パス / 前方描画で内容が違うため、1フレーム内では同じ領域を
-    /// 二度使わない（後のパスの書き込みで前のパスの描画内容が化けるのを防ぐ）。
+    /// フレーム先頭の処理（インスタンスバッファの書き込み位置を先頭へ戻す）
     /// </summary>
     void BeginFrame();
 
     /// <summary>
-    /// 収集開始（このパスぶんのバッチをリセットする）
+    /// 収集の開始（このパスのバッチをリセット）
     /// </summary>
     void Begin();
 
     /// <summary>
-    /// 描画対象をバッチへ積む。積めなかった場合は呼び出し側が従来どおり描画すること。
+    /// 描画対象をバッチへ追加（追加できない場合は呼び出し側で通常描画）
     /// </summary>
-    /// <param name="pObject3d">対象のObject3d</param>
+    /// <param name="pObject3d">対象の Object3d</param>
     /// <param name="worldTransform">ワールド変換（描画用オフセット適用後の値）</param>
     /// <param name="viewProjection">ビュープロジェクション</param>
     /// <param name="reflect">反射有効フラグ</param>
     /// <param name="lighting">ライティング有効フラグ</param>
-    /// <returns>bool: 積めたら true（呼び出し側は描画しない）</returns>
+    /// <returns>追加できたら true</returns>
     bool TrySubmit(Object3d *pObject3d, const WorldTransform &worldTransform,
                    const ViewProjection &viewProjection, bool reflect, bool lighting);
 
     /// <summary>
-    /// 積んだバッチをまとめて描画する
+    /// 追加したバッチをまとめて描画
     /// </summary>
     /// <param name="viewProjection">ビュープロジェクション</param>
     void Flush(const ViewProjection &viewProjection);
 
     /// <summary>
-    /// インスタンシングのON/OFF（デバッグ用。OFFにすると全て従来の1体ずつ描画になる）
+    /// インスタンシングの有効・無効を設定（無効時は全て1体ずつ描画）
     /// </summary>
     void SetEnabled(bool enabled) { enabled_ = enabled; }
+
+    /// <summary>
+    /// インスタンシングが有効か取得
+    /// </summary>
     bool IsEnabled() const { return enabled_; }
 
-    /// <summary>直近フレームの統計を取得（ImGui表示用）</summary>
+    /// <summary>
+    /// 収集中か取得
+    /// </summary>
+    bool IsCollecting() const { return collecting_; }
+
+    /// <summary>
+    /// 直近フレームのまとめて描いたバッチ数を取得
+    /// </summary>
     uint32_t GetLastBatchCount() const { return lastBatchCount_; }
+
+    /// <summary>
+    /// 直近フレームのまとめて描いたインスタンス総数を取得
+    /// </summary>
     uint32_t GetLastInstanceCount() const { return lastInstanceCount_; }
+
+    /// <summary>
+    /// 直近フレームの減らせた描画コール数を取得
+    /// </summary>
     uint32_t GetLastMergedDrawCount() const { return lastMergedDrawCount_; }
 
   private:
-    /// ===================================================
-    /// private types
-    /// ===================================================
-
-    /// <summary>同じ描画設定でまとめられるオブジェクト群</summary>
+    /// <summary>
+    /// 同じ描画設定でまとめられるオブジェクト群
+    /// </summary>
     struct Batch
     {
-        Object3d *pRepresentative = nullptr; // バインドに使う代表オブジェクト
-        bool reflect = false;
-        bool lighting = true;
-        std::vector<ObjectInstanceData> instances;
+        Object3d *pRepresentative = nullptr;       // バインドに使う代表オブジェクト
+        bool reflect = false;                      // 反射有効フラグ
+        bool lighting = true;                      // ライティング有効フラグ
+        std::vector<ObjectInstanceData> instances; // インスタンスのデータ
     };
 
-    /// ===================================================
-    /// private method
-    /// ===================================================
-
-    /// <summary>インスタンスバッファを必要な要素数まで確保し直す（永続マップ）</summary>
+    /// <summary>
+    /// インスタンスバッファを必要な要素数まで確保し直す（永続マップ）
+    /// </summary>
     /// <param name="requiredCount">必要な要素数</param>
     void EnsureInstanceBuffer(size_t requiredCount);
 
   private:
-    /// ===================================================
-    /// private variables
-    /// ===================================================
+    DirectXCommon *pDxCommon_ = nullptr; // DirectX の共通処理
 
-    DirectXCommon *pDxCommon_ = nullptr;
+    std::unordered_map<size_t, Batch> batches_; // パスごとのバッチ（キーは Object3d::ComputeBatchSignature の値）
+    bool collecting_ = false;                   // 収集中か
+    bool enabled_ = true;                       // インスタンシングの有効フラグ
 
-    // フレーム（パス）ごとに作り直すバッチ。キーは Object3d::ComputeBatchSignature の値。
-    std::unordered_map<size_t, Batch> batches_;
-    bool collecting_ = false;
-    bool enabled_ = true;
+    FrameUploadBuffer instanceResource_;                        // 全バッチのインスタンスを連結して置くアップロードバッファ
+    ObjectInstanceData *pInstanceData_ = nullptr;               // インスタンスバッファの書き込み先
+    size_t instanceCapacity_ = 0;                               // インスタンスバッファの要素数
+    size_t writeCursor_ = 0;                                    // このフレームの書き込み位置（パスをまたいで前進）
+    std::vector<FrameUploadBuffer> retiredInstanceResources_;   // 確保し直した古いバッファ（GPU が参照中の可能性あり）
 
-    // 全バッチのインスタンスを連結して置く1本のアップロードバッファ。
-    // バッチごとに「先頭要素のGPUアドレス」をルートSRVへ渡すのでディスクリプタは要らない。
-    FrameUploadBuffer instanceResource_;
-    ObjectInstanceData *pInstanceData_ = nullptr;
-    size_t instanceCapacity_ = 0;
-    // このフレームの書き込み位置（パスをまたいで前進し、BeginFrame で 0 に戻す）
-    size_t writeCursor_ = 0;
-    // 確保し直した古いバッファ（GPU が参照中の可能性があるので即解放しない）
-    std::vector<FrameUploadBuffer> retiredInstanceResources_;
+    uint32_t lastBatchCount_ = 0;      // まとめて描いたバッチ数
+    uint32_t lastInstanceCount_ = 0;   // まとめて描いたインスタンス総数
+    uint32_t lastMergedDrawCount_ = 0; // 減らせた描画コール数（インスタンス総数 - バッチ数）
+};
 
-    uint32_t lastBatchCount_ = 0;       // まとめて描いたバッチ数
-    uint32_t lastInstanceCount_ = 0;    // まとめて描いたインスタンス総数
-    uint32_t lastMergedDrawCount_ = 0;  // 減らせた描画コール数（インスタンス総数 - バッチ数）
+/// <summary>
+/// スコープ内の BaseObject::Draw をまとめて描画するための収集範囲（収集中の場合は外側の収集へ合流）
+/// </summary>
+class Object3dInstancingScope
+{
+  public:
+    /// <summary>
+    /// 収集の開始
+    /// </summary>
+    /// <param name="viewProjection">ビュープロジェクション</param>
+    explicit Object3dInstancingScope(const ViewProjection &viewProjection)
+        : viewProjection_(viewProjection), isOwner_(!Object3dInstancing::GetInstance()->IsCollecting())
+    {
+        if (isOwner_)
+        {
+            Object3dInstancing::GetInstance()->Begin();
+        }
+    }
+
+    /// <summary>
+    /// 収集した分の描画
+    /// </summary>
+    ~Object3dInstancingScope()
+    {
+        if (isOwner_)
+        {
+            Object3dInstancing::GetInstance()->Flush(viewProjection_);
+        }
+    }
+
+    Object3dInstancingScope(const Object3dInstancingScope &) = delete;
+    Object3dInstancingScope &operator=(const Object3dInstancingScope &) = delete;
+
+  private:
+    const ViewProjection &viewProjection_; // ビュープロジェクション
+    bool isOwner_ = false;                 // 収集を開始した側か
 };
 } // namespace Hagine
