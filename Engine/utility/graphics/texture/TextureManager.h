@@ -10,45 +10,57 @@
 #include <graphics/srv/SrvManager.h>
 #include <array>
 #include <memory>
+#include <vector>
 
 namespace Hagine {
+
+namespace TextureDiskCache {
+class Compressor;
+}
+
+/// <summary>
+/// テクスチャ・フォントアトラスの読み込みと SRV の管理
+/// </summary>
 class TextureManager
 {
   private:
-    TextureManager() = default;
-    ~TextureManager() = default;
+    TextureManager();
+    ~TextureManager();
     TextureManager(TextureManager &) = delete;
     TextureManager &operator=(TextureManager &) = delete;
 
-    // -----------------------------------------------------------------------
-    // 公開型定義
-    // GetFontData() の戻り値として呼び出し側が参照するため public に定義する
-    // C++ では非末尾の戻り値型はクラス外スコープで解決されるため、
-    // メソッド宣言より前に定義しておく必要がある
-    // -----------------------------------------------------------------------
   public:
-    // フォントアトラス1つ分のデータ
-    // ASCII 32('space') 〜 127 の96文字をベイク対象とする
+    /// <summary>
+    /// フォントアトラス1つ分のデータ（ASCII 32〜127 の96文字）
+    /// </summary>
     struct FontData
     {
-        std::array<stbtt_bakedchar, 96> charData; // 各グリフのUV・オフセット情報
-        int atlasWidth;
-        int atlasHeight;
-        uint32_t srvIndex;
-        D3D12_CPU_DESCRIPTOR_HANDLE srvHandleCPU;
-        D3D12_GPU_DESCRIPTOR_HANDLE srvHandleGPU;
-        Microsoft::WRL::ComPtr<ID3D12Resource> resource;
-        Microsoft::WRL::ComPtr<ID3D12Resource> intermediateResource;
-        // CPU側でテキストテクスチャを合成するために保持するグレースケールアトラス
-        std::vector<uint8_t> atlasPixels;
+        std::array<stbtt_bakedchar, 96> charData;        // 各グリフのUV・オフセット情報
+        int atlasWidth;                                  // アトラスの幅
+        int atlasHeight;                                 // アトラスの高さ
+        uint32_t srvIndex;                               // SRVインデックス
+        D3D12_CPU_DESCRIPTOR_HANDLE srvHandleCPU;        // SRVのCPUハンドル
+        D3D12_GPU_DESCRIPTOR_HANDLE srvHandleGPU;        // SRVのGPUハンドル
+        Microsoft::WRL::ComPtr<ID3D12Resource> resource; // アトラスのテクスチャ
+        std::vector<uint8_t> atlasPixels;                // 文字画像の合成用のグレースケールアトラス
         std::shared_ptr<std::vector<uint8_t>> ttfBuffer; // TTFファイルの生データ
         float fontSize;                                  // フォントサイズ
     };
 
-    // -----------------------------------------------------------------------
-    // 公開メソッド
-    // -----------------------------------------------------------------------
-  public:
+    /// <summary>
+    /// まとめて読み込んだテクスチャの枚数
+    /// </summary>
+    struct BatchLoadResult
+    {
+        int loaded = 0;                  // 新しく読み込んだ枚数
+        int shared = 0;                  // 読み込み済みのテクスチャと中身が同じで共有した枚数
+        int failed = 0;                  // 読み込めなかった枚数
+        int cached = 0;                  // 前回の展開結果を使用した枚数
+        double readMilliseconds = 0.0;   // ファイルの読み込みにかかった時間
+        double decodeMilliseconds = 0.0; // 展開とミップマップ作成にかかった時間
+        double uploadMilliseconds = 0.0; // GPU リソースの作成と転送の記録にかかった時間
+    };
+
     /// <summary>
     /// 初期化
     /// </summary>
@@ -71,119 +83,104 @@ class TextureManager
     /// <summary>
     /// テクスチャファイルの読み込み
     /// </summary>
+    /// <param name="filePath">images ルートからの相対パス</param>
     void LoadTexture(const std::string &filePath);
 
     /// <summary>
-    /// フレームの区切りを知らせる。差し替えで退避したリソースのうち、
-    /// GPUが使い終わったものをここで解放する。毎フレーム1回呼ぶこと
+    /// 複数のテクスチャファイルを並列で展開してまとめて読み込み
+    /// </summary>
+    /// <param name="filePaths">images ルートからの相対パスの一覧</param>
+    /// <returns>BatchLoadResult: 読み込んだ枚数</returns>
+    BatchLoadResult LoadTextures(const std::vector<std::string> &filePaths);
+
+    /// <summary>
+    /// 差し替えで退避したリソースのうち GPU が使い終わった物を解放（毎フレーム1回）
     /// </summary>
     void EndFrame();
 
     /// <summary>
-    /// 読み込み済みテクスチャの中身をファイルから読み直す。
-    /// SRVインデックスは据え置きなので、既にこのテクスチャを参照しているスプライトは
-    /// そのまま新しい絵に切り替わる。未ロードのパスなら LoadTexture と同じ動きをする。
-    ///
-    /// LoadAllTextures() が起動時に images 配下を丸ごと読み込むため、
-    /// 実行中にPNGを書き換えても LoadTexture では中身が更新されない。
-    /// テキストのPNGを作り直した直後など、ファイルを書き換えたときはこちらを呼ぶこと。
+    /// 読み込み済みテクスチャの中身をファイルから読み直し（SRVインデックスは据え置き）
     /// </summary>
     /// <param name="filePath">images ルートからの相対パス</param>
     void ReloadTexture(const std::string &filePath);
 
     /// <summary>
-    /// images ルート配下のテクスチャを再帰的に全て読み込む
+    /// images ルート配下のテクスチャを全て読み込み
     /// </summary>
     void LoadAllTextures();
 
     /// <summary>
-    /// TTFフォントファイルからグリフアトラステクスチャを生成してSRVに登録する
-    /// fontFilePath : fonts ルートからの相対パス
-    /// fontSize     : ベイクするフォントサイズ（ピクセル単位）
-    /// atlasWidth   : アトラステクスチャの幅（2のべき乗推奨）
-    /// atlasHeight  : アトラステクスチャの高さ（2のべき乗推奨）
+    /// フォントファイルからグリフアトラスを生成して SRV に登録
     /// </summary>
+    /// <param name="fontFilePath">fonts ルートからの相対パス</param>
+    /// <param name="fontSize">ベイクするフォントサイズ（ピクセル）</param>
+    /// <param name="atlasWidth">アトラスの初期の幅（入りきらなければ倍に拡大）</param>
+    /// <param name="atlasHeight">アトラスの初期の高さ（入りきらなければ倍に拡大）</param>
     void LoadFontTexture(const std::string &fontFilePath, float fontSize, int atlasWidth = 512, int atlasHeight = 512);
 
     /// <summary>
-    /// 読み込み済みのフォントを、別のサイズで読み込み直す。
-    ///
-    /// 生成される文字画像の解像度はここで決めたサイズになるので、
-    /// 調整UIから触って見た目を確かめたいとき用。
-    /// 同じフォントの古いぶんは解放してから焼き直す
+    /// 読み込み済みのフォントを別のサイズで読み込み直し
     /// </summary>
-    /// <param name="fontFilePath">フォントのファイル名（fonts ルートからの相対）</param>
+    /// <param name="fontFilePath">fonts ルートからの相対パス</param>
     /// <param name="fontSize">新しいサイズ（ピクセル）</param>
     void ReloadFontTexture(const std::string &fontFilePath, float fontSize);
 
     /// <summary>
-    /// ファイルパスとフォントサイズからSRVインデックスを取得する
+    /// ファイルパスからSRVインデックスを取得
     /// </summary>
     uint32_t GetTextureIndexByFilePath(const std::string &filePath);
 
     /// <summary>
-    /// ファイルパスからGPUデスクリプタハンドルを取得する
+    /// ファイルパスからGPUデスクリプタハンドルを取得
     /// </summary>
     D3D12_GPU_DESCRIPTOR_HANDLE GetSrvHandleGPU(const std::string &filePath);
 
     /// <summary>
-    /// メモリ上のRGBA(8bit×4)ピクセル列から動的テクスチャを生成／更新する。
-    /// key ごとにSRVインデックスを固定で確保し、以降は同じインデックスへ描画し直す。
-    /// テキストプレビューのように毎フレーム内容が変わる用途向け。
-    /// 返り値はImGui等で使えるGPUデスクリプタハンドル。
+    /// RGBA のピクセル列から動的テクスチャを生成・更新（キーごとに SRV インデックスを固定）
     /// </summary>
-    /// <param name="key">動的テクスチャの識別キー（"__text_preview__" 等）</param>
-    /// <param name="rgba">幅×高さ×4バイトのRGBAピクセル列（先頭行から順に）</param>
+    /// <param name="key">動的テクスチャの識別キー</param>
+    /// <param name="rgba">幅×高さ×4バイトのRGBAピクセル列</param>
     /// <param name="width">画像の幅（px）</param>
     /// <param name="height">画像の高さ（px）</param>
+    /// <returns>D3D12_GPU_DESCRIPTOR_HANDLE: SRVのGPUハンドル</returns>
     D3D12_GPU_DESCRIPTOR_HANDLE UpdateDynamicTexture(const std::string &key, const uint8_t *rgba, int width, int height);
 
     /// <summary>
-    /// ファイルパスからテクスチャのメタデータを取得する
+    /// ファイルパスからテクスチャのメタデータを取得
     /// </summary>
     const DirectX::TexMetadata &GetMetaData(const std::string &filePath);
 
     /// <summary>
-    /// ファイルパスからテクスチャリソースそのものを取得する。
-    /// シェーダー可視ヒープのデスクリプタはコピーできないので、
-    /// 別のテーブルへ差したい側がSRVを作り直すために使う
+    /// ファイルパスからテクスチャリソースを取得（別のテーブルへ SRV を作り直す用）
     /// </summary>
     /// <param name="filePath">ファイルパス</param>
     /// <returns>ID3D12Resource*: 読み込まれていなければ nullptr</returns>
     ID3D12Resource *GetTextureResource(const std::string &filePath);
 
     /// <summary>
-    /// フォントキーからフォントアトラスデータを取得する
-    /// フォントキーは MakeFontKey() で生成したものを使用すること
-    /// 見つからない場合は nullptr を返す
+    /// フォントキーからフォントアトラスデータを取得（無ければ nullptr）
     /// </summary>
     const FontData *GetFontData(const std::string &fontKey) const;
 
     /// <summary>
-    /// フォントキーを生成する（マップ検索用）
-    /// fontFilePath と fontSize の組み合わせで一意なキーを作る
+    /// フォントパスとサイズからフォントキーを生成
     /// </summary>
     static std::string MakeFontKey(const std::string &fontFilePath, float fontSize);
 
     /// <summary>
-    /// 読み込み済みフォントのキーを、ファイル名だけで引く。
-    ///
-    /// キーは「ファイル名＋サイズ」なので、使う側がサイズを覚えていないと引けない。
-    /// つまり LoadFontTexture に渡す数字と、使う側が持っている数字の2箇所を
-    /// 常に一致させる必要があり、片方だけ変えると無言で引けなくなる。
-    /// これを使えばサイズを書く場所が LoadFontTexture の1箇所で済む
+    /// フォントのファイル名だけで読み込み済みフォントのキーを検索
     /// </summary>
-    /// <param name="fontFilePath">フォントのファイル名（fonts ルートからの相対）</param>
-    /// <returns>std::string: 見つかったキー。読み込まれていなければ空文字</returns>
+    /// <param name="fontFilePath">fonts ルートからの相対パス</param>
+    /// <returns>std::string: 見つかったキー（無ければ空文字）</returns>
     std::string FindFontKey(const std::string &fontFilePath) const;
 
     /// <summary>
-    /// ロード済みフォントのキー一覧を返す（TextRendererのUI用）
+    /// 読み込み済みフォントのキー一覧を取得
     /// </summary>
     std::vector<std::string> GetAllFontKeys() const;
 
     /// <summary>
-    /// 描画テクスチャのテクスチャ名の頭（"RenderTexture/名前" で描画テクスチャを指す）
+    /// 描画テクスチャのテクスチャ名の頭（"RenderTexture/名前" で描画テクスチャを指定）
     /// </summary>
     static constexpr const char *kRenderTexturePrefix = "RenderTexture/";
 
@@ -194,7 +191,7 @@ class TextureManager
     static bool IsRenderTexturePath(const std::string &filePath);
 
     /// <summary>
-    /// 描画テクスチャの名前へ中身を差す（SRV 番号は名前ごとに固定）
+    /// 描画テクスチャの名前へ中身を設定（SRV 番号は名前ごとに固定）
     /// </summary>
     /// <param name="filePath">"RenderTexture/名前"</param>
     /// <param name="pResource">描画結果のリソース</param>
@@ -208,95 +205,121 @@ class TextureManager
     /// <param name="filePath">"RenderTexture/名前"</param>
     void UnbindRenderTexture(const std::string &filePath);
 
+    /// <summary>
+    /// Getter
+    /// </summary>
     bool GetDDS() { return isDDS_; }
-
     SrvManager *GetSrvManager() { return pSrvManager_; }
 
-    // -----------------------------------------------------------------------
-    // 非公開型・メンバ
-    // -----------------------------------------------------------------------
   private:
-    // テクスチャ1枚分のデータ
+    /// <summary>
+    /// テクスチャ1枚分のデータ
+    /// </summary>
     struct TextureData
     {
         DirectX::TexMetadata metadata;                   // 画像の幅や高さなどの情報
-        Microsoft::WRL::ComPtr<ID3D12Resource> resource; // テクスチャリソース
-        Microsoft::WRL::ComPtr<ID3D12Resource> intermediateResource;
-        uint32_t srvIndex;
-        D3D12_CPU_DESCRIPTOR_HANDLE srvHandleCPU; // SRV作成時に必要なCPUハンドル
-        D3D12_GPU_DESCRIPTOR_HANDLE srvHandleGPU; // 描画コマンドに必要なGPUハンドル
+        Microsoft::WRL::ComPtr<ID3D12Resource> resource; // テクスチャリソース（中身が同じテクスチャと共有）
+        uint32_t srvIndex;                               // SRVインデックス
+        D3D12_CPU_DESCRIPTOR_HANDLE srvHandleCPU;        // SRV作成時に必要なCPUハンドル
+        D3D12_GPU_DESCRIPTOR_HANDLE srvHandleGPU;        // 描画コマンドに必要なGPUハンドル
     };
 
     /// <summary>
-    /// 画像ファイルを読み、必要ならミップマップまで作って返す。
-    /// 読めなければ AssetReport で知らせて false を返す（止めない）
+    /// 読み込み中の画像1枚分のデータ
     /// </summary>
-    /// <param name="relPath">images ルートからの相対パス</param>
-    /// <param name="outImage">読み込んだ画像（出力）</param>
-    /// <returns>bool: 読み込めたら true</returns>
-    bool LoadImageFile(const std::string &relPath, DirectX::ScratchImage &outImage);
+    struct ImageJob
+    {
+        std::string filePath;          // images ルートからの相対パス
+        std::string fullPath;          // 実パス（textureDatas_ のキー）
+        std::vector<uint8_t> bytes;    // ファイルの中身
+        uint64_t contentHash = 0;      // ファイルの中身のハッシュ
+        DirectX::ScratchImage image;   // ミップマップ込みの展開済みの画像
+        bool isDDS = false;            // DDS ファイルか
+        bool read = false;             // ファイルを読み込めたか
+        bool decoded = false;          // 画像を展開できたか
+        bool fromCache = false;        // 前回の展開結果を使用したか
+        bool needsCompression = false; // BC7 圧縮の依頼が必要か
+        int sameContentAs = -1;        // 同じ一覧内で中身が同じ先の件の番号（無ければ -1）
+        std::string failReason;        // 読み込めなかった理由
+    };
 
     /// <summary>
-    /// 実パスからテクスチャを引く。無ければ代わりのテクスチャ（kFallbackTexture）を返す。
-    /// 見つからなかった画像を描こうとしても止めずに、白で描いて続けるため
+    /// 画像ファイルの中身を読み込んでハッシュを算出（別スレッドから呼び出し可能）
     /// </summary>
-    /// <param name="fullPath">実パス（＝textureDatas_ のキー）</param>
+    static void ReadImageFile(ImageJob &job);
+
+    /// <summary>
+    /// 読み込んだ中身を展開してミップマップを作成（別スレッドから呼び出し可能）
+    /// </summary>
+    static void DecodeImage(ImageJob &job);
+
+    /// <summary>
+    /// 展開した画像を GPU へ転送して SRV を登録（メインスレッド専用）
+    /// </summary>
+    /// <param name="job">読み込み中の画像</param>
+    /// <param name="result">枚数の集計先</param>
+    void RegisterImage(ImageJob &job, BatchLoadResult &result);
+
+    /// <summary>
+    /// BC7 圧縮が必要な画像を圧縮スレッドへ依頼（ファイルの中身を移動）
+    /// </summary>
+    void QueueCompression(ImageJob &job);
+
+    /// <summary>
+    /// 中身が同じ読み込み済みのテクスチャを検索
+    /// </summary>
+    /// <param name="contentHash">ファイルの中身のハッシュ</param>
+    /// <returns>const TextureData*: 無ければ nullptr</returns>
+    const TextureData *FindSameContent(uint64_t contentHash) const;
+
+    /// <summary>
+    /// 実パスからテクスチャを検索（無ければ代わりのテクスチャ）
+    /// </summary>
+    /// <param name="fullPath">実パス（textureDatas_ のキー）</param>
     const TextureData &FindOrFallback(const std::string &fullPath);
 
     /// <summary>
-    /// 描画テクスチャの名前の置き場所を用意する（無ければ代わりのテクスチャを差して作る）
+    /// 描画テクスチャの名前の置き場所を用意（無ければ代わりのテクスチャを設定して作成）
     /// </summary>
-    /// <param name="fullPath">実パス（＝textureDatas_ のキー）</param>
+    /// <param name="fullPath">実パス（textureDatas_ のキー）</param>
     TextureData &EnsureRenderTextureSlot(const std::string &fullPath);
 
     /// <summary>
-    /// 置き場所へ代わりのテクスチャを差す
+    /// 置き場所へ代わりのテクスチャを設定
     /// </summary>
-    /// <param name="data">差し先</param>
+    /// <param name="data">設定先</param>
     void WriteFallbackSrv(TextureData &data);
 
-    // 見つからない・読めないときに代わりに使うテクスチャ（images ルートからの相対パス）
-    static constexpr const char *kFallbackTexture = "debug/white1x1.png";
-
-    // ファイルパスをキーとするテクスチャデータのマップ
-    std::unordered_map<std::string, TextureData> textureDatas_;
-
-    // 読めなかった画像の実パス。描画のたびに読み直そうとしないように覚えておく（ReloadTexture で外す）
-    std::unordered_set<std::string> missingTextures_;
-
-    // 動的テクスチャ（メモリから毎回書き換える用途）。キーで固定SRVインデックスを保持する。
-    std::unordered_map<std::string, TextureData> dynamicTextures_;
     /// <summary>
-    /// 差し替えで捨てたリソースと、それを捨てたフレーム番号
-    /// </summary>
-    struct RetiredResource
-    {
-        Microsoft::WRL::ComPtr<ID3D12Resource> resource; // 捨てたリソース
-        uint64_t frame = 0;                              // 捨てたときのフレーム番号
-    };
-
-    // テクスチャ差し替え時の旧リソース。GPUが使い終わるまで解放しない
-    std::vector<RetiredResource> retiredResources_;
-
-    // EndFrame() で進むフレーム番号
-    uint64_t frameCounter_ = 0;
-
-    // 退避したリソースを解放するまでに待つフレーム数。
-    // コマンドリストは記録した次のフレームで実行されるので、
-    // フレームバッファ数（2）より余裕を持たせておく
-    static constexpr uint64_t kRetireFrames = 4;
-
-    /// <summary>
-    /// 差し替えた旧リソースを退避させる（GPUが使い終わるまで持っておく）
+    /// 差し替えた旧リソースを GPU が使い終わるまで退避
     /// </summary>
     void RetireResources(TextureData &data);
 
-    // MakeFontKey() で生成したキーをキーとするフォントデータのマップ
-    std::unordered_map<std::string, FontData> fontDatas_;
+    /// <summary>
+    /// 差し替えで退避したリソースと退避したフレーム番号
+    /// </summary>
+    struct RetiredResource
+    {
+        Microsoft::WRL::ComPtr<ID3D12Resource> resource; // 退避したリソース
+        uint64_t frame = 0;                              // 退避したフレーム番号
+    };
+
+    static constexpr const char *kFallbackTexture = "debug/white1x1.png"; // 代わりのテクスチャ（images ルートからの相対パス）
+    static constexpr uint64_t kRetireFrames = 4;                          // 退避したリソースを解放するまでのフレーム数
+    static constexpr size_t kDecodeChunkSize = 32;                        // 一度に展開して保持する画像の数
+
+    std::unordered_map<std::string, TextureData> textureDatas_;    // 実パス → テクスチャデータ
+    std::unordered_set<std::string> missingTextures_;              // 読み込めなかった画像の実パス（ReloadTexture で解除）
+    std::unordered_map<uint64_t, std::string> contentOwners_;      // 中身のハッシュ → 同じ中身を読み込み済みの実パス
+    std::unordered_map<std::string, TextureData> dynamicTextures_; // キー → 動的テクスチャ
+    std::vector<RetiredResource> retiredResources_;                // GPU が使い終わるのを待つ旧リソース
+    std::unordered_map<std::string, FontData> fontDatas_;          // フォントキー → フォントデータ
+    uint64_t frameCounter_ = 0;                                    // EndFrame で進むフレーム番号
+    std::unique_ptr<TextureDiskCache::Compressor> compressor_;         // 別スレッドの BC7 圧縮
 
     DirectXCommon *pDxCommon_ = nullptr;
     SrvManager *pSrvManager_ = nullptr;
 
-    bool isDDS_ = false;
+    bool isDDS_ = false; // 最後に読み込んだ画像が DDS か
 };
 } // namespace Hagine

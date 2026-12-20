@@ -152,6 +152,10 @@
     <ClCompile Include="Engine\utility\asset\AssetPath.cpp" />
     <ClCompile Include="Engine\utility\asset\FileChangeWatcher.cpp" />
     <ClCompile Include="Engine\utility\asset\AssetReport.cpp" />
+    <ClCompile Include="Engine\utility\asset\AssetCache.cpp" />
+    <ClCompile Include="Engine\utility\graphics\texture\TextureDiskCache.cpp" />
+    <ClCompile Include="Engine\3d\model\ModelCache.cpp" />
+    <ClCompile Include="Engine\utility\parallel\ParallelFor.cpp" />
     <ClCompile Include="Engine\utility\edit\motion\MotionEditor.cpp" />
     <ClCompile Include="Engine\ai\behavior\BehaviorTreeNode.cpp" />
     <ClCompile Include="Engine\ai\behavior\BehaviorTreeRegistry.cpp" />
@@ -1023,6 +1027,10 @@
     <ClInclude Include="Engine\utility\asset\AssetPath.h" />
     <ClInclude Include="Engine\utility\asset\FileChangeWatcher.h" />
     <ClInclude Include="Engine\utility\asset\AssetReport.h" />
+    <ClInclude Include="Engine\utility\asset\AssetCache.h" />
+    <ClInclude Include="Engine\utility\graphics\texture\TextureDiskCache.h" />
+    <ClInclude Include="Engine\3d\model\ModelCache.h" />
+    <ClInclude Include="Engine\utility\parallel\ParallelFor.h" />
     <ClInclude Include="Engine\base\shader\ShaderCompiler.h" />
     <ClInclude Include="Engine\base\swapchain\DXSwapChain.h" />
     <ClInclude Include="Engine\base\window\WinApp.h" />

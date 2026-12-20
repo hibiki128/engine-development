@@ -4,32 +4,33 @@
 #include <algorithm>
 
 namespace Hagine {
-void Mesh::Initialize()
+void Mesh::Initialize(const MeshData &data)
 {
     pDxCommon_ = DirectXCommon::GetInstance();
 
-    vertexCount_ = static_cast<uint32_t>(meshData_.vertices.size());
-    indexCount_ = static_cast<uint32_t>(meshData_.indices.size());
+    vertexCount_ = static_cast<uint32_t>(data.vertices.size());
+    indexCount_ = static_cast<uint32_t>(data.indices.size());
 
-    CreateVertexData();
-    CreateIndexResource();
+    CreateVertexData(data.vertices);
+    CreateIndexResource(data.indices);
 }
 
-void Mesh::InitializeShared(Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource, Microsoft::WRL::ComPtr<ID3D12Resource> indexResource)
+void Mesh::InitializeShared(Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource, Microsoft::WRL::ComPtr<ID3D12Resource> indexResource,
+                            uint32_t vertexCount, uint32_t indexCount)
 {
     pDxCommon_ = DirectXCommon::GetInstance();
 
-    vertexCount_ = static_cast<uint32_t>(meshData_.vertices.size());
-    indexCount_ = static_cast<uint32_t>(meshData_.indices.size());
+    vertexCount_ = vertexCount;
+    indexCount_ = indexCount;
 
     vertexResource_ = std::move(vertexResource);
     vertexBufferView_.BufferLocation = vertexResource_->GetGPUVirtualAddress();
-    vertexBufferView_.SizeInBytes = UINT(sizeof(VertexData) * meshData_.vertices.size());
+    vertexBufferView_.SizeInBytes = UINT(sizeof(VertexData) * vertexCount_);
     vertexBufferView_.StrideInBytes = sizeof(VertexData);
 
     indexResource_ = std::move(indexResource);
     indexBufferView_.BufferLocation = indexResource_->GetGPUVirtualAddress();
-    indexBufferView_.SizeInBytes = UINT(sizeof(uint32_t) * meshData_.indices.size());
+    indexBufferView_.SizeInBytes = UINT(sizeof(uint32_t) * indexCount_);
     indexBufferView_.Format = DXGI_FORMAT_R32_UINT;
 }
 
@@ -53,10 +54,10 @@ void Mesh::InitializeDynamic(uint32_t vertexCapacity, uint32_t indexCapacity)
     vertexCount_ = 0;
     indexCount_ = 0;
 
-    // 0 個だと D3D のバッファ生成が失敗するので最低限は確保しておく
+    // 最低3個を確保
     AllocateDynamicBuffers((std::max)(vertexCapacity, 3u), (std::max)(indexCapacity, 3u));
 
-    // 中身が空のうちは描画されないよう、ビューだけ先頭スロットに向けておく
+    // 空の状態で先頭スロットへビューを設定
     dynamicSlot_ = 0;
     vertexResource_ = dynamicVertexResource_[0];
     indexResource_ = dynamicIndexResource_[0];
@@ -87,21 +88,20 @@ void Mesh::InitializeGpuWritable(uint32_t maxVertexCount)
     pDxCommon_ = DirectXCommon::GetInstance();
     isGpuWritable_ = true;
 
-    // 三角形単位で書くので3の倍数にそろえる。0 だとバッファを作れないので最低1枚は確保する
+    // 3の倍数へ切り下げ（最低1枚）
     const uint32_t capacity = (std::max)(maxVertexCount - (maxVertexCount % 3), 3u);
     vertexCount_ = capacity;
     indexCount_ = capacity;
 
-    // 頂点はコンピュートシェーダーが書くので DEFAULT ヒープ + UAV。
-    // 状態は COMMON のままにして暗黙の昇格／減衰に任せる
-    // （コンピュートキューでは UAV、描画では頂点バッファへ自動で上がる）
+    // 頂点バッファを DEFAULT ヒープ + UAV で作成（状態は暗黙の昇格・減衰）
+
     vertexResource_ = pDxCommon_->CreateBufferResource(sizeof(VertexData) * capacity, true);
     vertexResource_->SetName(L"GpuWritableVertexBuffer");
     vertexBufferView_.BufferLocation = vertexResource_->GetGPUVirtualAddress();
     vertexBufferView_.SizeInBytes = static_cast<UINT>(sizeof(VertexData) * capacity);
     vertexBufferView_.StrideInBytes = sizeof(VertexData);
 
-    // インデックスは 0,1,2,... の固定並び。一度書いたら CPU も GPU も触らない
+    // インデックスを 0,1,2,... の固定並びで設定
     indexResource_ = pDxCommon_->CreateBufferResource(sizeof(uint32_t) * capacity);
     indexResource_->Map(0, nullptr, reinterpret_cast<void **>(&pIndexData_));
     for (uint32_t i = 0; i < capacity; ++i)
@@ -123,8 +123,8 @@ void Mesh::Rebuild(MeshData &&data)
 
     if (vertexCount_ > vertexCapacity_ || indexCount_ > indexCapacity_)
     {
-        // 伸ばす場合は古いバッファを GPU が読み終わってから捨てる必要がある。
-        // 容量を超えるのは形を大きく変えたときだけなので、ここで待ってしまってよい
+        // GPU の完了を待って確保し直し
+
         pDxCommon_->WaitForGPU();
         const uint32_t newVertexCapacity = (std::max)(vertexCount_, vertexCapacity_ * 2);
         const uint32_t newIndexCapacity = (std::max)(indexCount_, indexCapacity_ * 2);
@@ -133,7 +133,7 @@ void Mesh::Rebuild(MeshData &&data)
     }
     else
     {
-        // 描画中のバッファを踏まないよう、書き込み先をフレームごとに入れ替える
+        // 書き込み先のスロットを切り替え
         dynamicSlot_ = (dynamicSlot_ + 1) % kDynamicBufferCount;
     }
 
@@ -159,38 +159,36 @@ void Mesh::Rebuild(MeshData &&data)
     indexBufferView_.Format = DXGI_FORMAT_R32_UINT;
 }
 
-void Mesh::CreateVertexData()
+void Mesh::CreateVertexData(const std::vector<VertexData> &vertices)
 {
-    // 読み込んだモデルの頂点は後から変わらないので VRAM に置く（アップロードヒープのままだと
-    // 描くたびに GPU が PCIe 越しに読む）。レイトレの加速構造を作るときにも読むので、その状態も足しておく
-    const size_t sizeInBytes = sizeof(VertexData) * (std::max)(meshData_.vertices.size(), size_t(1));
+    // VRAM へ配置（加速構造の作成用に NON_PIXEL_SHADER_RESOURCE も付与）
+    const size_t sizeInBytes = sizeof(VertexData) * (std::max)(vertices.size(), size_t(1));
     std::vector<VertexData> fallback;
-    const void *source = meshData_.vertices.data();
-    if (meshData_.vertices.empty())
+    const void *source = vertices.data();
+    if (vertices.empty())
     {
         fallback.resize(1);
         source = fallback.data();
     }
     vertexResource_ = pDxCommon_->CreateStaticBuffer(
         source, sizeInBytes, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    pVertexData_ = nullptr;
-    // リソースの先頭のアドレスから使う
+    // リソースの先頭のアドレスから使用
     vertexBufferView_.BufferLocation = vertexResource_->GetGPUVirtualAddress();
-    vertexBufferView_.SizeInBytes = UINT(sizeof(VertexData) * meshData_.vertices.size());
+    vertexBufferView_.SizeInBytes = UINT(sizeof(VertexData) * vertices.size());
     // 1頂点あたりのサイズ
     vertexBufferView_.StrideInBytes = sizeof(VertexData);
 }
 
-void Mesh::CreateIndexResource()
+void Mesh::CreateIndexResource(const std::vector<uint32_t> &indices)
 {
-    const size_t sizeInBytes = sizeof(uint32_t) * (std::max)(meshData_.indices.size(), size_t(1));
+    const size_t sizeInBytes = sizeof(uint32_t) * (std::max)(indices.size(), size_t(1));
     const uint32_t zero = 0;
-    const void *source = meshData_.indices.empty() ? static_cast<const void *>(&zero) : meshData_.indices.data();
+    const void *source = indices.empty() ? static_cast<const void *>(&zero) : indices.data();
     indexResource_ = pDxCommon_->CreateStaticBuffer(
         source, sizeInBytes, D3D12_RESOURCE_STATE_INDEX_BUFFER | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     pIndexData_ = nullptr;
     indexBufferView_.BufferLocation = indexResource_->GetGPUVirtualAddress();
-    indexBufferView_.SizeInBytes = UINT(sizeof(uint32_t) * meshData_.indices.size());
+    indexBufferView_.SizeInBytes = UINT(sizeof(uint32_t) * indices.size());
     indexBufferView_.Format = DXGI_FORMAT_R32_UINT;
 }
 } // namespace Hagine

@@ -1,4 +1,5 @@
 #include "Model.h"
+#include "ModelCache.h"
 #include "frame/Frame.h"
 #include "graphics/texture/TextureManager.h"
 #include "object/Object3dCommon.h"
@@ -169,69 +170,98 @@ void Model::ForgetSharedSource(const std::string &filename)
     }
 }
 
+std::shared_ptr<Model::SharedSource> Model::FindSharedSource(const std::string &filePath)
+{
+    auto &sharedSources = SharedSources();
+    auto it = sharedSources.find(filePath);
+    if (it == sharedSources.end())
+    {
+        return nullptr;
+    }
+    std::shared_ptr<SharedSource> source = it->second.lock();
+    if (!source)
+    {
+        return nullptr;
+    }
+
+    // ファイル更新後の物は対象外
+    std::error_code timeError;
+    const std::filesystem::file_time_type writeTime = std::filesystem::last_write_time(Utf8Path(filePath), timeError);
+    if (timeError || source->writeTime != writeTime)
+    {
+        return nullptr;
+    }
+    return source;
+}
+
+bool Model::HasSharedSource(const std::string &directorypath, const std::string &filename)
+{
+    return FindSharedSource(directorypath + "/" + filename) != nullptr;
+}
+
 void Model::CreateModel(const std::string &directorypath, const std::string &filename)
+{
+    // 同じファイルの読み込み結果とバッファを共有
+    std::shared_ptr<SharedSource> source = FindSharedSource(directorypath + "/" + filename);
+    if (!source)
+    {
+        CreateModelFromParsed(directorypath, filename, ParseFile(directorypath, filename));
+        return;
+    }
+
+    directorypath_ = directorypath;
+    filename_ = filename;
+    isGltf_ = filename_.ends_with(".gltf");
+    const ModelData &data = source->data;
+    meshes_.resize(data.meshes.size());
+    for (size_t i = 0; i < data.meshes.size(); ++i)
+    {
+        meshes_[i] = std::make_unique<Mesh>();
+        meshes_[i]->InitializeShared(source->vertexBuffers[i], source->indexBuffers[i],
+                                     static_cast<uint32_t>(data.meshes[i].vertices.size()),
+                                     static_cast<uint32_t>(data.meshes[i].indices.size()));
+    }
+    sharedSource_ = std::move(source);
+    CalcLocalBounds();
+}
+
+void Model::CreateModelFromParsed(const std::string &directorypath, const std::string &filename, ParsedFile &&parsed)
 {
     // パスを記録
     directorypath_ = directorypath;
     filename_ = filename;
-
-    // 同じファイルの読み込み結果とバッファを共有
-    auto &sharedSources = SharedSources();
+    isGltf_ = filename_.ends_with(".gltf");
     const std::string filePath = directorypath_ + "/" + filename_;
-    std::error_code timeError;
-    const std::filesystem::file_time_type writeTime = std::filesystem::last_write_time(filePath, timeError);
-    std::shared_ptr<SharedSource> source;
-    if (auto it = sharedSources.find(filePath); it != sharedSources.end())
+
+    // 読み込み失敗の通知
+    if (parsed.data.loadFailed)
     {
-        source = it->second.lock();
-        if (source && (timeError || source->writeTime != writeTime))
-        {
-            source.reset(); // ファイル更新時は読み直し
-        }
+        AssetReport::Failed("モデル", filePath, parsed.failReason, parsed.failHint);
     }
 
-    if (source)
-    {
-        isGltf_ = filename_.size() >= 5 && filename_.substr(filename_.size() - 5) == ".gltf";
-        modelData_ = source->data;
-        meshes_.resize(modelData_.meshes.size());
-        for (size_t i = 0; i < modelData_.meshes.size(); ++i)
-        {
-            meshes_[i] = std::make_unique<Mesh>();
-            meshes_[i]->GetMeshData() = modelData_.meshes[i];
-            meshes_[i]->InitializeShared(source->vertexBuffers[i], source->indexBuffers[i]);
-        }
-        sharedSource_ = std::move(source);
-        CalcLocalBounds();
-        return;
-    }
+    modelData_ = std::move(parsed.data);
 
-    // モデル読み込み
-    modelData_ = LoadModelFile(directorypath_, filename_);
-
-    // メッシュ配列のサイズを調整
+    // 各メッシュの GPU バッファを作成
     meshes_.resize(modelData_.meshes.size());
-
-    // 各メッシュの初期化
     for (size_t i = 0; i < modelData_.meshes.size(); ++i)
     {
         meshes_[i] = std::make_unique<Mesh>();
-        meshes_[i]->GetMeshData() = modelData_.meshes[i];
-        meshes_[i]->Initialize();
+        meshes_[i]->Initialize(modelData_.meshes[i]);
     }
 
     // 読み込み結果とバッファを共有用に保持
-    if (!timeError)
+    if (parsed.hasWriteTime)
     {
         auto created = std::make_shared<SharedSource>();
-        created->writeTime = writeTime;
-        created->data = modelData_;
+        created->writeTime = parsed.writeTime;
+        created->data = std::move(modelData_);
+        modelData_ = ModelData{};
         for (const std::unique_ptr<Mesh> &mesh : meshes_)
         {
             created->vertexBuffers.push_back(mesh->GetVertexResource());
             created->indexBuffers.push_back(mesh->GetIndexResource());
         }
-        sharedSources[filePath] = created;
+        SharedSources()[filePath] = created;
         sharedSource_ = std::move(created);
     }
 
@@ -247,9 +277,8 @@ void Model::CreatePrimitiveModel(const PrimitiveType &type, std::string texPath)
     // メッシュの初期化
     meshes_[0] = std::make_unique<Mesh>();
     meshes_[0]->PrimitiveInitialize(type);
-    meshes_[0]->Initialize();
-
-    modelData_.meshes[0] = meshes_[0]->GetMeshData();
+    modelData_.meshes[0] = std::move(meshes_[0]->GetMeshData());
+    meshes_[0]->Initialize(modelData_.meshes[0]);
 
     // メッシュのマテリアルインデックスを設定
     modelData_.meshes[0].materialIndex = 0;
@@ -266,9 +295,8 @@ void Model::CreatePrimitiveModel(const PrimitiveType &type, std::string texPath,
 
     meshes_[0] = std::make_unique<Mesh>();
     meshes_[0]->PrimitiveInitialize(type, params); // 分割数・形状パラメータ反映
-    meshes_[0]->Initialize();
-
-    modelData_.meshes[0] = meshes_[0]->GetMeshData();
+    modelData_.meshes[0] = std::move(meshes_[0]->GetMeshData());
+    meshes_[0]->Initialize(modelData_.meshes[0]);
     modelData_.meshes[0].materialIndex = 0;
 
     CalcLocalBounds();
@@ -342,14 +370,21 @@ void Model::CalcLocalBounds()
     Vector3 minPoint = {0.0f, 0.0f, 0.0f};
     Vector3 maxPoint = {0.0f, 0.0f, 0.0f};
 
-    // Mesh の頂点から範囲を算出
-    for (const std::unique_ptr<Mesh> &meshPtr : meshes_)
+    // 頂点から範囲を算出（動的メッシュは Mesh 側、それ以外はモデルデータ側）
+    const ModelData &data = GetModelData();
+    for (size_t i = 0; i < meshes_.size(); ++i)
     {
-        if (!meshPtr)
+        const Mesh *pMesh = meshes_[i].get();
+        if (!pMesh)
         {
             continue;
         }
-        for (const VertexData &vertex : meshPtr->GetMeshData().vertices)
+        const MeshData *pSource = pMesh->IsDynamic() ? &pMesh->GetMeshData() : (i < data.meshes.size() ? &data.meshes[i] : nullptr);
+        if (!pSource)
+        {
+            continue;
+        }
+        for (const VertexData &vertex : pSource->vertices)
         {
             const Vector3 position = {vertex.position.x, vertex.position.y, vertex.position.z};
             if (!hasVertex)
@@ -435,7 +470,7 @@ void Model::DispatchSkinning(ID3D12GraphicsCommandList *pCommandList)
     {
         return;
     }
-    pSkin_->UpdateInputVertices(modelData_);
+    pSkin_->UpdateInputVertices(GetModelData());
     pSkin_->ExecuteSkinning(pCommandList);
 }
 
@@ -477,7 +512,7 @@ void Model::Draw(const std::vector<std::unique_ptr<Material>> &materials, std::v
     for (size_t meshIndex = 0; meshIndex < meshes_.size(); ++meshIndex)
     {
         Mesh *currentMesh = meshes_[meshIndex].get();
-        uint32_t materialIndex = modelData_.meshes[meshIndex].materialIndex;
+        uint32_t materialIndex = GetModelData().meshes[meshIndex].materialIndex;
         if (materialIndex >= materials.size())
         {
             materialIndex = 0;
@@ -574,35 +609,63 @@ void Model::DrawShadow(uint32_t instanceCount)
     }
 }
 
-ModelData Model::LoadModelFile(const std::string &directoryPath, const std::string &filename)
+Model::ParsedFile Model::ParseFile(const std::string &directoryPath, const std::string &filename)
 {
-    ModelData modelData;
+    ParsedFile parsed;
+    ModelData &modelData = parsed.data;
 
-    // 拡張子に応じたisGltfフラグの設定
-    isGltf_ = filename.ends_with(".gltf");
+    const bool isGltf = filename.ends_with(".gltf");
     const bool isObj = filename.ends_with(".obj");
     const std::string filePath = directoryPath + "/" + filename;
 
-    // 代わりのメッシュとマテリアルを返却
-    auto makeDefault = [&modelData]() {
+    // 解析前の更新時刻を記録
+    std::error_code timeError;
+    parsed.writeTime = std::filesystem::last_write_time(Utf8Path(filePath), timeError);
+    parsed.hasWriteTime = !timeError;
+
+    // 代わりのメッシュとマテリアルを設定
+    auto makeDefault = [&parsed, &modelData]() {
         MeshData defaultMesh;
         MaterialData defaultMaterial;
         defaultMaterial.textureFilePath = "debug/white1x1.png";
 
         modelData.meshes.push_back(defaultMesh);
         modelData.materials.push_back(defaultMaterial);
-        return modelData;
+        return std::move(parsed);
     };
 
-    if (!isGltf_ && !isObj)
+    if (!isGltf && !isObj)
     {
         modelData.loadFailed = true;
-        AssetReport::Failed("モデル", filePath, "", "対応している形式は .gltf と .obj だけです");
+        parsed.failHint = "対応している形式は .gltf と .obj だけです";
         return makeDefault();
     }
 
+    // テクスチャのパスを images ルート基準に変換
+    std::vector<std::string> rawTexturePaths;
+    auto resolveTextures = [&]() {
+        for (size_t i = 0; i < modelData.materials.size(); ++i)
+        {
+            const std::string &raw = i < rawTexturePaths.size() ? rawTexturePaths[i] : std::string();
+            modelData.materials[i].textureFilePath = ResolveModelTexturePath(directoryPath, filename, raw);
+        }
+    };
+
+    // obj は面の角ごとの頂点を共通化
+    const uint32_t importFlags = aiProcess_Triangulate | aiProcess_FlipWindingOrder | aiProcess_FlipUVs |
+                                 (isObj ? aiProcess_JoinIdenticalVertices : 0);
+
+    // 前回の解析結果を使用
+    if (ModelCache::LoadModel(filePath, importFlags, modelData, rawTexturePaths))
+    {
+        resolveTextures();
+        return parsed;
+    }
+
     Assimp::Importer importer;
-    const aiScene *scene = importer.ReadFile(filePath.c_str(), aiProcess_Triangulate | aiProcess_FlipWindingOrder | aiProcess_FlipUVs);
+    auto *recorder = new ModelCache::DependencyRecorder();
+    importer.SetIOHandler(recorder);
+    const aiScene *scene = importer.ReadFile(filePath.c_str(), importFlags);
 
     if (scene && scene->HasAnimations())
     {
@@ -617,7 +680,8 @@ ModelData Model::LoadModelFile(const std::string &directoryPath, const std::stri
     {
         // 読み込みの失敗（ファイルが無い・破損など）
         modelData.loadFailed = true;
-        AssetReport::Failed("モデル", filePath, importer.GetErrorString(), AssetReport::SuggestOtherRoot("models", filename));
+        parsed.failReason = importer.GetErrorString();
+        parsed.failHint = AssetReport::SuggestOtherRoot("models", filename);
         return makeDefault();
     }
 
@@ -674,6 +738,7 @@ ModelData Model::LoadModelFile(const std::string &directoryPath, const std::stri
         }
 
         // インデックスの処理
+        currentMesh.indices.reserve(static_cast<size_t>(pMesh->mNumFaces) * 3);
         for (uint32_t faceIndex = 0; faceIndex < pMesh->mNumFaces; ++faceIndex)
         {
             aiFace &face = pMesh->mFaces[faceIndex];
@@ -730,6 +795,7 @@ ModelData Model::LoadModelFile(const std::string &directoryPath, const std::stri
 
     // マテリアル配列のサイズを事前に確保
     modelData.materials.resize(scene->mNumMaterials);
+    rawTexturePaths.resize(scene->mNumMaterials);
 
     // マテリアルの処理（すべてのマテリアルを処理）
     for (uint32_t materialIndex = 0; materialIndex < scene->mNumMaterials; ++materialIndex)
@@ -737,17 +803,12 @@ ModelData Model::LoadModelFile(const std::string &directoryPath, const std::stri
         aiMaterial *material = scene->mMaterials[materialIndex];
         MaterialData &currentMaterial = modelData.materials[materialIndex];
 
-        // ディフューズテクスチャの取得（モデルと同じフォルダ基準で探す）
+        // ディフューズテクスチャのパスを取得（無い場合は空）
         if (material->GetTextureCount(aiTextureType_DIFFUSE) != 0)
         {
             aiString textureFilePath;
             material->GetTexture(aiTextureType_DIFFUSE, 0, &textureFilePath);
-            currentMaterial.textureFilePath = ResolveModelTexturePath(directoryPath, filename, textureFilePath.C_Str());
-        }
-        else
-        {
-            // テクスチャがない場合はデフォルトのテクスチャを設定
-            currentMaterial.textureFilePath = "debug/white1x1.png";
+            rawTexturePaths[materialIndex] = textureFilePath.C_Str();
         }
 
         // その他のマテリアルプロパティの取得
@@ -771,15 +832,19 @@ ModelData Model::LoadModelFile(const std::string &directoryPath, const std::stri
     if (modelData.materials.empty())
     {
         MaterialData defaultMaterial;
-        defaultMaterial.textureFilePath = "debug/white1x1.png";
         defaultMaterial.color = {1.0f, 1.0f, 1.0f, 1.0f};
         defaultMaterial.shininess = 32.0f;
         defaultMaterial.uvTransform = MakeIdentity4x4();
         modelData.materials.push_back(defaultMaterial);
+        rawTexturePaths.emplace_back();
     }
 
     modelData.rootNode = ReadNode(scene->mRootNode);
-    return modelData;
+
+    // 解析結果を保存
+    ModelCache::SaveModel(filePath, importFlags, recorder->GetPaths(), modelData, rawTexturePaths);
+    resolveTextures();
+    return parsed;
 }
 
 Node Model::ReadNode(aiNode *node)

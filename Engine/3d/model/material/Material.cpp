@@ -26,9 +26,8 @@ void Material::PrimitiveInitialize(const PrimitiveType &type) {
 }
 
 size_t Material::ComputeDrawSignature() const {
-    // Draw() が定数バッファへ書き込む値と、バインドするテクスチャを混ぜ込む。
-    // color / enableLighting は呼び出し側（色はインスタンスごと・ライティングはバッチキー）で
-    // 扱うのでここには含めない。environmentCoefficient も reflect フラグから決まるので除外。
+    // 定数バッファへ書き込む値とテクスチャを混ぜ込み（color・enableLighting・environmentCoefficient は除外）
+
     size_t hash = 0;
     auto mix = [&hash](size_t value) {
         // boost::hash_combine と同じ混ぜ方
@@ -61,11 +60,11 @@ void Material::Draw(const Vector4 color, bool lighting) {
     pMaterialDataGPU_->enableLighting = lighting ? 1 : 0;
 
     materialData_.uvTransform = MakeAffineMatrix({materialData_.uvSize.x, materialData_.uvSize.y, 1.0f}, {0.0f, 0.0f, materialData_.uvRotate}, {materialData_.uvPosition.x, materialData_.uvPosition.y, 0.0f});
-    // 組み立てた UV 行列は毎フレーム GPU へ送る
-    // （送らないと SetUVSize 等の変更が UpdateGPUData を呼ぶまで反映されない）
+    // UV 行列を毎フレーム GPU へ転送
+
     pMaterialDataGPU_->uvTransform = materialData_.uvTransform;
 
-    // 法線マッピング関連（ImGui等での変更を毎フレーム反映）
+    // 法線マッピング関連を毎フレーム反映
     pMaterialDataGPU_->enableNormalMap = materialData_.enableNormalMap ? 1 : 0;
     pMaterialDataGPU_->enableProceduralNormal = materialData_.enableProceduralNormal ? 1 : 0;
     pMaterialDataGPU_->normalStrength = materialData_.normalStrength;
@@ -76,8 +75,8 @@ void Material::Draw(const Vector4 color, bool lighting) {
 
     ID3D12GraphicsCommandList *pCommandList = pDxCommon_->GetCommandList().Get();
 
-    // 通常描画・スキニング・G-Buffer など複数のパイプラインから呼ばれるので、
-    // 今バインドされているルートシグネチャからレジスタ番号で引く
+    // バインド中のルートシグネチャからレジスタ番号で引く
+
     const ShaderRootSignature *rootSignature = PipelineManager::GetInstance()->GetCurrentRootSignature();
     assert(rootSignature && "マテリアルを使うパイプラインのルートシグネチャが未生成です");
 
@@ -94,11 +93,11 @@ void Material::SetTexture(const std::string &texturePath) {
     // テクスチャを読み込み
     TextureManager::GetInstance()->LoadTexture(texturePath);
 
-    // MaterialDataを更新
+    // MaterialData を更新
     materialData_.textureFilePath = texturePath;
     materialData_.textureIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(texturePath);
 
-    // GPU側のデータも更新（色や他のパラメータも含む）
+    // GPU 側のデータを更新
     UpdateGPUData();
 }
 
@@ -114,10 +113,10 @@ void Material::SetEmissiveStrength(float strength) {
 
 MaterialData Material::LoadMaterialTemplateFile(const std::string &directoryPath, const std::string &filename) {
     MaterialData materialData;                          // 構築するMaterialData
-    std::string line;                                   // ファイルから読んだ1行を格納するもの
+    std::string line;                                   // ファイルから読んだ1行
     std::ifstream file(directoryPath + "/" + filename); // ファイルを開く
     if (!file.is_open()) {
-        // 開けなくても止めない（下でテクスチャ無しの白いマテリアルになる）
+        // 開けない場合はテクスチャ無しの白いマテリアル
         AssetReport::Failed("マテリアル", directoryPath + "/" + filename);
     }
     while (std::getline(file, line)) {
@@ -125,12 +124,12 @@ MaterialData Material::LoadMaterialTemplateFile(const std::string &directoryPath
         std::istringstream s(line);
         s >> identifier;
 
-        // identifierに応じた処理
+        // identifier に応じた処理
         if (identifier == "map_Kd") {
             std::string textureFilename;
             s >> textureFilename;
-            // textureFilePath は images ルートからの相対パスで保持する。
-            // 実パスへの解決は TextureManager 側（AssetPath::Image）が行う。
+            // images ルートからの相対パスで保持
+
             materialData.textureFilePath = textureFilename;
         }
     }
@@ -144,8 +143,8 @@ MaterialData Material::LoadMaterialTemplateFile(const std::string &directoryPath
 }
 
 void Material::CreateMaterial() {
-    // GPUバッファの作成
-    materialResource_.Create(sizeof(MaterialDataGPU));
+    // GPU バッファの作成（まとめて確保した領域から切り出し）
+    materialResource_.CreateConstant(sizeof(MaterialDataGPU));
     pMaterialDataGPU_ = materialResource_.GetData<MaterialDataGPU>();
 
     // 初期値設定
@@ -180,13 +179,13 @@ void Material::SetNormalMap(const std::string &normalMapPath) {
     if (normalMapPath.empty())
         return;
 
-    // 法線マップを読み込み、テクスチャインデックスを解決して有効化する
+    // 法線マップを読み込んで有効化
     TextureManager::GetInstance()->LoadTexture(normalMapPath);
     materialData_.normalMapFilePath = normalMapPath;
     materialData_.normalMapIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(normalMapPath);
     materialData_.hasNormalMapTexture = true;
     materialData_.enableNormalMap = true;
-    // 手続き的法線とは排他（PS が procedural を優先するため明示的に切る）
+    // 手続き的法線を無効化（テクスチャ法線と排他）
     materialData_.enableProceduralNormal = false;
     UpdateGPUData();
 }
@@ -195,7 +194,7 @@ void Material::ClearNormalMap() {
     materialData_.normalMapFilePath.clear();
     materialData_.normalMapIndex = 0;
     materialData_.hasNormalMapTexture = false;
-    // enableNormalMap は落とさない。画像未指定のまま有効なら albedo を法線として流用する
+    // enableNormalMap は維持（有効なら albedo を法線として流用）
     UpdateGPUData();
 }
 } // namespace Hagine

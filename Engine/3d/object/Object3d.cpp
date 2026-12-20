@@ -27,7 +27,7 @@ Object3d::Object3d() = default;
 
 Object3d::~Object3d()
 {
-    // まとめスキニングに積んだまま消えると、描画の頭で解放済みの物を触る
+    // まとめスキニングの一覧から除外
     if (skinningQueued_)
     {
         std::erase(pendingSkinning_, this);
@@ -51,7 +51,7 @@ void Object3d::FlushPendingSkinning(ID3D12GraphicsCommandList *pCommandList)
         {
             continue;
         }
-        // 同じ Model を指す体が2つあっても計算は1回でよい
+        // 同じ Model を指す体が複数でも計算は1回
         if (std::find(models.begin(), models.end(), pObject->pModel_) == models.end())
         {
             models.push_back(pObject->pModel_);
@@ -76,7 +76,7 @@ void Object3d::FlushPendingSkinning(ID3D12GraphicsCommandList *pCommandList)
         pCommandList->ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
     }
 
-    // 出力先はそれぞれ別のバッファなので、計算同士の間に待ちは要らない
+    // 計算間の待機なし（出力先は別のバッファ）
     pCommon->computeSkinningDrawCommonSetting();
     for (Model *pModel : models)
     {
@@ -95,10 +95,9 @@ void Object3d::ReleaseOwnedModel()
 {
     if (!ownsModel_ || modelKey_.empty())
     {
-        return; // プリミティブや .obj は他のオブジェクトと共有しているので捨てない
+        return; // 共有中のプリミティブ・.obj は対象外
     }
-    // 実体が捨てられるのは数フレーム後（GPU が触り終わってから）。
-    // ここでは一覧から外すだけなので、今のフレームの描画には影響しない
+    // 一覧から除外（実体の破棄は GPU の使用完了後）
     ModelManager::GetInstance()->RemoveModel(modelKey_);
     modelKey_.clear();
     ownsModel_ = false;
@@ -130,13 +129,10 @@ void Object3d::CreateModel(const std::string &filePath)
     // ベースモデルはデフォルトループ ON で登録
     animationLoopFlags_[modelFilePath_] = true;
 
-    // 読み込みが返したキーでそのまま引く。
-    // パスで引き直すと、同じ gltf を使う別のキャラの実体が返ってきて
-    // Model（＝スキンの出力頂点バッファ）を共有してしまう
+    // 読み込みが返したキーで取得
     ReleaseOwnedModel();
     modelKey_ = ModelManager::GetInstance()->LoadModel(modelFilePath_);
-    // gltf だけは体ごとに専用の実体ができる（キーがパスと違うのが目印）。
-    // それ以外はパスがそのままキーで、他のオブジェクトと共有している
+    // gltf は体ごとに専用の実体（キーがパスと異なる）、それ以外は共有
     ownsModel_ = (modelKey_ != modelFilePath_);
     pModel_ = ModelManager::GetInstance()->FindModelByKey(modelKey_);
 
@@ -178,7 +174,7 @@ void Object3d::CreatePrimitiveModel(const PrimitiveType &type, std::string texPa
 
 void Object3d::CreatePrimitiveModel(const PrimitiveType &type, std::string texPath, const PrimitiveParams &params)
 {
-    // 同じ形（同じパラメータ）のモデルは ModelManager 側で共有される
+    // 同じ形のモデルは ModelManager 側で共有
     pModel_ = ModelManager::GetInstance()->FindModelByKey(ModelManager::GetInstance()->CreatePrimitiveModel(type, texPath, params));
     SetupPrimitiveMaterial(type, texPath);
 }
@@ -201,7 +197,7 @@ void Object3d::SetupPrimitiveMaterial(const PrimitiveType &type, const std::stri
 
 void Object3d::CreateDynamicModel(std::string texPath)
 {
-    // 動的モデルは形がオブジェクトごとに違うので共有できない。専用の実体を持つ
+    // 動的モデルはオブジェクトごとに専用の実体
     dynamicModelKey_ = ModelManager::GetInstance()->CreateDynamicModel();
     pModel_ = ModelManager::GetInstance()->FindModelByKey(dynamicModelKey_);
     isPrimitive_ = false;
@@ -220,7 +216,7 @@ void Object3d::CreateDynamicModel(std::string texPath)
 
 void Object3d::CreateGpuWritableModel(std::string texPath, uint32_t maxVertexCount)
 {
-    // 動的モデルと同じく、形がオブジェクトごとに違うので専用の実体を持つ
+    // オブジェクトごとに専用の実体
     dynamicModelKey_ = ModelManager::GetInstance()->CreateGpuWritableModel(maxVertexCount);
     pModel_ = ModelManager::GetInstance()->FindModelByKey(dynamicModelKey_);
     isPrimitive_ = false;
@@ -277,7 +273,7 @@ void Object3d::Update(const WorldTransform &worldTransform, const ViewProjection
     worldViewProjectionMatrix = worldMatrix * viewProjectionMatrix;
     Matrix4x4 worldInverseMatrix = Inverse(worldMatrix);
 
-    // カメラビュー窓の描画中は、そのビュー専用のバッファへ書く
+    // カメラビュー窓の描画中はビュー専用のバッファへ書き込み
     TransformationMatrix *pData = CurrentTransformData();
     if (!pModel_->GetModelData().hasAnimations)
     {
@@ -307,8 +303,7 @@ void Object3d::Update(const WorldTransform &worldTransform, const ViewProjection
 
     if (pModel_ && pModel_->IsGltf())
     {
-        // 影パスで既にこのフレームのスキニングを済ませていれば再実行しない
-        // （同一フレームのポーズは不変なので出力は同じ）
+        // 影パスで実行済みのスキニングは再実行しない
         if (pModel_->GetModelData().hasAnimations && !skinnedThisFrame_)
         {
             objectCommon_->computeSkinningDrawCommonSetting();
@@ -327,7 +322,7 @@ void Object3d::Draw(const WorldTransform &worldTransform, const ViewProjection &
 {
     if (ShadowMap::GetInstance()->IsShadowPassActive())
     {
-        // 非表示のモデルは影も落とさない（消したはずの物の影だけが地面に残ってしまうため）
+        // 非表示のモデルは影も描画しない
         if (modelDraw)
         {
             DrawShadow(worldTransform);
@@ -336,16 +331,15 @@ void Object3d::Draw(const WorldTransform &worldTransform, const ViewProjection &
     }
 
     // ── ディファードの振り分け ──
-    // G-Buffer に載せられるのは「不透明かつライティングあり」のものだけ。
-    // 半透明（加算合成など）やライティング無効のものは従来どおり前方描画に残す。
+    // G-Buffer へは不透明かつライティングありの物のみ（それ以外は前方描画）
     DeferredRenderer *deferred = DeferredRenderer::GetInstance();
-    // カメラビュー窓とマテリアルグラフは前方描画だけで描く（G-Buffer はメインの1組しか無い）
+    // カメラビュー窓とマテリアルグラフは前方描画のみ
     const bool useGraph = UsesMaterialGraph();
     const bool deferredEligible = deferred->IsEnabled() && !RenderView::IsExtra() && lighting && useDeferred_ && !useGraph &&
                                   (blendMode_ == BlendMode::None || blendMode_ == BlendMode::Normal);
     if (deferred->IsGBufferPassActive())
     {
-        // G-Buffer パス中: 対象外のものは前方描画のフェーズで描く
+        // G-Buffer パス中は対象外の物を前方描画のフェーズへ
         if (!deferredEligible)
         {
             return;
@@ -353,7 +347,7 @@ void Object3d::Draw(const WorldTransform &worldTransform, const ViewProjection &
     }
     else if (deferredEligible)
     {
-        // 前方描画フェーズ: G-Buffer で描き済みなので二重に描かない
+        // 前方描画フェーズでは G-Buffer で描画済みの物を除外
         return;
     }
 
@@ -376,8 +370,7 @@ void Object3d::Draw(const WorldTransform &worldTransform, const ViewProjection &
         }
     }
 
-    // G-Buffer パス中は PSO だけ差し替える（ルートシグネチャは前方描画と共通なので
-    // 以降のバインド処理は一切変えなくてよい）
+    // G-Buffer パス中は PSO のみ差し替え（ルートシグネチャは共通）
     if (deferred->IsGBufferPassActive())
     {
         const bool skinned = pModel_ && pModel_->IsGltf() && pModel_->GetModelData().hasAnimations;
@@ -438,15 +431,15 @@ const std::string &Object3d::GetMaterialGraphName() const
 
 bool Object3d::UsesMaterialGraph() const
 {
-    // スキニングするモデルは通常の描画のまま
+    // スキニングするモデルは通常の描画
     return materialGraph_ && materialGraph_->IsReady() && pModel_ && !pModel_->GetModelData().hasAnimations;
 }
 
 void Object3d::AnimationUpdate()
 {
-    // 新しいフレームの開始。影パス／本描画のどちらか最初の1回だけスキニングする
+    // フレームの最初の1回のみスキニング（影パス・本描画）
     skinnedThisFrame_ = false;
-    // 描画の頭でまとめて実行する一覧に積む（積めなかった物は従来どおり描くときに1体ずつ実行される）
+    // 描画の頭でまとめて実行する一覧に追加（追加できない物は描画時に1体ずつ実行）
     if (!skinningQueued_ && pModel_ && pModel_->IsSkinned())
     {
         pendingSkinning_.push_back(this);
@@ -455,8 +448,7 @@ void Object3d::AnimationUpdate()
 
     if (currentModelAnimation_)
     {
-        // 基本的には modelFilePath_ に紐づくループフラグを使用するが、
-        // 切り替え待機中（補間中）は、切り替え先（targetLoop_）の設定を優先する
+        // modelFilePath_ のループフラグを使用（切り替え待機中は切り替え先を優先）
         bool loop = true;
         if (isAnimationSwitchPending_)
         {
@@ -471,7 +463,7 @@ void Object3d::AnimationUpdate()
             }
         }
 
-        // ブレンドスペースの効きをフェードさせ、効いている間は再生位置を進める
+        // ブレンドスペースの効きをフェードし、効いている間は再生位置を進める
         BlendSpacePose blendPose;
         if (blendSpace_)
         {
@@ -489,7 +481,7 @@ void Object3d::AnimationUpdate()
             }
             if (blendSpaceWeight_ <= 0.0f && blendSpaceTargetWeight_ <= 0.0f)
             {
-                blendSpace_.reset(); // 完全に抜けたら手放す
+                blendSpace_.reset(); // 完全に抜けたら解放
             }
             else
             {
@@ -509,22 +501,20 @@ void Object3d::AnimationUpdate()
         {
             Animator *currentAnimator = currentModelAnimation_->GetAnimator();
 
-            // 補間が完了しているかチェック
+            // 補間の完了を確認
             if (!currentAnimator->IsBlending())
             {
-                // ファイル名の比較（パスを除いた部分のみ比較）
+                // ファイル名を比較（パスを除く）
                 std::string currentFile = currentAnimator->GetCurrentFilename();
                 std::string nextFile = nextAnimationFileName_;
 
-                // アニメーター側のファイル情報がまだ切り替え先と異なる場合のみ更新する
+                // アニメーター側のファイル情報が切り替え先と異なる場合のみ更新
                 if (currentFile != nextFile)
                 {
                     currentAnimator->UpdateCurrentFileInfo(AssetPath::ModelsRoot(nextFile), nextFile);
                 }
 
-                // ループフラグは modelFilePath_ をキーに参照するため、
-                // 補間完了後は必ず切り替え先のファイルへ更新しておく
-                // （未更新だと常に旧ファイルのループ設定が使われ、全クリップがループしてしまう）
+                // ループフラグ参照用に切り替え先のファイルへ更新
                 modelFilePath_ = nextFile;
 
                 // 切り替え完了フラグをリセット
@@ -564,7 +554,7 @@ void Object3d::SetAnimationImmediate(const std::string &fileName)
 
     modelFilePath_ = fileName;
 
-    // 即時切り替え時は待機フラグを折る
+    // 即時切り替え時は待機フラグを解除
     isAnimationSwitchPending_ = false;
     nextAnimationFileName_.clear();
 }
@@ -585,39 +575,37 @@ void Object3d::SetAnimation(const std::string &animationFileName)
     // 現在のファイル名と比較
     std::string currentFile = pAnimator->GetCurrentFilename();
 
-    // ブレンドスペースが全身を覆っている間は、下の通常アニメーションは見えていない
+    // ブレンドスペースが全身を覆っているか
     const bool hiddenByBlendSpace = blendSpace_ && blendSpaceWeight_ >= 1.0f;
 
-    // 同じアニメーションの場合は何もしない
+    // 同じアニメーションの場合は対象外
     if (currentFile == animationFileName && !isAnimationSwitchPending_)
     {
         if (hiddenByBlendSpace)
         {
-            // 隠れていた間に終わっていた一回きりのモーション（ジャンプなど）は、頭から再生し直す
+            // 隠れている間に終わった一回きりのモーションは頭から再生
             currentModelAnimation_->PlayAnimation();
         }
         return;
     }
 
-    // 既に同じアニメーションへの切り替えが待機中の場合は何もしない
+    // 同じアニメーションへの切り替えが待機中の場合は対象外
     if (isAnimationSwitchPending_ && nextAnimationFileName_ == animationFileName)
     {
         return;
     }
 
-    // 新しいアニメーションのループ設定を予約しておく
+    // 新しいアニメーションのループ設定を予約
     targetLoop_ = GetAnimationLoop(animationFileName);
 
-    // ブレンドスペースが全身を覆っている間は、下の通常アニメーションは見えていない。
-    // ここで補間すると見えていなかった古い姿勢が混ざるので、下は即座に差し替え、
-    // 見た目の切り替えはブレンドスペースのフェードアウトに任せる
+    // ブレンドスペースが全身を覆っている間は即座に差し替え（見た目はフェードアウトで切り替え）
     constexpr float kHiddenSwitchDuration = 1.0e-4f;
     const float duration = hiddenByBlendSpace ? kHiddenSwitchDuration : blendDuration_;
 
     // 新しいアニメーションへの補間開始
     pAnimator->BlendToAnimation(AssetPath::ModelsRoot(animationFileName), animationFileName, duration);
 
-    // 切り替え待機状態にする
+    // 切り替え待機状態に設定
     isAnimationSwitchPending_ = true;
     nextAnimationFileName_ = animationFileName;
 }
@@ -652,15 +640,15 @@ void Object3d::PlayBlendSpace(const std::shared_ptr<AnimationBlendSpace> &space,
     blendSpaceTargetWeight_ = 1.0f;
     if (blendSpace_ == space)
     {
-        return; // 同じものを再生中（またはフェードアウト中から戻す）
+        return; // 同じ物を再生中（またはフェードアウト中から復帰）
     }
     if (!blendSpace_ || blendSpaceWeight_ <= 0.0f)
     {
-        // 入り直しは周期の頭から・パラメータも目標へ合わせてから始める
+        // 周期の頭から・パラメータを目標へ合わせて開始
         space->ResetPhase();
         space->SnapParameter();
     }
-    // 別のブレンドスペースへは、効きを引き継いだまま差し替える
+    // 別のブレンドスペースへは効きを引き継いで差し替え
     blendSpace_ = space;
 }
 
@@ -745,7 +733,7 @@ bool Object3d::GetAnimationLoop(const std::string &fileName)
 void Object3d::DrawWireframe(const WorldTransform &worldTransform, const ViewProjection &viewProjection, bool isRainbow)
 {
     LineCategoryScope lineScope(LineCategory::Wireframe);
-    // worldTransformを更新
+    // worldTransform を更新
     Update(worldTransform, viewProjection);
     if (!pModel_)
     {
@@ -828,7 +816,7 @@ void Object3d::DrawWireframe(const WorldTransform &worldTransform, const ViewPro
         const std::vector<VertexData> &vertices = mesh.vertices;
         const std::vector<uint32_t> &indices = mesh.indices;
 
-        // 三角形ごとに3本積むので本数が多い。シングルトン参照と色詰めはループ外へ出しておく
+        // シングルトン参照と色の準備はループ外で実施
         LineRenderer *pLine = LineRenderer::GetInstance();
         constexpr uint32_t kWhite = 0xFFFFFFFFu;
 
@@ -983,7 +971,7 @@ void Object3d::DrawArmatureShape(const Vector3 &startPos, const Vector3 &endPos,
         Vector3 pos1 = startPos + direction * t1;
         Vector3 pos2 = startPos + direction * t2;
 
-        // 現在の太さ（線形補間で基部から先端に向かって細くなる）
+        // 現在の太さ（基部から先端へ線形補間）
         float width1 = baseWidth * (1.0f - t1) + tipWidth * t1;
         float width2 = baseWidth * (1.0f - t2) + tipWidth * t2;
 
@@ -1006,7 +994,7 @@ void Object3d::DrawArmatureShape(const Vector3 &startPos, const Vector3 &endPos,
             // 縦の線（長さ方向）
             LineRenderer::GetInstance()->AddLine(p1_1, p2_1, color);
 
-            // 最後のセグメントの場合、先端を中心点に収束させる
+            // 最後のセグメントは先端を中心点に収束
             if (i == lengthSegments - 1)
             {
                 LineRenderer::GetInstance()->AddLine(p2_1, endPos, color);
@@ -1020,8 +1008,7 @@ void Object3d::DrawArmatureShape(const Vector3 &startPos, const Vector3 &endPos,
 
 void Object3d::SetModel(const std::string &filePath)
 {
-    // 読み込みが返したキーでそのまま引く（CreateModel と同じ理由）。
-    // 前のモデルは差し替えた時点で誰も使わないので返しておく
+    // 読み込みが返したキーで取得し、前のモデルを返却
     ReleaseOwnedModel();
     modelKey_ = ModelManager::GetInstance()->LoadModel(filePath);
     ownsModel_ = (modelKey_ != filePath);
@@ -1045,7 +1032,7 @@ bool Object3d::ReloadModel(const std::string &modelPath)
         return false;
     }
 
-    // 今再生しているアニメーションを控える（登録名＝ファイル名。登録に無ければアニメーターのファイル）
+    // 再生中のアニメーションを記録（登録名 = ファイル名、未登録ならアニメーターのファイル）
     std::string currentFile;
     for (const auto &[name, animation] : modelAnimations_)
     {
@@ -1063,7 +1050,7 @@ bool Object3d::ReloadModel(const std::string &modelPath)
         currentFile = modelPath;
     }
 
-    // 読み直す（ModelManager::ForgetModelFile を先に呼んでおくこと。呼ばないと前の読み込み結果が返る）
+    // 読み直し（ModelManager::ForgetModelFile を先に呼び出し）
     ReleaseOwnedModel();
     modelKey_ = ModelManager::GetInstance()->LoadModel(modelPath);
     ownsModel_ = (modelKey_ != modelPath);
@@ -1073,7 +1060,7 @@ bool Object3d::ReloadModel(const std::string &modelPath)
         return false;
     }
 
-    // マテリアルは数が同じなら今の設定（色・テクスチャの差し替え）をそのまま使う。増えた分だけモデルの値で足す
+    // マテリアルは数が同じなら今の設定を維持し、増えた分のみモデルの値で追加
     const std::vector<MaterialData> &modelMaterials = pModel_->GetModelData().materials;
     const size_t oldCount = materials_.size();
     if (oldCount != modelMaterials.size())
@@ -1094,8 +1081,7 @@ bool Object3d::ReloadModel(const std::string &modelPath)
 
     if (pModel_->IsGltf())
     {
-        // アニメーションは古い読み込み結果（骨・ウェイト）を指しているので、新しい物で作り直す。
-        // 再生位置は頭に戻る
+        // アニメーションを新しい読み込み結果で作り直し（再生位置は先頭）
         auto rebuild = [&](const std::string &file) {
             auto animation = std::make_shared<ModelAnimation>();
             animation->SetModelData(pModel_->GetSharedModelData());
@@ -1126,7 +1112,7 @@ bool Object3d::ReloadModel(const std::string &modelPath)
 
 void Object3d::SetCameraFade(float fade)
 {
-    // マテリアルは作り直されることがあるので、同じ値でも毎回全部へ渡す
+    // 作り直されたマテリアルを含め全てへ毎回設定
     cameraFade_ = fade;
     for (const std::unique_ptr<Material> &material : materials_)
     {
@@ -1140,23 +1126,22 @@ bool Object3d::CanBatchInstanced() const
     {
         return false;
     }
-    // カメラに近くて透けている物はマテリアルの値が他と違うので、1体ずつ描く
+    // カメラに近くて透けている物は1体ずつ描画
     if (cameraFade_ < 1.0f)
     {
         return false;
     }
-    // スキニングは「スキニング結果の頂点バッファ」がモデル側の1本しかないため、
-    // 同じモデルを参照する複数オブジェクトを1回の描画にまとめると全員同じポーズになる。
+    // スキニングするモデルはまとめない（スキニング結果の頂点バッファが1本のみ）
     if (pModel_->GetModelData().hasAnimations)
     {
         return false;
     }
-    // マテリアルが1つも無い（＝バインドできない）ものは対象外
+    // マテリアルが無い物は対象外
     if (materials_.empty() || color_.empty())
     {
         return false;
     }
-    // マテリアルグラフは1体ずつ描く
+    // マテリアルグラフは1体ずつ描画
     if (UsesMaterialGraph())
     {
         return false;
@@ -1170,7 +1155,7 @@ bool Object3d::ShouldDrawInCurrentPass(bool lighting) const
     {
         return true; // 影パスは全オブジェクトが対象
     }
-    // Draw() の振り分けと同じ: G-Buffer に載せられるのは不透明かつライティングありのものだけ。
+    // G-Buffer へは不透明かつライティングありの物のみ（Draw() の振り分けと同じ）
     DeferredRenderer *deferred = DeferredRenderer::GetInstance();
     const bool deferredEligible = deferred->IsEnabled() && !RenderView::IsExtra() && lighting && useDeferred_ && !UsesMaterialGraph() &&
                                   (blendMode_ == BlendMode::None || blendMode_ == BlendMode::Normal);
@@ -1178,7 +1163,7 @@ bool Object3d::ShouldDrawInCurrentPass(bool lighting) const
     {
         return deferredEligible;
     }
-    // 前方描画フェーズ: G-Buffer で描き済みのものは描かない
+    // 前方描画フェーズでは G-Buffer で描画済みの物を除外
     return !deferredEligible;
 }
 
@@ -1189,19 +1174,18 @@ size_t Object3d::ComputeBatchSignature(bool reflect, bool lighting) const
         hash ^= value + 0x9e3779b9 + (hash << 6) + (hash >> 2);
     };
 
-    // 頂点/インデックスバッファが同一であること＝同じモデル実体であること
+    // 同じモデル実体（頂点・インデックスバッファが同一）
     mix(std::hash<const void *>{}(pModel_));
     mix(static_cast<size_t>(blendMode_));
     mix(lighting ? 1u : 0u);
     mix(reflect ? 1u : 0u);
     mix(useDeferred_ ? 1u : 0u);
-    // マテリアルは1本の定数バッファとテクスチャを共有するので全て一致している必要がある
+    // マテリアルは全て一致（定数バッファとテクスチャを共有）
     for (const auto &material : materials_)
     {
         mix(material->ComputeDrawSignature());
     }
-    // 色は「マテリアルが1つのときだけ」インスタンスごとに渡せる（頂点シェーダーの instanceColor は
-    // 個体単位でマテリアル単位ではないため）。複数マテリアルの場合は色も一致していないとまとめられない。
+    // 色はマテリアルが1つの場合のみインスタンスごとに設定可能（複数の場合は一致が必要）
     if (!UsesInstanceColor())
     {
         for (const auto &objColor : color_)
@@ -1225,7 +1209,7 @@ void Object3d::BuildInstanceMatrices(const WorldTransform &worldTransform, const
                                      Matrix4x4 &outWVP, Matrix4x4 &outWorld,
                                      Matrix4x4 &outWorldInverseTranspose, Matrix4x4 &outLightWVP) const
 {
-    // Update() の非アニメーション経路と同じ計算（バッチ対象はアニメーション無しに限定済み）
+    // Update() の非アニメーション経路と同じ計算
     Matrix4x4 localMatrix = MakeAffineMatrix(worldTransform.scale_, worldTransform.quaternionRotation_, worldTransform.translation_);
     Matrix4x4 worldMatrix = localMatrix;
     if (worldTransform.pParent_)
@@ -1250,13 +1234,12 @@ void Object3d::DrawInstancedBatch(D3D12_GPU_VIRTUAL_ADDRESS instanceBufferAddres
     DeferredRenderer *deferred = DeferredRenderer::GetInstance();
     const bool gBufferPass = deferred->IsGBufferPassActive();
 
-    // PSO は頂点シェーダーだけがインスタンシング版のもの。ルートシグネチャは通常描画と共有なので、
-    // 以降のバインド（マテリアル・ライト・シャドウ）は Draw() とまったく同じでよい。
+    // PSO のみインスタンシング版（以降のバインドは Draw() と同じ）
     PipelineManager::GetInstance()->DrawCommonSetting(
         gBufferPass ? PipelineType::GBufferInstanced : PipelineType::StandardInstanced,
         gBufferPass ? BlendMode::Normal : blendMode_);
 
-    // インスタンスデータ（変換行列＋個体色）をルートSRV(t4)で直接指す
+    // インスタンスデータ（変換行列＋個体色）をルート SRV（t4）で指定
     {
         const ShaderRootSignature *rootSignature = PipelineManager::GetInstance()->GetCurrentRootSignature();
         assert(rootSignature && "インスタンシング描画のルートシグネチャが未生成です");
@@ -1272,9 +1255,8 @@ void Object3d::DrawInstancedBatch(D3D12_GPU_VIRTUAL_ADDRESS instanceBufferAddres
 
     if (UsesInstanceColor())
     {
-        // 個体色はインスタンスバッファ側で乗算するので、マテリアル定数バッファの色は白にしておく。
-        // （こうしないとバッチ代表の色が全インスタンスに二重で掛かる）
-        // ObjColor は値の取り出ししか使われないので GPU リソースの初期化は不要。
+        // マテリアル定数バッファの色は白（個体色はインスタンスバッファ側で乗算）
+        // ObjColor の GPU リソースは初期化不要
         if (instanceWhiteColors_.size() != color_.size())
         {
             instanceWhiteColors_.assign(color_.size(), ObjColor{});
@@ -1287,8 +1269,7 @@ void Object3d::DrawInstancedBatch(D3D12_GPU_VIRTUAL_ADDRESS instanceBufferAddres
     }
     else
     {
-        // 複数マテリアルのときは色までバッチキーに含めて一致させているので、そのまま送ってよい
-        // （インスタンス側の色は白）。
+        // 複数マテリアルの色はバッチキーで一致済み（インスタンス側の色は白）
         pModel_->Draw(materials_, color_, lighting, reflect, instanceCount);
     }
 }
@@ -1300,8 +1281,7 @@ void Object3d::DrawShadowInstancedBatch(D3D12_GPU_VIRTUAL_ADDRESS instanceBuffer
         return;
     }
     PipelineManager::GetInstance()->DrawCommonSetting(PipelineType::ShadowMapInstanced);
-    // シャドウ用ルートシグネチャの t0 = インスタンスデータ SRV。
-    // 番号はリフレクション由来なのでレジスタ番号で引く
+    // シャドウ用ルートシグネチャの t0（インスタンスデータ SRV）をレジスタ番号で取得
     const ShaderRootSignature *shadowRootSignature =
         PipelineManager::GetInstance()->GetReflectedRootSignature(PipelineType::ShadowMap);
     assert(shadowRootSignature && "シャドウマップのルートシグネチャが未生成です");
@@ -1315,10 +1295,7 @@ void Object3d::DrawShadow(const WorldTransform &worldTransform)
     if (!pModel_)
         return;
 
-    // スキニングを「現在フレームのポーズ」で適用してからシャドウマップへ描く。
-    // シャドウパスはメインパスより前に走るため、ここでスキニングしないと
-    // 後段メインパスでしか走らない＝シャドウは前フレームのスキン結果を使い、
-    // 自己影のUV/深度が1フレームずれてキャラ全身が影になってしまう（自己影バグ）。
+    // 現在フレームのポーズでスキニングしてからシャドウマップへ描画
     if (pModel_->IsGltf() && pModel_->GetModelData().hasAnimations && !skinnedThisFrame_)
     {
         objectCommon_->computeSkinningDrawCommonSetting();
@@ -1369,7 +1346,7 @@ Object3d::TransformationMatrix *Object3d::CurrentTransformData()
     }
     if (!viewTransformResources_[view].IsCreated())
     {
-        viewTransformResources_[view].Create(sizeof(TransformationMatrix));
+        viewTransformResources_[view].CreateConstant(sizeof(TransformationMatrix));
         pViewTransformData_[view] = viewTransformResources_[view].GetData<TransformationMatrix>();
         *pViewTransformData_[view] = *pTransformationMatrixData_;
     }
@@ -1389,10 +1366,10 @@ D3D12_GPU_VIRTUAL_ADDRESS Object3d::CurrentTransformAddress()
 void Object3d::CreateTransformationMatrix()
 {
 
-    transformationMatrixResource_.Create(sizeof(TransformationMatrix));
-    // 書き込むかめのアドレスを取得
+    transformationMatrixResource_.CreateConstant(sizeof(TransformationMatrix));
+    // 書き込み先のアドレスを取得
     pTransformationMatrixData_ = transformationMatrixResource_.GetData<TransformationMatrix>();
-    // 単位行列を書き込んでおく
+    // 単位行列を書き込み
     pTransformationMatrixData_->WVP = MakeIdentity4x4();
     pTransformationMatrixData_->World = MakeIdentity4x4();
     pTransformationMatrixData_->WorldInverseTranspose = MakeIdentity4x4();

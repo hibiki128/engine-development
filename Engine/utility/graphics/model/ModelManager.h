@@ -129,10 +129,19 @@ class ModelManager
         int framesLeft = 0;           // 破棄までの残りフレーム数
     };
 
+    /// <summary>
+    /// モデルファイルのモデルを生成して一覧へ追加（解析済みならその結果を使用）
+    /// </summary>
+    /// <param name="filePath">models ルートからの相対パス</param>
+    /// <param name="parsed">解析結果（nullptr ならファイルから読み込み）</param>
+    /// <returns>std::string: FindModelByKey に渡すキー</returns>
+    std::string AddFileModel(const std::string &filePath, Model::ParsedFile *parsed);
+
     static constexpr int kReleaseDelayFrames = 3; // 破棄まで待つフレーム数
 
     std::vector<PendingRelease> pendingRelease_;         // 破棄待ちの一覧
     std::unordered_set<std::string> preloadedGltfFiles_; // LoadAllModels で読み込み済みの gltf
+    int gltfInstanceIndex_ = 0;                          // gltf の実体ごとのキーの通し番号
 
     ModelCommon *pModelCommon_ = nullptr;
     SrvManager *pSrvManager_ = nullptr;

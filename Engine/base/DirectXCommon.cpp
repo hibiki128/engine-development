@@ -11,10 +11,11 @@
 #include "graphics/rtv/RtvManager.h"
 #include <debug/capture/CaptureManager.h>
 #include <graphics/srv/SrvManager.h>
+#include <resource/FrameUploadBuffer.h>
 
 namespace Hagine {
 
-// ---- 生成・破棄（部品の定義が見えるここで行う）----
+// ---- 生成・破棄 ----
 DirectXCommon::DirectXCommon()
 {
     static_assert(kFrameCount == DXCommandList::kFrameCount, "DirectXCommon::kFrameCount を DXCommandList と合わせること");
@@ -27,7 +28,7 @@ DirectXCommon *DirectXCommon::GetInstance()
     return &instance;
 }
 
-// ---- 部品へ中継するゲッター（ヘッダーから移した）----
+// ---- 部品へ中継するゲッター ----
 D3D12_CPU_DESCRIPTOR_HANDLE DirectXCommon::GetRTVCPUDescriptorHandle(uint32_t index)
 {
     return rtvManager_->GetCPUHandle(index);
@@ -135,7 +136,7 @@ void DirectXCommon::Finalize()
     rtvManager_->Finalize();
     dsvManager_->Finalize();
 
-    // コンピュートキューの完了を待ってから解放
+    // コンピュートキューの完了を待機して解放
     FlushComputeQueue();
     computeCommandList_.reset();
     computeQueue_.reset();
@@ -152,7 +153,10 @@ void DirectXCommon::Finalize()
     resourceFactory_->Finalize();
     resourceFactory_.reset();
 
-    // デバイスは全リソース解放後に最後に解放する
+    // まとめて確保したアップロードバッファの解放
+    FrameUploadBuffer::ReleasePool();
+
+    // デバイスの解放（全リソースの解放後）
     dxDevice_.reset();
 }
 
@@ -199,14 +203,14 @@ void DirectXCommon::Initialize(WinApp *winApp)
     // レンダーターゲットビューの初期化
     RenderTargetViewInitialize();
 
-    // 深度ステンシルビューの初期化（DSVHeapの先頭 slot 0 に作る）
+    // 深度ステンシルビューの初期化（DSVHeap の slot 0）
     dsvManager_->Create(0, depthStencilResource_.Get(), DXGI_FORMAT_D24_UNORM_S8_UINT);
 
     // ビューポート矩形の初期化
     ViewPortRectInitialize();
     // シザリング矩形の初期化
     ScissorRectInitialize();
-    // 最終合成用ビューポートの初期化（起動時はウィンドウ＝仮想解像度）
+    // 最終合成用ビューポートの初期化（起動時はウィンドウ = 仮想解像度）
     UpdatePresentViewport(WinApp::GetVirtualWidth(), WinApp::GetVirtualHeight());
 
     // DXCコンパイラの生成
@@ -227,7 +231,7 @@ void DirectXCommon::CreateOffscreenSRV()
     offScreenSrvHandleCPU_ = SrvManager::GetInstance()->GetCPUDescriptorHandle(offScreenSrvIndex_);
     offScreenSrvHandleGPU_ = SrvManager::GetInstance()->GetGPUDescriptorHandle(offScreenSrvIndex_);
 
-    // ブルームの合成・ボリュメトリックフォグがシーンへ直接書き込むための UAV
+    // ブルームの合成・ボリュメトリックフォグの書き込み用 UAV
     offScreenUavIndex_ = SrvManager::GetInstance()->Allocate();
     SrvManager::GetInstance()->CreateUAVforTexture2D(offScreenUavIndex_, offScreenResource_.Get(),
                                                      kSceneColorFormat);
@@ -255,16 +259,13 @@ void DirectXCommon::RenderTargetViewInitialize()
     }
 
     //=================RenderTextureResource用のRTV（slot 2）======================
-    // シーンは HDR（リニアFP16）で描く。1.0 を超える明るさを残したまま
-    // ポストエフェクトへ渡し、チェーンの出口でトーンマップして見える範囲へ収める。
+    // シーンは HDR（リニア FP16）で描画し、ポストエフェクトの出口でトーンマップ
     clearColorValue_.Format = kSceneColorFormat;
-    clearColorValue_.Color[0] = 0.1f;  // 赤成分 (非常に暗い)
-    clearColorValue_.Color[1] = 0.25f; // 緑成分 (非常に暗い)
-    clearColorValue_.Color[2] = 0.5f;  // 青成分 (少し強め)
-    clearColorValue_.Color[3] = 1.0f;  // アルファ値 (完全な不透明)
-    // allowUAV: ブルームの合成がコンピュートから直接足し込むため。
-    // SRV と UAV は同時にバインドできないので、シーンへ加算するパスは
-    // このテクスチャを UAV として読み書きする（BloomPass を参照）
+    clearColorValue_.Color[0] = 0.1f;  // 赤成分
+    clearColorValue_.Color[1] = 0.25f; // 緑成分
+    clearColorValue_.Color[2] = 0.5f;  // 青成分
+    clearColorValue_.Color[3] = 1.0f;  // アルファ値
+    // UAV を許可（ブルームの合成でコンピュートから加算）
     offScreenResource_ = resourceFactory_->CreateRenderTextureResource(WinApp::GetVirtualWidth(), WinApp::GetVirtualHeight(), clearColorValue_.Format, clearColorValue_, /*allowUAV=*/true);
 
     D3D12_RENDER_TARGET_VIEW_DESC sceneRtvDesc = rtvDesc;
@@ -286,13 +287,13 @@ void DirectXCommon::PreRenderTexture()
     BarrierTransition(offScreenResource_.Get(),
                       D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_STATE_RENDER_TARGET);
 
-    // 描画先のRTVとDSVを設定する
+    // 描画先の RTV と DSV を設定
     D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = rtvManager_->GetCPUHandle(2);
     D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = dsvManager_->GetCPUHandle(0);
     ID3D12GraphicsCommandList *pCommandList = directCommandList_->Get();
     pCommandList->OMSetRenderTargets(1, &rtvHandle, false, &dsvHandle);
     pCommandList->ClearRenderTargetView(rtvHandle, clearColorValue_.Color, 0, nullptr);
-    // 指定した深度で画面全体をクリアする
+    // 画面全体の深度をクリア
     pCommandList->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 
     pCommandList->RSSetViewports(1, &viewport_);       // Viewportを設定
@@ -301,10 +302,7 @@ void DirectXCommon::PreRenderTexture()
 
 void DirectXCommon::PreDraw()
 {
-    // 深度リソースをシェーダーから読み取る準備。
-    // ピクセルシェーダー（深度アウトラインのPS版など）とコンピュートシェーダー
-    // （CS版のポストエフェクト）の両方から読むので、読み取り状態を両方立てておく。
-    // NON_PIXEL を落とすと、コンピュートから読んだ時点で状態違反になる。
+    // 深度リソースをピクセル・コンピュートの両シェーダーから読める状態へ遷移
     BarrierTransition(depthStencilResource_.Get(),
                       D3D12_RESOURCE_STATE_DEPTH_WRITE, kDepthReadState);
     BarrierTransition(offScreenResource_.Get(),
@@ -326,8 +324,7 @@ void DirectXCommon::PreDraw()
 
 void DirectXCommon::CaptureDepthForRead()
 {
-    // 申告が無ければ複製も確保もしない（ソフトパーティクルを使わないゲームは完全に無料）。
-    // 申告は各グループの Update から来るのでフレーム頭に立ち、ここで下ろす
+    // 申告が無ければ複製しない（申告はフレームごとに解除）
     const bool requested = depthCaptureRequested_;
     depthCaptureRequested_ = false;
     if (!requested || !depthStencilResource_)
@@ -335,7 +332,7 @@ void DirectXCommon::CaptureDepthForRead()
         return;
     }
 
-    // 初回だけ複製先を作る。ソフトパーティクルを使わないゲームでは1枚も確保しない
+    // 初回のみ複製先を作成
     if (!depthCopyResource_)
     {
         depthCopyResource_ = resourceFactory_->CreateDepthStencilTextureResource(WinApp::GetVirtualWidth(),
@@ -347,15 +344,14 @@ void DirectXCommon::CaptureDepthForRead()
         depthCopyResource_->SetName(L"DepthCopyForSoftParticle");
         depthCopySrvIndex_ = SrvManager::GetInstance()->Allocate();
         SrvManager::GetInstance()->CreateSRVforDepth(depthCopySrvIndex_, depthCopyResource_.Get());
-        // 作った直後は DEPTH_WRITE なので、以降の往復に合わせて読み取り状態へ寄せておく
+        // 作成直後の DEPTH_WRITE から読み取り状態へ遷移
         BarrierTransition(depthCopyResource_.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, kDepthReadState,
                           D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
     }
 
     ID3D12GraphicsCommandList *pCommandList = directCommandList_->Get();
 
-    // 本体は描画中 DEPTH_WRITE。コピー元へ落としてから複製し、すぐ戻す。
-    // CopyResource はリソース丸ごとを扱うので、深度面(0)だけでなくステンシル面(1)も一緒に遷移させる
+    // 深度面とステンシル面をコピー元へ遷移して複製し、描画用の状態へ戻す
     constexpr UINT kAll = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     BarrierTransition(depthStencilResource_.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE,
                       D3D12_RESOURCE_STATE_COPY_SOURCE, kAll);
@@ -375,7 +371,7 @@ void DirectXCommon::TransitionDepthBarrier()
 
 void DirectXCommon::PreDrawForEffects()
 {
-    // マルチステージ用: バックバッファは既に遷移済みなので深度とオフスクリーンのみ遷移
+    // マルチステージ用（深度とオフスクリーンのみ遷移）
     BarrierTransition(depthStencilResource_.Get(),
                       D3D12_RESOURCE_STATE_DEPTH_WRITE, kDepthReadState);
     BarrierTransition(offScreenResource_.Get(),
@@ -393,39 +389,37 @@ void DirectXCommon::PostDraw()
     BarrierTransition(swapChain_->GetBackBuffer(backBufferIndex),
                       D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
 
-    // コマンドリストを確定してGPUに送信
+    // コマンドリストを確定して GPU に送信
     directCommandList_->Close();
     directQueue_->Execute(directCommandList_->Get());
 
     // 画面を表示（VSync 待ち）
     swapChain_->Present();
 
-    // スクリーンショット・連番録画はここで読み出す。
-    // Present より前だと、まだGPUが描き終わっていない絵を撮ってしまう
+    // スクリーンショット・連番録画の読み出し（Present 後）
     CaptureManager::GetInstance()->EndFrame();
 
     // ---- ダブルバッファフェンス管理 ----
     // 現フレームスロットに完了シグナルを送る
     fenceValues_[frameIndex_] = directQueue_->Signal();
 
-    // FPS固定（VSync後の余剰時間を調整）
+    // FPS 固定（VSync 後の余剰時間を調整）
     fpsLimiter_->Wait();
 
     // 次フレームスロットに切り替える
     frameIndex_ = (frameIndex_ + 1) % DXCommandList::kFrameCount;
 
-    // 次スロットの前回使用分が GPU で完了するまで待つ
-    // （同じアロケータを 2 フレーム後に安全に再利用するため）
+    // 次スロットの前回使用分の GPU 完了を待機
     directQueue_->WaitForFenceCPU(fenceValues_[frameIndex_]);
 
     // GPU が使い終わったリソースを解放
     std::erase_if(pendingReleases_, [](PendingRelease &pending) { return --pending.framesLeft == 0; });
+    FrameUploadBuffer::EndFrame();
 
     // 次フレームのコマンドアロケータ・リストをリセット
     directCommandList_->Reset(frameIndex_);
 
-    // Compute 側も同スロットをリセット（Direct の完了が Compute 完了を含意するため安全）
-    // このフレームでパーティクルが1つも描画されなかった場合はリストが Open のままなので先に Close する
+    // Compute 側の同スロットをリセット（Open のままのリストは先に Close）
     if (computeCommandList_->IsOpen())
     {
         computeCommandList_->Close();
@@ -435,8 +429,7 @@ void DirectXCommon::PostDraw()
 
 void DirectXCommon::BeginComputeFrame()
 {
-    // 同フレーム内で前のエミッターが既に Close+Execute 済みの場合
-    // → CPU 側で完了を待ち、アロケータをリセットして再オープンする
+    // 同フレーム内で Close・Execute 済みの場合は完了を待機して再オープン
     if (!computeCommandList_->IsOpen())
     {
         computeQueue_->WaitForFenceCPU(computeQueue_->GetLastSignaledValue());
@@ -450,7 +443,7 @@ void DirectXCommon::BeginComputeFrame()
 
 void DirectXCommon::ExecuteComputeCommands()
 {
-    // 記録されていない（リストが既に閉じている）場合は何もしない
+    // 記録が無い（リストが閉じている）場合は対象外
     if (!computeCommandList_->IsOpen())
     {
         return;
@@ -465,7 +458,7 @@ void DirectXCommon::ExecuteComputeCommands()
 
 void DirectXCommon::WaitForComputeOnDirectQueue()
 {
-    // GPU 側で Direct Queue が Compute Queue の完了を待つ（CPU はブロックしない）
+    // Direct Queue で Compute Queue の完了を待機（GPU 側）
     directQueue_->WaitOnGPU(*computeQueue_);
 }
 
@@ -479,7 +472,7 @@ void DirectXCommon::FlushComputeQueue()
 
 void DirectXCommon::WaitForGPU()
 {
-    // 送信済みの全コマンドが GPU で完了するまで CPU をブロックする
+    // 送信済みの全コマンドの GPU 完了を待機
     directQueue_->Flush();
     FlushComputeQueue();
 }
@@ -520,7 +513,7 @@ void DirectXCommon::BarrierTransition(ID3D12GraphicsCommandList *pCommandList, I
 
 void DirectXCommon::ViewPortRectInitialize()
 {
-    // クライアント領域のサイズと一緒にして画面全体に表示
+    // クライアント領域の全体に表示
     viewport_.Width = FLOAT(WinApp::GetVirtualWidth());
     viewport_.Height = FLOAT(WinApp::GetVirtualHeight());
     viewport_.TopLeftX = 0;
@@ -531,7 +524,7 @@ void DirectXCommon::ViewPortRectInitialize()
 
 void DirectXCommon::ScissorRectInitialize()
 {
-    // 基本的にビューポートと同じ矩形が構成されるようにする
+    // ビューポートと同じ矩形
     scissorRect_.left = 0;
     scissorRect_.right = WinApp::GetVirtualWidth();
     scissorRect_.top = 0;
@@ -563,21 +556,21 @@ void DirectXCommon::ResizeSwapChain(uint32_t width, uint32_t height)
     {
         return;
     }
-    // サイズが変わっていなければ何もしない
+    // サイズが同じなら対象外
     if (width == swapChain_->GetWidth() && height == swapChain_->GetHeight())
     {
         UpdatePresentViewport(width, height);
         return;
     }
 
-    // GPUの全作業完了を待つ（バックバッファ解放の必須条件）
+    // GPU の全作業の完了を待機
     directQueue_->Flush();
     FlushComputeQueue();
 
-    // スワップチェーンをリサイズしてバックバッファを取得し直す
+    // スワップチェーンをリサイズしてバックバッファを再取得
     swapChain_->Resize(width, height);
 
-    // バックバッファ用RTV（slot 0, 1）を再作成する（同スロットのデスクリプタを上書き）
+    // バックバッファ用 RTV（slot 0, 1）を再作成
     D3D12_RENDER_TARGET_VIEW_DESC rtvDesc{};
     rtvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
     rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
@@ -622,7 +615,7 @@ Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCommon::CreateStaticBuffer(const v
     std::memcpy(mapped, data, sizeInBytes);
     upload->Unmap(0, nullptr);
 
-    // 写し先（デフォルトヒープ）。バッファは COMMON で作られ、写すときに COPY_DEST へ暗黙に上がる
+    // 写し先（デフォルトヒープ）
     D3D12_HEAP_PROPERTIES heapProperties{};
     heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC resourceDesc{};
@@ -649,7 +642,7 @@ Microsoft::WRL::ComPtr<ID3D12Resource> DirectXCommon::CreateStaticBuffer(const v
     barrier.Transition.StateAfter = stateAfterCopy;
     pCommandList->ResourceBarrier(1, &barrier);
 
-    // 写し元は GPU が写し終わってから解放
+    // 写し元は GPU のコピー完了後に解放
     ReleaseLater(std::move(upload));
     return resource;
 }

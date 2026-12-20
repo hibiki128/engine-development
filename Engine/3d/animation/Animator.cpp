@@ -3,6 +3,7 @@
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <asset/AssetReport.h>
+#include <model/ModelCache.h>
 #include <cassert>
 #include <MyMath.h>
 #include <algorithm>
@@ -17,10 +18,10 @@ void Animator::Initialize(const std::string &directorypath, const std::string &f
     directorypath_ = directorypath;
     filename_ = filename;
 
-    // 指定されたパスからアニメーションデータを読み込む
+    // アニメーションデータを読み込み
     currentAnimation_ = LoadAnimationFile(directorypath_, filename_);
 
-    // 初期状態は補間なし、アニメーション時間は0から開始
+    // 補間なし・時間 0 で開始
     blendState_.isBlending = false;
     animationTime_ = 0.0f;
 }
@@ -400,25 +401,36 @@ Animation Animator::LoadAnimationFile(const std::string &directoryPath, const st
     std::string filePath = directoryPath + "/" + filename;
     Animation animation;
 
-    // キャッシュチェック
+    // 読み込み済みの物を使用
     auto it = animationCache_.find(filePath);
     if (it != animationCache_.end())
     {
         return it->second;
     }
 
+    // 前回の解析結果を使用
+    if (ModelCache::LoadAnimation(filePath, animation))
+    {
+        animationCache_[filePath] = animation;
+        return animation;
+    }
+
     Assimp::Importer importer;
+    auto *recorder = new ModelCache::DependencyRecorder();
+    importer.SetIOHandler(recorder);
     const aiScene *scene = importer.ReadFile(filePath.c_str(), 0);
     if (!scene)
     {
-        // 止めずに空のアニメーションで続ける（動かないだけ）。モデルとして読んだ側と同じパスなら通知は1回にまとまる
+        // 読み込み失敗の通知（空のアニメーションで続行）
         AssetReport::Failed("アニメーション", filePath, importer.GetErrorString(),
                             AssetReport::SuggestOtherRoot("models", filename));
         return animation;
     }
     if (scene->mNumAnimations == 0)
     {
-        // 静止モデルの gltf もここを通るので、アニメーションが無いこと自体は知らせない
+        // アニメーションの無いファイルは空のまま記録
+        ModelCache::SaveAnimation(filePath, recorder->GetPaths(), animation);
+        animationCache_[filePath] = animation;
         return animation;
     }
 
@@ -462,14 +474,14 @@ Animation Animator::LoadAnimationFile(const std::string &directoryPath, const st
         }
     }
 
+    ModelCache::SaveAnimation(filePath, recorder->GetPaths(), animation);
     animationCache_[filePath] = animation;
     return animation;
 }
 
 namespace {
 /// <summary>
-/// time を挟む2つのキーの前側の添字と補間係数を求める（キーは時刻順に並んでいる）。
-/// 先頭から順に探すと、長いクリップの終わり近くでは関節ごとに全キーをなめることになるので二分探索にする
+/// time を挟む2つのキーの前側の添字と補間係数を二分探索で算出
 /// </summary>
 template <typename Keyframe>
 bool FindKeyframeSpan(const std::vector<Keyframe> &keyframes, float time, size_t &outIndex, float &outT)

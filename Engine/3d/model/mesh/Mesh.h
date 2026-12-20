@@ -8,13 +8,7 @@ namespace Hagine {
 class DirectXCommon;
 
 /// <summary>
-/// メッシュクラス
-/// 頂点データとインデックスデータを管理する
-///
-/// 静的メッシュ（モデル読み込み・プリミティブ）は Initialize() で
-/// 頂点数ちょうどのバッファを 1 つ作る。
-/// メタボールのように毎回頂点数が変わるものは InitializeDynamic() で
-/// 容量を確保しておき、以後 Rebuild() で中身を差し替える。
+/// 頂点・インデックスバッファを管理するメッシュ（静的・動的・GPU 書き込みの3種類）
 /// </summary>
 class Mesh
 {
@@ -24,56 +18,58 @@ class Mesh
     /// ===================================================
 
     /// <summary>
-    /// 初期化（静的メッシュ。meshData_ の頂点数ちょうどのバッファを作る）
+    /// 静的メッシュとして初期化（頂点・インデックスは GPU 側のみに保持）
     /// </summary>
-    void Initialize();
+    /// <param name="data">転送するメッシュデータ</param>
+    void Initialize(const MeshData &data);
 
     /// <summary>
-    /// 頂点・インデックスの GPU バッファを、同じファイルから作った別のメッシュと共有して初期化する
-    /// （meshData_ は先に入れておく。バッファは中身が同じなので作り直さない）
+    /// 同じファイルから作成済みの GPU バッファを共有して初期化
     /// </summary>
-    void InitializeShared(Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource, Microsoft::WRL::ComPtr<ID3D12Resource> indexResource);
+    /// <param name="vertexResource">共有する頂点バッファ</param>
+    /// <param name="indexResource">共有するインデックスバッファ</param>
+    /// <param name="vertexCount">頂点数</param>
+    /// <param name="indexCount">インデックス数</param>
+    void InitializeShared(Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource, Microsoft::WRL::ComPtr<ID3D12Resource> indexResource,
+                          uint32_t vertexCount, uint32_t indexCount);
 
-    /// <summary>頂点バッファ（共有するときの元）</summary>
+    /// <summary>
+    /// 共有元の頂点バッファを取得
+    /// </summary>
     const Microsoft::WRL::ComPtr<ID3D12Resource> &GetVertexResource() const { return vertexResource_; }
 
-    /// <summary>インデックスバッファ（共有するときの元）</summary>
+    /// <summary>
+    /// 共有元のインデックスバッファを取得
+    /// </summary>
     const Microsoft::WRL::ComPtr<ID3D12Resource> &GetIndexResource() const { return indexResource_; }
 
     /// <summary>
-    /// 動的メッシュとして初期化する。
-    /// 指定容量のバッファをフレーム数ぶん確保し、以後 Rebuild() で中身だけ差し替える。
+    /// 動的メッシュとして初期化（中身は Rebuild で設定）
     /// </summary>
     /// <param name="vertexCapacity">確保する頂点数</param>
     /// <param name="indexCapacity">確保するインデックス数</param>
     void InitializeDynamic(uint32_t vertexCapacity, uint32_t indexCapacity);
 
     /// <summary>
-    /// 動的メッシュの中身を差し替える。容量が足りなければ確保し直す。
-    /// 書き込み先はフレームごとに切り替わるので、1 フレームに 1 回まで呼べる。
+    /// 動的メッシュの中身を差し替え（1フレームに1回まで、容量不足時は確保し直し）
     /// </summary>
-    /// <param name="data">新しいメッシュデータ（ムーブされる）</param>
+    /// <param name="data">新しいメッシュデータ（ムーブ）</param>
     void Rebuild(MeshData &&data);
 
     /// <summary>
-    /// GPU が中身を書くメッシュとして初期化する。
-    ///
-    /// 頂点バッファを DEFAULT ヒープ（UAV 付き）で作り、コンピュートシェーダーが
-    /// 直接書き込む。インデックスは 0,1,2... の固定並びで、描画数は常に容量ぶん。
-    /// 書かれなかった頂点は面積 0 の三角形になり、ラスタライザが捨てるので何も映らない。
-    /// （メタボールのように、形が毎フレーム GPU 上で決まるもの向け）
+    /// コンピュートシェーダーが頂点を書き込むメッシュとして初期化
     /// </summary>
-    /// <param name="maxVertexCount">確保する頂点数の上限（3の倍数へ切り下げられる）</param>
+    /// <param name="maxVertexCount">確保する頂点数の上限（3の倍数へ切り下げ）</param>
     void InitializeGpuWritable(uint32_t maxVertexCount);
 
     /// <summary>
-    /// プリミティブ初期化
+    /// プリミティブの頂点・インデックスを meshData_ へ設定
     /// </summary>
     /// <param name="type">プリミティブタイプ</param>
     void PrimitiveInitialize(const PrimitiveType &type);
 
     /// <summary>
-    /// プリミティブ初期化（分割数・形状パラメータ指定版）
+    /// 形状パラメータ指定でプリミティブの頂点・インデックスを meshData_ へ設定
     /// </summary>
     void PrimitiveInitialize(const PrimitiveType &type, const PrimitiveParams &params);
 
@@ -84,14 +80,10 @@ class Mesh
     const MeshData &GetMeshData() const { return meshData_; }
     D3D12_VERTEX_BUFFER_VIEW GetVertexBufferView() { return vertexBufferView_; }
     D3D12_INDEX_BUFFER_VIEW GetIndexBufferView() { return indexBufferView_; }
-    /// 実際に描画すべきインデックス数。動的メッシュでは容量ではなく現在の中身の数を返す
     uint32_t GetIndexCount() const { return indexCount_; }
     uint32_t GetVertexCount() const { return vertexCount_; }
     bool IsDynamic() const { return isDynamic_; }
-
-    /// GPU が書き込むメッシュか
     bool IsGpuWritable() const { return isGpuWritable_; }
-    /// コンピュートシェーダーの書き込み先（UAV を張るリソース）
     ID3D12Resource *GetGpuVertexResource() const { return vertexResource_.Get(); }
 
   private:
@@ -100,17 +92,19 @@ class Mesh
     /// ===================================================
 
     /// <summary>
-    /// 頂点データ作成
+    /// 頂点バッファ作成
     /// </summary>
-    void CreateVertexData();
+    /// <param name="vertices">転送する頂点</param>
+    void CreateVertexData(const std::vector<VertexData> &vertices);
 
     /// <summary>
-    /// インデックスリソース作成
+    /// インデックスバッファ作成
     /// </summary>
-    void CreateIndexResource();
+    /// <param name="indices">転送するインデックス</param>
+    void CreateIndexResource(const std::vector<uint32_t> &indices);
 
     /// <summary>
-    /// 動的メッシュ用のバッファを確保し直す（既存の中身は破棄される）
+    /// 動的メッシュ用のバッファを確保し直し（既存の中身は破棄）
     /// </summary>
     void AllocateDynamicBuffers(uint32_t vertexCapacity, uint32_t indexCapacity);
 
@@ -119,19 +113,16 @@ class Mesh
     /// private variables
     /// ===================================================
 
-    /// 描画中のフレームと書き込み中のフレームがぶつからないよう、
-    /// DXCommandList::kFrameCount と同じ数だけバッファを持って交互に使う
-    static constexpr uint32_t kDynamicBufferCount = 2;
+    static constexpr uint32_t kDynamicBufferCount = 2; // 動的メッシュのバッファ数（DXCommandList::kFrameCount と同数）
 
     DirectXCommon *pDxCommon_ = nullptr; // DirectX共通クラス
-    MeshData meshData_;                  // メッシュデータ
+    MeshData meshData_;                  // 動的メッシュ・プリミティブ作成時の CPU 側データ
 
-    uint32_t vertexCount_ = 0; // 現在の頂点数
-    uint32_t indexCount_ = 0;  // 現在のインデックス数
+    uint32_t vertexCount_ = 0; // 描画する頂点数
+    uint32_t indexCount_ = 0;  // 描画するインデックス数
 
     // 頂点バッファ
     Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource_ = nullptr; // バッファリソース
-    VertexData *pVertexData_ = nullptr;                               // データポインタ
     D3D12_VERTEX_BUFFER_VIEW vertexBufferView_{};                     // バッファビュー
 
     // インデックスバッファ
@@ -140,14 +131,14 @@ class Mesh
     D3D12_INDEX_BUFFER_VIEW indexBufferView_{};                      // バッファビュー
 
     // 動的メッシュ用
-    bool isDynamic_ = false;         // 動的メッシュか
-    bool isGpuWritable_ = false;     // GPU が中身を書くメッシュか
-    uint32_t dynamicSlot_ = 0;       // 次に書き込むスロット
-    uint32_t vertexCapacity_ = 0;    // 確保済みの頂点数
-    uint32_t indexCapacity_ = 0;     // 確保済みのインデックス数
-    Microsoft::WRL::ComPtr<ID3D12Resource> dynamicVertexResource_[kDynamicBufferCount];
-    VertexData *pDynamicVertexData_[kDynamicBufferCount] = {};
-    Microsoft::WRL::ComPtr<ID3D12Resource> dynamicIndexResource_[kDynamicBufferCount];
-    uint32_t *pDynamicIndexData_[kDynamicBufferCount] = {};
+    bool isDynamic_ = false;                                                             // 動的メッシュか
+    bool isGpuWritable_ = false;                                                         // GPU が中身を書くメッシュか
+    uint32_t dynamicSlot_ = 0;                                                           // 次に書き込むスロット
+    uint32_t vertexCapacity_ = 0;                                                        // 確保済みの頂点数
+    uint32_t indexCapacity_ = 0;                                                         // 確保済みのインデックス数
+    Microsoft::WRL::ComPtr<ID3D12Resource> dynamicVertexResource_[kDynamicBufferCount]; // スロットごとの頂点バッファ
+    VertexData *pDynamicVertexData_[kDynamicBufferCount] = {};                           // スロットごとの頂点の書き込み先
+    Microsoft::WRL::ComPtr<ID3D12Resource> dynamicIndexResource_[kDynamicBufferCount];  // スロットごとのインデックスバッファ
+    uint32_t *pDynamicIndexData_[kDynamicBufferCount] = {};                              // スロットごとのインデックスの書き込み先
 };
 } // namespace Hagine

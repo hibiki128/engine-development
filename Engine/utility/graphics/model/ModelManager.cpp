@@ -10,34 +10,25 @@
 #include <fstream>
 #include <functional>
 #include <graphics/texture/TextureManager.h>
+#include <parallel/ParallelFor.h>
 #include <render/raytracing/RaytracingScene.h>
+#include <chrono>
+#include <format>
 #include <sstream>
 
 namespace Hagine {
 std::string ModelManager::LoadModel(const std::string &filePath)
 {
+    return AddFileModel(filePath, nullptr);
+}
+
+std::string ModelManager::AddFileModel(const std::string &filePath, Model::ParsedFile *parsed)
+{
     // gltf は呼ぶたびに別の実体を生成
-    if (filePath.substr(filePath.find_last_of(".") + 1) == "gltf")
-    {
-        static int modelIndex = 0;
-        std::string uniqueKey = filePath + "_" + std::to_string(modelIndex++);
-
-        // モデルを生成して読み込み
-        std::unique_ptr<Model> model = std::make_unique<Model>();
-        model->Initialize(pModelCommon_);
-        model->CreateModel(AssetPath::ModelsRoot(filePath), filePath);
-        model->SetSrv(pSrvManager_);
-        if (!model->IsLoadFailed())
-        {
-            ImGuiNotification::Post("モデルを読み込みました: " + filePath, {0.2f, 0.8f, 0.8f, 1.0f});
-        }
-
-        models_.insert(std::make_pair(uniqueKey, std::move(model)));
-        return uniqueKey;
-    }
+    const bool isGltf = filePath.ends_with(".gltf");
 
     // 読み込み済みならそのキーを返す
-    if (models_.contains(filePath))
+    if (!isGltf && models_.contains(filePath))
     {
         return filePath;
     }
@@ -45,19 +36,30 @@ std::string ModelManager::LoadModel(const std::string &filePath)
     // モデルを生成して読み込み
     std::unique_ptr<Model> model = std::make_unique<Model>();
     model->Initialize(pModelCommon_);
-    model->CreateModel(AssetPath::ModelsRoot(filePath), filePath);
+    if (parsed)
+    {
+        model->CreateModelFromParsed(AssetPath::ModelsRoot(filePath), filePath, std::move(*parsed));
+    }
+    else
+    {
+        model->CreateModel(AssetPath::ModelsRoot(filePath), filePath);
+    }
     model->SetSrv(pSrvManager_);
     if (!model->IsLoadFailed())
     {
         ImGuiNotification::Post("モデルを読み込みました: " + filePath, {0.2f, 0.8f, 0.8f, 1.0f});
     }
-    models_.insert(std::make_pair(filePath, std::move(model)));
-    return filePath;
+
+    const std::string key = isGltf ? filePath + "_" + std::to_string(gltfInstanceIndex_++) : filePath;
+    models_.insert(std::make_pair(key, std::move(model)));
+    return key;
 }
 
 int ModelManager::LoadAllModels(const std::string &folder)
 {
     namespace fs = std::filesystem;
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point startTime = Clock::now();
 
     // UTF-8 の文字列とパスの相互変換
     auto toPath = [](const std::string &utf8) { return fs::path(std::u8string(utf8.begin(), utf8.end())); };
@@ -76,68 +78,115 @@ int ModelManager::LoadAllModels(const std::string &folder)
         return 0;
     }
 
+    // 読み込むモデルの一覧を作成
+    struct Job
+    {
+        std::string filePath;      // models ルートからの相対パス
+        bool needsParse = false;   // ファイルの解析が必要か（共有の読み込み結果が無いか）
+        Model::ParsedFile parsed;  // 解析結果
+    };
+    std::vector<Job> jobs;
+    for (fs::recursive_directory_iterator it(searchDir, fs::directory_options::skip_permission_denied, error), end;
+         !error && it != end; it.increment(error))
+    {
+        if (!it->is_regular_file(error))
+        {
+            continue;
+        }
+
+        // 対応形式（.obj・.gltf）だけ
+        std::string extension = it->path().extension().string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const bool isGltf = extension == ".gltf";
+        if (!isGltf && extension != ".obj")
+        {
+            continue;
+        }
+
+        // models ルートからの相対パス
+        const std::string filePath = toUtf8(it->path().lexically_relative(baseDir));
+
+        // 読み込み済みは飛ばす（gltf は1ファイル1体を保持）
+        if (isGltf ? preloadedGltfFiles_.contains(filePath) : models_.contains(filePath))
+        {
+            continue;
+        }
+        if (isGltf)
+        {
+            preloadedGltfFiles_.insert(filePath);
+        }
+
+        Job job;
+        job.filePath = filePath;
+        job.needsParse = !Model::HasSharedSource(AssetPath::ModelsRoot(filePath), filePath);
+        jobs.push_back(std::move(job));
+    }
+
+    // ファイルの解析を並列で実行
+    ParallelFor(jobs.size(), [&jobs](size_t index) {
+        Job &job = jobs[index];
+        if (job.needsParse)
+        {
+            job.parsed = Model::ParseFile(AssetPath::ModelsRoot(job.filePath), job.filePath);
+        }
+    });
+    const Clock::time_point parsedTime = Clock::now();
+
+    // GPU バッファの作成と登録、マテリアルのテクスチャを収集
     int loadedCount = 0;
+    std::vector<std::string> texturePaths;
     {
         // 1件ずつの通知を抑制
         ImGuiNotification::ScopedMute mute;
 
-        for (fs::recursive_directory_iterator it(searchDir, fs::directory_options::skip_permission_denied, error), end;
-             !error && it != end; it.increment(error))
+        for (Job &job : jobs)
         {
-            if (!it->is_regular_file(error))
-            {
-                continue;
-            }
-
-            // 対応形式（.obj・.gltf）だけ
-            std::string extension = it->path().extension().string();
-            std::transform(extension.begin(), extension.end(), extension.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            const bool isGltf = extension == ".gltf";
-            if (!isGltf && extension != ".obj")
-            {
-                continue;
-            }
-
-            // models ルートからの相対パス
-            const std::string filePath = toUtf8(it->path().lexically_relative(baseDir));
-
-            // 読み込み済みは飛ばす（gltf は1ファイル1体を保持）
-            if (isGltf ? preloadedGltfFiles_.contains(filePath) : models_.contains(filePath))
-            {
-                continue;
-            }
-            if (isGltf)
-            {
-                preloadedGltfFiles_.insert(filePath);
-            }
-
-            const Model *model = FindModelByKey(LoadModel(filePath));
+            const Model *model = FindModelByKey(AddFileModel(job.filePath, job.needsParse ? &job.parsed : nullptr));
             if (!model || model->IsLoadFailed())
             {
                 continue;
             }
             ++loadedCount;
 
-            // マテリアルのテクスチャを読み込み
             for (const MaterialData &material : model->GetModelData().materials)
             {
                 if (!material.textureFilePath.empty())
                 {
-                    TextureManager::GetInstance()->LoadTexture(material.textureFilePath);
+                    texturePaths.push_back(material.textureFilePath);
                 }
                 if (!material.normalMapFilePath.empty())
                 {
-                    TextureManager::GetInstance()->LoadTexture(material.normalMapFilePath);
+                    texturePaths.push_back(material.normalMapFilePath);
                 }
             }
         }
     }
+    const Clock::time_point createdTime = Clock::now();
+
+    // テクスチャをまとめて読み込み
+    TextureManager::BatchLoadResult textureResult;
+    {
+        ImGuiNotification::ScopedMute mute;
+        textureResult = TextureManager::GetInstance()->LoadTextures(texturePaths);
+    }
+    const Clock::time_point endTime = Clock::now();
 
     // まとめて通知
     const std::string message = "モデルを " + std::to_string(loadedCount) + " 個読み込みました: " + toUtf8(searchDir);
     ImGuiNotification::Post(message, {0.2f, 0.8f, 0.8f, 1.0f});
     Logger::Info("[ModelManager] " + message);
+
+    // 読み込み時間の内訳
+    auto toMilliseconds = [](Clock::duration duration) {
+        return static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(duration).count());
+    };
+    Logger::Info(std::format("[ModelManager] 読み込み時間 合計 {} ms（解析 {} ms / GPU 登録 {} ms / テクスチャ {} ms: "
+                             "ファイル {:.0f} ms・展開 {:.0f} ms・GPU 登録 {:.0f} ms、新規 {} 枚（うちキャッシュ {} 枚）・中身が同じで共有 {} 枚）",
+                             toMilliseconds(endTime - startTime), toMilliseconds(parsedTime - startTime),
+                             toMilliseconds(createdTime - parsedTime), toMilliseconds(endTime - createdTime),
+                             textureResult.readMilliseconds, textureResult.decodeMilliseconds, textureResult.uploadMilliseconds,
+                             textureResult.loaded, textureResult.cached, textureResult.shared));
     return loadedCount;
 }
 

@@ -22,6 +22,12 @@ class FrameUploadBuffer
     void Create(size_t sizeInBytes);
 
     /// <summary>
+    /// まとめて確保した領域からフレーム数分を切り出して確保（GPU アドレスでのみ参照するバッファ用）
+    /// </summary>
+    /// <param name="sizeInBytes">1フレーム分のバイト数（上限を超える場合は Create と同じ）</param>
+    void CreateConstant(size_t sizeInBytes);
+
+    /// <summary>
     /// バッファと書き込み先を解放
     /// </summary>
     void Reset();
@@ -62,26 +68,43 @@ class FrameUploadBuffer
     D3D12_GPU_VIRTUAL_ADDRESS CommitIfDirty() const;
 
     /// <summary>
-    /// 今フレームのバッファを取得
+    /// 今フレームのバッファを取得（CreateConstant で確保した物は対象外）
     /// </summary>
     ID3D12Resource *GetResource() const;
 
     /// <summary>
-    /// 指定フレームのバッファを取得
+    /// 指定フレームのバッファを取得（CreateConstant で確保した物は対象外）
     /// </summary>
-    ID3D12Resource *GetResource(uint32_t frame) const { return resources_[frame].Get(); }
+    ID3D12Resource *GetResource(uint32_t frame) const;
 
-    size_t GetSize() const { return size_; }         // 1フレーム分のバイト数
-    bool IsCreated() const { return size_ != 0; }    // 確保済みか
+    size_t GetSize() const { return size_; }      // 1フレーム分のバイト数
+    bool IsCreated() const { return size_ != 0; } // 確保済みか
 
     /// <summary>
     /// 今フレームの番号を取得
     /// </summary>
     static uint32_t GetFrameIndex();
 
+    /// <summary>
+    /// 解放待ちの切り出し領域のうち GPU が使い終わった物を再利用可能にする（毎フレーム1回）
+    /// </summary>
+    static void EndFrame();
+
+    /// <summary>
+    /// まとめて確保した領域を全て解放（デバイスの解放前）
+    /// </summary>
+    static void ReleasePool();
+
   private:
+    /// <summary>
+    /// CreateConstant で切り出した領域（破棄時に解放待ちへ移動）
+    /// </summary>
+    struct PooledSlots;
+
     Microsoft::WRL::ComPtr<ID3D12Resource> resources_[kFrameCount]; // フレームごとのバッファ
     std::byte *mapped_[kFrameCount] = {};                            // フレームごとの書き込み位置
+    D3D12_GPU_VIRTUAL_ADDRESS gpuAddress_[kFrameCount] = {};         // フレームごとの GPU アドレス
+    std::shared_ptr<PooledSlots> pooledSlots_;                       // 切り出した領域
     std::shared_ptr<std::byte[]> cpuData_;                           // CPU 側の書き込み先
     size_t size_ = 0;                                                // 1フレーム分のバイト数
     uint64_t version_ = 1;                                           // 書き込み内容の版

@@ -238,6 +238,9 @@
     <Filter Include="Engine\utility\browser">
       <UniqueIdentifier>{94669DDC-375D-F65E-ED99-3ABC3826C5B8}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Engine\utility\parallel">
+      <UniqueIdentifier>{6C1E2F4A-3B7D-4E59-9A2C-8D5F1B3E7A64}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Engine\utility\collider">
       <UniqueIdentifier>{D2EF5A7B-2C1E-987B-32E7-534AD0B88EE5}</UniqueIdentifier>
     </Filter>
@@ -833,6 +836,18 @@
     </ClCompile>
     <ClCompile Include="Engine\utility\asset\AssetReport.cpp">
       <Filter>Engine\utility\asset</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\utility\asset\AssetCache.cpp">
+      <Filter>Engine\utility\asset</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\utility\graphics\texture\TextureDiskCache.cpp">
+      <Filter>Engine\utility\graphics\texture</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\3d\model\ModelCache.cpp">
+      <Filter>Engine\3d\model</Filter>
+    </ClCompile>
+    <ClCompile Include="Engine\utility\parallel\ParallelFor.cpp">
+      <Filter>Engine\utility\parallel</Filter>
     </ClCompile>
     <ClCompile Include="Engine\utility\asset\FileChangeWatcher.cpp">
       <Filter>Engine\utility\asset</Filter>
@@ -1589,8 +1604,20 @@
     <ClInclude Include="Engine\utility\asset\AssetPath.h">
       <Filter>Engine\utility\asset</Filter>
     </ClInclude>
+    <ClInclude Include="Engine\utility\parallel\ParallelFor.h">
+      <Filter>Engine\utility\parallel</Filter>
+    </ClInclude>
     <ClInclude Include="Engine\utility\asset\AssetReport.h">
       <Filter>Engine\utility\asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\utility\asset\AssetCache.h">
+      <Filter>Engine\utility\asset</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\utility\graphics\texture\TextureDiskCache.h">
+      <Filter>Engine\utility\graphics\texture</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\3d\model\ModelCache.h">
+      <Filter>Engine\3d\model</Filter>
     </ClInclude>
     <ClInclude Include="Engine\utility\asset\FileChangeWatcher.h">
       <Filter>Engine\utility\asset</Filter>
